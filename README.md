@@ -6,7 +6,7 @@
 
 **A free, hands-free alternative to OpenAI Skydive for Mac.**
 
-Say **"Hey Glide"**, tell your Mac what to do, and this open-source voice AI
+Say **"Hey Skyglide"**, tell your Mac what to do, and this open-source voice AI
 agent clicks, types, scrolls, drags and opens apps for you — in real time,
 for ₹0.
 
@@ -24,7 +24,7 @@ on the free tier of the Gemini Live API. OpenAI's Skydive is locked behind
 paid plans with limited weekly hours — Skyglide gives you the same idea,
 hands-free voice control of your Mac, completely free and open source.
 
-- **Hands-free wake word** — "Hey Glide" connects you; recognized on-device,
+- **Hands-free wake word** — "Hey Skyglide" connects you; recognized on-device,
   tuned for Indian, British and American voices
 - **Real-time voice AI** — natural two-way conversation (`gemini-4-live`)
 - **Full Mac control** — click, drag, scroll, type, shortcuts, open apps,
@@ -37,9 +37,9 @@ hands-free voice control of your Mac, completely free and open source.
 - **Private** — your API key stays in the macOS Keychain, traffic goes
   straight from your Mac to Google, no server in between, no telemetry
 
-> "Hey Glide, open YouTube and play some lofi."
-> "Hey Glide, sort my Downloads folder by date."
-> "Hey Glide, where is the export button in this app?"
+> "Hey Skyglide, open YouTube and play some lofi."
+> "Hey Skyglide, sort my Downloads folder by date."
+> "Hey Skyglide, where is the export button in this app?"
 
 ## Install on Mac
 
@@ -56,7 +56,7 @@ Then:
    project with **no billing attached**
 2. Paste the key when Skyglide asks
 3. Grant **Microphone**, **Accessibility** and **Screen Recording**
-4. Turn on **"Hey Glide" to connect** in the menu bar panel
+4. Turn on **"Hey Skyglide" to connect** in the menu bar panel
 
 Prefer building from source?
 
