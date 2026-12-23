@@ -116,6 +116,8 @@ struct PanelView: View {
     @State private var update: String?
     @State private var showUpdate = false
     @State private var installing = false
+    @State private var upToDate = false
+    @State private var checking = false
     private let wakeDenied = WakeListener.isDenied
     private let missingPermissions = Permissions.missingCount
     private let hasKey = Settings.apiKey != nil
@@ -169,6 +171,11 @@ struct PanelView: View {
                 .mask(Rectangle().padding(-40).overlay(Self.shape.blendMode(.destinationOut)).compositingGroup())
         }
         .task { update = await Update.newer(); if update != nil { showUpdate = true } }
+        .alert("You're up to date", isPresented: $upToDate) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Skyglide v\(Update.current) is the latest version.")
+        }
         .alert("New version available", isPresented: $showUpdate) {
             Button("Install") {
                 installing = true
@@ -308,6 +315,14 @@ struct PanelView: View {
             .buttonStyle(.plain)
             .help("Type to \(WakeListener.name) instead of talking")
             Spacer()
+            Button(checking ? "Checking…" : "Check for updates") {
+                checking = true
+                Task {
+                    update = await Update.newer()
+                    checking = false
+                    if update != nil { showUpdate = true } else { upToDate = true }
+                }
+            }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).disabled(checking)
             Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).keyboardShortcut("q")
         }
         .foregroundStyle(Brand.ink.opacity(0.62))

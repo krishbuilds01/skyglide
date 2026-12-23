@@ -8,10 +8,12 @@ enum Update {
 
     /// The newer version's tag (like "v0.7.0"), or nil when current or offline.
     static func newer() async -> String? {
-        let url = URL(string: "https://api.github.com/repos/krishbuilds01/skyglide/releases/latest")!
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = json["tag_name"] as? String else { return nil }
+        // The releases page redirect, not the API: no rate limit to silently fail on.
+        let url = URL(string: "https://github.com/krishbuilds01/skyglide/releases/latest")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let tag = response.url?.lastPathComponent, tag.hasPrefix("v") else { return nil }
         return isNewer(tag, than: current) ? tag : nil
     }
 
