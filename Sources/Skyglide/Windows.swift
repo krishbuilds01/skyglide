@@ -75,7 +75,7 @@ private struct SetupPage<Content: View>: View {
         VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 92, height: 92)
             Text(title).font(.system(size: 23, weight: .bold)).padding(.top, 12)
-            Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(subtitle).font(.system(size: 13)).foregroundStyle(Brand.ink.opacity(0.62))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
             content.padding(.top, 24)
         }
@@ -83,9 +83,11 @@ private struct SetupPage<Content: View>: View {
         .padding(.top, 44)
         .padding(.bottom, 26)
         .frame(width: 420)
+        .foregroundStyle(Brand.ink)
+        .environment(\.colorScheme, .light)
         .background {
             ZStack(alignment: .top) {
-                Color(nsColor: .windowBackgroundColor)
+                Brand.panel
                 Ellipse().fill(Brand.gradient).frame(width: 380, height: 190).blur(radius: 80).opacity(0.38).offset(y: -70)
             }
             .clipped()
@@ -124,7 +126,7 @@ struct APIKeyView: View {
         SetupPage(title: "Meet Skyglide", subtitle: "Talk to your Mac and it does the work.\nConnect your Gemini API key to begin.") {
             VStack(spacing: 12) {
                 HStack(spacing: 9) {
-                    Image(systemName: "key.fill").foregroundStyle(.secondary)
+                    Image(systemName: "key.fill").foregroundStyle(Brand.ink.opacity(0.62))
                     SecureField("Paste your Gemini API key", text: $key)
                         .textFieldStyle(.plain)
                         .focused($focused)
@@ -139,7 +141,7 @@ struct APIKeyView: View {
                 .frame(height: 42)
                 .background {
                     let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    shape.fill(.background).overlay(shape.strokeBorder(focused ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.primary.opacity(0.13)), lineWidth: focused ? 1.5 : 1))
+                    shape.fill(.white.opacity(0.85)).overlay(shape.strokeBorder(focused ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.primary.opacity(0.13)), lineWidth: focused ? 1.5 : 1))
                 }
                 if let message = error ?? initialError {
                     Label(message, systemImage: "exclamationmark.circle.fill")
@@ -157,7 +159,7 @@ struct APIKeyView: View {
                     Text("Kept in your Keychain.")
                     Link("Get a key", destination: URL(string: "https://aistudio.google.com/apikey")!).foregroundStyle(Brand.teal)
                 }
-                .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 4)
+                .font(.system(size: 12)).foregroundStyle(Brand.ink.opacity(0.62)).padding(.top, 4)
             }
         }
         .onAppear { focused = true }
@@ -194,7 +196,7 @@ struct PermissionsView: View {
     var body: some View {
         SetupPage(title: "Three quick permissions", subtitle: "Skyglide needs to hear you, see the screen\nand use the mouse and keyboard.") {
             VStack(spacing: 10) {
-                row("mic.fill", "Microphone", "Hears what you ask for", .green, microphone, Permissions.requestMicrophone)
+                row("mic.fill", "Microphone", "Hears what you ask for", Brand.deep, microphone, Permissions.requestMicrophone)
                 row("cursorarrow.click.2", "Accessibility", "Clicks, types and scrolls", Brand.teal, accessibility, Permissions.requestAccessibility)
                 row("rectangle.inset.filled.on.rectangle", "Screen Recording", "Sees what you're talking about", Brand.mint, screen) {
                     askedForScreen = true
@@ -226,7 +228,7 @@ struct PermissionsView: View {
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.gradient))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 13, weight: .semibold))
-                Text(reason).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(reason).font(.system(size: 12)).foregroundStyle(Brand.ink.opacity(0.62))
             }
             Spacer()
             if granted {
@@ -236,13 +238,13 @@ struct PermissionsView: View {
                 Button("Allow", action: request)
                     .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 13).padding(.vertical, 6)
-                    .background(Capsule().fill(.primary.opacity(0.09)))
+                    .background(Capsule().fill(.white.opacity(0.65)))
             }
         }
         .padding(11)
         .background {
             let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-            shape.fill(.primary.opacity(0.045)).overlay(shape.strokeBorder(.primary.opacity(0.08)))
+            shape.fill(.white.opacity(0.52)).overlay(shape.strokeBorder(.white.opacity(0.5)))
         }
     }
 }

@@ -3,9 +3,12 @@ import SwiftUI
 
 /// The pieces that make Skyglide look like one product: its cursor, its colors, its glass.
 enum Brand {
-    static let ink = Color(red: 0.06, green: 0.07, blue: 0.09)
-    static let mint = Color(red: 0.35, green: 0.80, blue: 1.0)
-    static let teal = Color(red: 0.07, green: 0.35, blue: 0.92)
+    static let ink = Color(red: 0.02, green: 0.08, blue: 0.35)
+    static let sky = Color(red: 0.30, green: 0.76, blue: 1.0)
+    static let deep = Color(red: 0.05, green: 0.42, blue: 0.95)
+    static let panel = LinearGradient(colors: [Color(red: 0.45, green: 0.83, blue: 1.0), Color(red: 0.16, green: 0.62, blue: 1.0)], startPoint: .top, endPoint: .bottom)
+    static let mint = Color(red: 0.30, green: 0.76, blue: 1.0)
+    static let teal = Color(red: 0.02, green: 0.25, blue: 0.78)
     static let gradient = LinearGradient(colors: [mint, teal], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
