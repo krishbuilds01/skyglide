@@ -351,14 +351,19 @@ struct PanelView: View {
             .buttonStyle(.plain)
             .help("Type to \(WakeListener.name) instead of talking")
             Spacer()
-            Button(checking ? "Checking…" : "Check for updates") {
-                checking = true
-                Task {
-                    update = await Update.newer()
-                    checking = false
-                    if update != nil { showUpdate = true } else { upToDate = true }
+            Button(installing ? "Installing…" : checking ? "Checking…" : update != nil ? "Install \(update!)" : "Check for updates") {
+                if update != nil {
+                    installing = true
+                    Task { if await !Update.install() { installing = false } }
+                } else {
+                    checking = true
+                    Task {
+                        update = await Update.newer()
+                        checking = false
+                        if update == nil { upToDate = true }
+                    }
                 }
-            }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).disabled(checking)
+            }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).disabled(checking || installing)
             Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).keyboardShortcut("q")
         }
         .foregroundStyle(Brand.ink.opacity(0.62))
