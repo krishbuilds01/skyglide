@@ -87,7 +87,7 @@ private struct PanelSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             Capsule()
-                .fill(configuration.isOn ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.white.opacity(0.45)))
+                .fill(configuration.isOn ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(Brand.line))
                 .frame(width: 38, height: 22)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(.white).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).padding(2)
@@ -118,7 +118,7 @@ struct PanelView: View {
     private let hasKey = Settings.apiKey != nil
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             header
             card {
                 row("bubble.left.fill", "Replies", nil, tint: Brand.teal, on: true) { replyPicker }
@@ -141,12 +141,12 @@ struct PanelView: View {
         .toggleStyle(PanelSwitch())
         .controlSize(.small)
         .labelsHidden()
-        .padding(12)
+        .padding(16)
         .frame(width: 320)
         .foregroundStyle(Brand.ink)
         .environment(\.colorScheme, .light)
         .background(Self.shape.fill(Brand.panel))
-        .overlay(Self.shape.strokeBorder(.white.opacity(0.55), lineWidth: 1))
+        .overlay(Self.shape.strokeBorder(Brand.card, lineWidth: 1))
         .background {
             // Only the part outside the panel, or it would show through the glass.
             Self.shape.fill(.black)
@@ -164,7 +164,7 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 50, height: 50)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Skyglide").font(.system(size: 17, weight: .bold, design: .rounded))
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -200,7 +200,7 @@ struct PanelView: View {
                 .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(Capsule().fill(onCall ? AnyShapeStyle(.white.opacity(0.55)) : AnyShapeStyle(Brand.gradient)))
+                .background(Capsule().fill(onCall ? AnyShapeStyle(Brand.card) : AnyShapeStyle(Brand.gradient)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -219,7 +219,7 @@ struct PanelView: View {
             segment("Text", value: false)
         }
         .padding(2)
-        .background(Capsule().fill(.white.opacity(0.45)))
+        .background(Capsule().fill(Brand.line))
     }
 
     private func segment(_ title: String, value: Bool) -> some View {
@@ -292,7 +292,7 @@ struct PanelView: View {
 
     private func keyCap(_ key: String) -> some View {
         Text(key).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.55)))
+            .background(RoundedRectangle(cornerRadius: 4).fill(Brand.card))
     }
 
     // MARK: Pieces
@@ -301,7 +301,7 @@ struct PanelView: View {
     private var divider: some View { Divider().opacity(0.6).padding(.leading, 49) }
 
     private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        VStack(spacing: 0, content: content).background(cardShape.fill(.white.opacity(0.52)).overlay(cardShape.strokeBorder(.white.opacity(0.5), lineWidth: 1)))
+        VStack(spacing: 0, content: content).background(cardShape.fill(.white).overlay(cardShape.strokeBorder(Brand.line, lineWidth: 1)))
     }
 
     private func row<V: View>(_ icon: String, _ title: String, _ detail: String?, tint: Color, on: Bool, @ViewBuilder _ control: () -> V) -> some View {
@@ -310,7 +310,7 @@ struct PanelView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(on ? .white : Brand.ink.opacity(0.62))
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(.white.opacity(0.45))))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Brand.line)))
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(Brand.ink.opacity(0.62)) }
@@ -326,7 +326,7 @@ struct PanelView: View {
         Button(action: action) {
             row(icon, title, nil, tint: tint, on: true) {
                 HStack(spacing: 4) {
-                    Text(value).font(.system(size: 12)).foregroundStyle(warn ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    Text(value).font(.system(size: 12)).foregroundStyle(warn ? AnyShapeStyle(.orange) : AnyShapeStyle(Brand.ink.opacity(0.62)))
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.ink.opacity(0.45))
                 }
             }

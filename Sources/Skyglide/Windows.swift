@@ -244,7 +244,7 @@ struct PermissionsView: View {
         .padding(11)
         .background {
             let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-            shape.fill(.white.opacity(0.52)).overlay(shape.strokeBorder(.white.opacity(0.5)))
+            shape.fill(.white).overlay(shape.strokeBorder(Brand.line))
         }
     }
 }
