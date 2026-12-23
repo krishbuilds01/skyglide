@@ -1,0 +1,110 @@
+<div align="center">
+
+<img src="docs/icon.png" width="120" alt="Skyglide — free hands-free voice AI agent for macOS">
+
+# Skyglide
+
+**A free, hands-free alternative to OpenAI Skydive for Mac.**
+
+Say **"Hey Juno"**, tell your Mac what to do, and this open-source voice AI
+agent clicks, types, scrolls, drags and opens apps for you — in real time,
+for ₹0.
+
+[![Download DMG](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20DMG&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#requirements)
+[![Gemini Live free tier](https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white)](#is-it-really-free)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+</div>
+
+## What is Skyglide?
+
+Skyglide is a native macOS voice assistant and computer-use AI agent, built
+on the free tier of the Gemini Live API. OpenAI's Skydive is locked behind
+paid plans with limited weekly hours — Skyglide gives you the same idea,
+hands-free voice control of your Mac, completely free and open source.
+
+- **Hands-free wake word** — "Hey Juno" connects you; recognized on-device,
+  tuned for Indian, British and American voices
+- **Real-time voice AI** — natural two-way conversation (`gemini-4-live`)
+- **Full Mac control** — click, drag, scroll, type, shortcuts, open apps,
+  browse the web, highlight anything on screen
+- **Accurate clicks** — screenshots plus the macOS accessibility control
+  list, so it clicks real buttons, not guesses
+- **Fast** — predictable steps are batched into one model round trip
+- **Safe** — Esc or grabbing the mouse stops it instantly; it asks before
+  sending, paying or deleting, and never types passwords or one-time codes
+- **Private** — your API key stays in the macOS Keychain, traffic goes
+  straight from your Mac to Google, no server in between, no telemetry
+
+> "Hey Juno, open YouTube and play some lofi."
+> "Hey Juno, sort my Downloads folder by date."
+> "Hey Juno, where is the export button in this app?"
+
+## Install on Mac
+
+Download the latest **DMG** from
+[Releases](https://github.com/krishbuilds01/skyglide/releases/latest), drag
+Skyglide into Applications, and open it. The app is not notarized by Apple,
+so on first launch use right-click → **Open**, or
+System Settings → Privacy & Security → **Open Anyway**.
+
+Then:
+
+1. Get a free Gemini API key at
+   [aistudio.google.com/apikey](https://aistudio.google.com/apikey) — use a
+   project with **no billing attached**
+2. Paste the key when Skyglide asks
+3. Grant **Microphone**, **Accessibility** and **Screen Recording**
+4. Turn on **"Hey Juno" to connect** in the menu bar panel
+
+Prefer building from source?
+
+```sh
+git clone https://github.com/krishbuilds01/skyglide.git
+cd skyglide
+./scripts/make-signing-cert.sh   # once
+./scripts/build.sh               # installs /Applications/Skyglide.app
+```
+
+## Requirements
+
+- macOS 14 (Sonoma) or later — Apple Silicon or Intel
+- Free Gemini API key (no credit card, no billing)
+- Xcode Command Line Tools, only if building from source
+
+## Is it really free?
+
+Yes. `gemini-4-live` is on the Gemini API free tier, and on a no-billing
+project there is nothing to charge. Google's free limits apply and can
+change; long tasks use more of them. Note that on the free tier Google may
+use your content to improve its products, so keep passwords and banking off
+screen while Skyglide runs.
+
+The honest trade-off vs Skydive: talking is real-time, but acting works from
+screenshots after each batch of steps instead of a live video stream, so
+long tasks are slower. In exchange, it costs nothing.
+
+**"Exceeded your current quota"?** Update to the latest release first — early
+builds hit a free-tier quirk that is now fixed. If it persists, check your
+project's limits in [AI Studio](https://aistudio.google.com).
+
+## Development
+
+Native Swift, no third-party dependencies.
+
+```sh
+swift test             # tests
+./scripts/build.sh     # build + install
+./scripts/make-dmg.sh  # universal DMG for a release
+```
+
+## Credits & license
+
+Forked from [Spacedive](https://github.com/abuzar0013/spacedive) by Abuzar
+Akhtar (MIT, see [LICENSE](LICENSE) and [NOTICE](NOTICE)), with speed
+changes: batched steps, smaller screenshots, earlier context compression,
+shorter settle waits.
+
+MIT licensed. Not affiliated with OpenAI or Google — Skyglide is an
+independent open-source alternative to Skydive.

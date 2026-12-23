@@ -1,0 +1,4 @@
+Skyglide is a fork of Spacedive (https://github.com/abuzar0013/spacedive),
+copyright (c) 2026 Abuzar Akhtar, used under the MIT License in LICENSE.
+Changes: renamed app and bundle id, batched predictable tool steps,
+smaller screenshots, earlier context compression, shorter settle waits.

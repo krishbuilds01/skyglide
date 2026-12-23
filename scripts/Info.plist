@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.krishbuilds01.skyglide</string>
+    <key>CFBundleName</key><string>Skyglide</string>
+    <key>CFBundleExecutable</key><string>Skyglide</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.5.4</string>
+    <key>CFBundleVersion</key><string>5</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Skyglide waits for "Hey Juno" while disconnected. This happens on your Mac.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Skyglide saves the screenshots you ask for on your desktop.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Skyglide listens for what you want it to do.</string>
+</dict>
+</plist>

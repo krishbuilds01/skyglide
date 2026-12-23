@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal DMG
+        run: ./scripts/make-dmg.sh
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" scripts/Info.plist)
+          tag="v$version"
+          notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac.
+
+          **Install:** download the DMG, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway.
+
+          You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached) and macOS 14 or later. Grant Microphone, Accessibility and Screen Recording, turn on \"Hey Juno\" in the menu bar panel, and talk."
+          gh release create "$tag" dist/*.dmg --title "Skyglide $tag" --notes "$notes" || gh release upload "$tag" dist/*.dmg --clobber
