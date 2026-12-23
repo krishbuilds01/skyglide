@@ -234,11 +234,6 @@ private struct PointerView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.mood == .hearing {
-                ListeningOrb(level: model.level)
-                    .offset(x: 8, y: 4)
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
-            } else {
             PointerShape()
                 .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(PointerShape().stroke(.white, style: StrokeStyle(lineWidth: 1.75, lineJoin: .round)))
@@ -246,7 +241,6 @@ private struct PointerView: View {
                 .shadow(color: .black.opacity(0.28), radius: 2.5, y: 1.5)
                 .shadow(color: colors[1].opacity(model.mood == .offline ? 0 : 0.55), radius: 7)
                 .offset(x: 14, y: 10)
-            }
             Group {
                 if model.mood == .hearing { LevelBars(level: model.level) }
                 if model.mood == .working { Spinner(color: colors[0]) }
@@ -256,35 +250,6 @@ private struct PointerView: View {
         }
         .frame(width: 72, height: 48, alignment: .topLeading)
         .animation(.spring(duration: 0.28), value: model.mood)
-    }
-}
-
-/// While the user speaks the cursor becomes a listening orb: navy core, sky rings
-/// that breathe with the voice level.
-private struct ListeningOrb: View {
-    let level: CGFloat
-    @State private var pulse = false
-
-    var body: some View {
-        ZStack {
-            ForEach(0..<2, id: \.self) { ring in
-                Circle()
-                    .stroke(Brand.sky.opacity(ring == 0 ? 0.8 : 0.4), lineWidth: 2)
-                    .frame(width: 26 + CGFloat(ring) * 12, height: 26 + CGFloat(ring) * 12)
-                    .scaleEffect(1 + level * 0.35 + (pulse ? 0.06 : 0))
-            }
-            Circle().fill(Brand.ink).frame(width: 22, height: 22)
-                .overlay(Circle().stroke(.white, lineWidth: 1.75))
-                .shadow(color: Brand.deep.opacity(0.55), radius: 7)
-            HStack(spacing: 2) {
-                ForEach([0.55, 1.0, 0.75, 0.45], id: \.self) { w in
-                    Capsule().fill(.white).frame(width: 2.5, height: 3 + 9 * level * w)
-                }
-            }
-        }
-        .frame(width: 44, height: 44)
-        .animation(.easeOut(duration: 0.1), value: level)
-        .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true } }
     }
 }
 
