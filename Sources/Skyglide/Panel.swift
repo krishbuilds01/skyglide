@@ -165,7 +165,7 @@ struct PanelView: View {
         .background {
             // Only the part outside the panel, or it would show through the glass.
             Self.shape.fill(.black)
-                .shadow(color: .black.opacity(0.28), radius: 11, y: 5)
+                .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
                 .mask(Rectangle().padding(-40).overlay(Self.shape.blendMode(.destinationOut)).compositingGroup())
         }
         .task { update = await Update.newer(); if update != nil { showUpdate = true } }
@@ -326,7 +326,7 @@ struct PanelView: View {
     private var divider: some View { Divider().opacity(0.6).padding(.leading, 49) }
 
     private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        VStack(spacing: 0, content: content).background(cardShape.fill(.white.opacity(0.38)).overlay(cardShape.strokeBorder(.white.opacity(0.55), lineWidth: 1)))
+        VStack(spacing: 0, content: content).background(cardShape.fill(.white.opacity(0.32)).overlay(cardShape.strokeBorder(.white.opacity(0.22), lineWidth: 0.5)))
     }
 
     private func row<V: View>(_ icon: String, _ title: String, _ detail: String?, tint: Color, on: Bool, @ViewBuilder _ control: () -> V) -> some View {
