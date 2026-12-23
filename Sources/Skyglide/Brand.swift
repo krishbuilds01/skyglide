@@ -6,7 +6,7 @@ enum Brand {
     static let ink = Color(red: 0.02, green: 0.08, blue: 0.35)
     static let sky = Color(red: 0.30, green: 0.76, blue: 1.0)
     static let deep = Color(red: 0.05, green: 0.42, blue: 0.95)
-    static let panel = LinearGradient(colors: [Color(red: 0.97, green: 0.99, blue: 1.0), Color(red: 0.90, green: 0.96, blue: 1.0)], startPoint: .top, endPoint: .bottom)
+    static let panel = LinearGradient(colors: [Color(red: 0.45, green: 0.83, blue: 1.0).opacity(0.55), Color(red: 0.16, green: 0.62, blue: 1.0).opacity(0.55)], startPoint: .top, endPoint: .bottom)
     static let card = Color(red: 0.93, green: 0.96, blue: 1.0)
     static let line = Color(red: 0.80, green: 0.88, blue: 0.98)
     static let mint = Color(red: 0.30, green: 0.76, blue: 1.0)

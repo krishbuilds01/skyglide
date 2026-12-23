@@ -194,14 +194,24 @@ struct PermissionsView: View {
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        SetupPage(title: "Three quick permissions", subtitle: "Skyglide needs to hear you, see the screen\nand use the mouse and keyboard.") {
+        SetupPage(title: "Three quick permissions", subtitle: "Tap Allow all, then turn Skyglide on in each\nSettings pane. This page updates by itself.") {
             VStack(spacing: 10) {
+                if !(microphone && accessibility && screen) {
+                    Button("Allow all") {
+                        if !microphone { Permissions.requestMicrophone() }
+                        if !accessibility { Permissions.requestAccessibility() }
+                        if !screen { askedForScreen = true; Permissions.requestScreen() }
+                    }.buttonStyle(PrimaryButton()).padding(.bottom, 2)
+                }
                 row("mic.fill", "Microphone", "Hears what you ask for", Brand.deep, microphone, Permissions.requestMicrophone)
                 row("cursorarrow.click.2", "Accessibility", "Clicks, types and scrolls", Brand.teal, accessibility, Permissions.requestAccessibility)
                 row("rectangle.inset.filled.on.rectangle", "Screen Recording", "Sees what you're talking about", Brand.mint, screen) {
                     askedForScreen = true
                     Permissions.requestScreen()
                 }
+                Text("Already on but not detected? In Settings, select Skyglide, press −, then + and add it again.")
+                    .font(.system(size: 11)).foregroundStyle(Brand.ink.opacity(0.62))
+                    .multilineTextAlignment(.center).padding(.top, 2)
                 if askedForScreen && !screen {
                     // macOS applies this one only to a newly started app.
                     Button("Turned it on? Relaunch to finish", action: AppDelegate.relaunch).buttonStyle(PrimaryButton()).padding(.top, 6)
@@ -244,7 +254,7 @@ struct PermissionsView: View {
         .padding(11)
         .background {
             let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-            shape.fill(.white).overlay(shape.strokeBorder(Brand.line))
+            shape.fill(.white.opacity(0.38)).overlay(shape.strokeBorder(.white.opacity(0.55)))
         }
     }
 }

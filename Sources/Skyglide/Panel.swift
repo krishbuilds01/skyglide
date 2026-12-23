@@ -87,7 +87,7 @@ private struct PanelSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             Capsule()
-                .fill(configuration.isOn ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(Brand.line))
+                .fill(configuration.isOn ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.white.opacity(0.35)))
                 .frame(width: 38, height: 22)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(.white).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).padding(2)
@@ -145,7 +145,7 @@ struct PanelView: View {
         .frame(width: 320)
         .foregroundStyle(Brand.ink)
         .environment(\.colorScheme, .light)
-        .background(Self.shape.fill(Brand.panel))
+        .background { Self.shape.fill(Brand.panel).background(Glass(cornerRadius: 28).clipShape(Self.shape)) }
         .overlay(Self.shape.strokeBorder(Brand.card, lineWidth: 1))
         .background {
             // Only the part outside the panel, or it would show through the glass.
@@ -219,7 +219,7 @@ struct PanelView: View {
             segment("Text", value: false)
         }
         .padding(2)
-        .background(Capsule().fill(Brand.line))
+        .background(Capsule().fill(.white.opacity(0.35)))
     }
 
     private func segment(_ title: String, value: Bool) -> some View {
@@ -292,7 +292,7 @@ struct PanelView: View {
 
     private func keyCap(_ key: String) -> some View {
         Text(key).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Brand.card))
+            .background(RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.45)))
     }
 
     // MARK: Pieces
@@ -301,7 +301,7 @@ struct PanelView: View {
     private var divider: some View { Divider().opacity(0.6).padding(.leading, 49) }
 
     private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        VStack(spacing: 0, content: content).background(cardShape.fill(.white).overlay(cardShape.strokeBorder(Brand.line, lineWidth: 1)))
+        VStack(spacing: 0, content: content).background(cardShape.fill(.white.opacity(0.38)).overlay(cardShape.strokeBorder(.white.opacity(0.55), lineWidth: 1)))
     }
 
     private func row<V: View>(_ icon: String, _ title: String, _ detail: String?, tint: Color, on: Bool, @ViewBuilder _ control: () -> V) -> some View {
@@ -310,7 +310,7 @@ struct PanelView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(on ? .white : Brand.ink.opacity(0.62))
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Brand.line)))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(.white.opacity(0.35))))
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(Brand.ink.opacity(0.62)) }
