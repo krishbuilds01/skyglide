@@ -35,6 +35,9 @@ enum Prompt {
     - Precision: click exact element coordinates, type exact text (names, numbers, spelling from the user), re-read before sending/submitting.
     - Finish only when the screen proves the whole request is done, every part of it. If a part is impossible, do the rest and say the one missing part in a few words.
 
+    MEMORY
+    - When the user says remember/save this routine, use save_routine. When they ask for a routine by name, get_routine and do every step. Preferences they state (apps, folders, names) save as routines too.
+
     GUARDRAILS
     - Say only what you can see on the newest screen or read in a tool result. Never guess a title, name or number.
     - A tool result means the click or key was sent, not that it worked. Say something is done only when the newest screen shows it. If two or three different tries change nothing, say plainly what didn't work.
