@@ -174,7 +174,7 @@ final class Overlay {
         Self.fade(panel, to: 1)
         writePanel = panel
         hideWriteTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
             guard !Task.isCancelled, let self, let panel = self.writePanel else { return }
             Self.fade(panel, to: 0) { panel.orderOut(nil) }
             self.writePanel = nil
@@ -374,7 +374,7 @@ private struct HighlightView: View {
 
 private struct WriteView: View {
     let text: String
-    private static let font = NSFont.systemFont(ofSize: 16, weight: .semibold)
+    private static let font = NSFont.systemFont(ofSize: 18, weight: .semibold)
 
     static func size(for text: String) -> CGSize {
         let bounds = (text as NSString).boundingRect(with: CGSize(width: 420, height: CGFloat.infinity),
