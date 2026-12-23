@@ -197,7 +197,7 @@ struct PermissionsView: View {
         SetupPage(title: "Three quick permissions", subtitle: "Tap Allow all, then turn Skyglide on in each\nSettings pane. This page updates by itself.") {
             VStack(spacing: 10) {
                 HStack(spacing: 6) {
-                    ForEach([microphone, accessibility, screen], id: \.self) { on in
+                    ForEach(Array([microphone, accessibility, screen].enumerated()), id: \.offset) { _, on in
                         Capsule().fill(on ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(.white.opacity(0.5)))
                             .frame(width: 34, height: 5)
                     }
