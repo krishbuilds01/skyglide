@@ -9,7 +9,7 @@ struct Frame {
     let image: CGImage
 
     func jpeg() throws -> Data {
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.65]) else {
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.55]) else {
             throw ActionError("Couldn't encode the screenshot")
         }
         return data
@@ -95,7 +95,7 @@ enum Screen {
 
     /// A display without Skyglide's own windows.
     static func capture(_ display: CGDirectDisplayID = displayUnderPointer()) async throws -> Frame {
-        Frame(bounds: CGDisplayBounds(display), image: try await picture(of: display, maxSide: 1280, showsCursor: true))
+        Frame(bounds: CGDisplayBounds(display), image: try await picture(of: display, maxSide: 1024, showsCursor: true))
     }
 
     /// A cheap, tiny look at the display the pointer is on, to notice changes.

@@ -225,11 +225,11 @@ final class Toolbox {
         switch call.name {
         case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
-        case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.3, 1.2)
+        case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.2, 0.8)
         // Both show something early and the real thing a moment later.
-        case "open_app", "navigate": return (0.4, 1.5)
+        case "open_app", "navigate": return (0.25, 1.0)
         case "go_back", "go_forward": return (0.25, 1.0)
-        case "click", "double_click", "press_key", "hotkey", "type": return (0.15, 0.55)
+        case "click", "double_click", "press_key", "hotkey", "type": return (0.08, 0.35)
         default: return (0.1, 0.3)
         }
     }
@@ -254,7 +254,7 @@ final class Toolbox {
              earlier.flatMap { UIElements.field($0.field, contains: $0.text) })
         }.value
         let frame = try await picture
-        if elements.filter({ $0.role != "MenuBarItem" }).count < 8 { elements += await Task.detached { frame.readText() }.value }
+        if elements.filter({ $0.role != "MenuBarItem" }).count < 4 { elements += await Task.detached { frame.readText() }.value }
 
         if let typing {
             typed = focus.containsText == true ? focus.element.map { (typing, $0) } : nil
@@ -266,7 +266,7 @@ final class Toolbox {
 
         // Accessibility first: a rich control list is exact and cheap, so the picture
         // (the slow, token-heavy part) is sent only when controls are sparse or asked for.
-        let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 8
+        let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 4
         // Verify-after-act: a click that changed nothing forces the picture so the
         // model sees the miss and retries differently, never blind.
         let unchanged = lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false
