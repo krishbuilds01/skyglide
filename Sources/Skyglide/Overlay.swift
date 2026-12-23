@@ -18,6 +18,8 @@ final class Overlay {
     private(set) var showsPointer = false
     private var hideCaptionTask: Task<Void, Never>?
     private var hideHighlightTask: Task<Void, Never>?
+    private var writePanel: NSPanel?
+    private var hideWriteTask: Task<Void, Never>?
 
     var mood: Mood {
         get { pointerModel.mood }
@@ -154,6 +156,28 @@ final class Overlay {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard !Task.isCancelled else { return }
             self?.hideHighlight()
+        }
+    }
+
+    /// Skydive-style annotation: white writing on a black board, placed at a point.
+    /// `point` is global top-left. Fades by itself; clicks pass through.
+    func write(_ text: String, at point: CGPoint) {
+        hideWriteTask?.cancel()
+        writePanel?.orderOut(nil)
+        let view = WriteView(text: text)
+        let size = WriteView.size(for: text)
+        let panel = Self.panel(view, size: size)
+        let frame = Screen.toAppKit(CGRect(origin: point, size: size))
+        panel.setFrameOrigin(frame.origin)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        Self.fade(panel, to: 1)
+        writePanel = panel
+        hideWriteTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled, let self, let panel = self.writePanel else { return }
+            Self.fade(panel, to: 0) { panel.orderOut(nil) }
+            self.writePanel = nil
         }
     }
 
@@ -342,5 +366,30 @@ private struct HighlightView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.35)) { settled = true } }
+    }
+}
+
+
+// MARK: - Write
+
+private struct WriteView: View {
+    let text: String
+    private static let font = NSFont.systemFont(ofSize: 16, weight: .semibold)
+
+    static func size(for text: String) -> CGSize {
+        let bounds = (text as NSString).boundingRect(with: CGSize(width: 420, height: CGFloat.infinity),
+                                                     options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        return CGSize(width: ceil(bounds.width) + 36, height: ceil(bounds.height) + 28)
+    }
+
+    var body: some View {
+        Text(text)
+            .font(Font(Self.font))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.88))
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 4))
     }
 }

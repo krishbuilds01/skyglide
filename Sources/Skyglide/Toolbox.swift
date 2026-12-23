@@ -38,9 +38,9 @@ final class Toolbox {
     /// Handled by the agent, which owns the connection.
     static let endCall = "end_call"
     /// These only look or point and leave the mouse and keyboard alone.
-    static let handsOff: Set<String> = ["highlight", "look_again", "save_screenshot", "wait", endCall]
+    static let handsOff: Set<String> = ["highlight", "write", "look_again", "save_screenshot", "wait", endCall]
     /// After these the screen is the same, so another picture of it would only cost time and tokens.
-    static let changesNothing: Set<String> = ["highlight", "save_screenshot", "key_down", "key_up", endCall]
+    static let changesNothing: Set<String> = ["highlight", "write", "save_screenshot", "key_down", "key_up", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
@@ -89,6 +89,9 @@ final class Toolbox {
         tool("highlight", "Draw a box on screen without clicking. Use when the user asks where something is or how to do it themselves.", [
             "x": number("Center"), "y": number("Center"), "width": x, "height": y, "label": string("A few words"),
         ], required: ["x", "y"]),
+        tool("write", "Write text on screen on a black board, without clicking. Use to teach, label or explain, like writing on the screen. Fades after a few seconds.", [
+            "text": string("Short text to write"), "x": x, "y": y,
+        ], required: ["text", "x", "y"]),
         tool(endCall, "Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening."),
     ]
 
@@ -153,6 +156,7 @@ final class Toolbox {
         case "go_back": try await press("cmd+[")
         case "go_forward": try await press("cmd+]")
         case "highlight": try highlight(args)
+        case "write": overlay.write(try text(args, "text"), at: try place(args, "x", "y"))
         default: throw ActionError("There is no tool called \(call.name)")
         }
         return "done"
@@ -184,7 +188,7 @@ final class Toolbox {
         let key = (call.args["key"] ?? call.args["keys"]) as? String
         let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
         switch call.name {
-        case "wait", "look_again", "save_screenshot", "highlight", "key_down", "key_up": return (0, 0)
+        case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
         case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.3, 1.2)
         // Both show something early and the real thing a moment later.
