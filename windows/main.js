@@ -48,7 +48,7 @@ async function tool(name, a) {
     case 'navigate':
       shell.openExternal(a.url.startsWith('http') ? a.url : 'https://' + a.url); return 'opening';
     case 'write': case 'highlight':
-      overlay.webContents.send(name, a); overlay.showInactive();
+      if (!overlay || overlay.isDestroyed()) return 'overlay gone'; overlay.webContents.send(name, a); overlay.showInactive();
       setTimeout(() => overlay.hide(), name === 'write' ? 15000 : 6000); return 'shown';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
@@ -102,17 +102,19 @@ app.whenReady().then(() => {
   panel = new BrowserWindow({ width: 340, height: 520, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   panel.loadFile('panel.html');
+  panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
   const d = screen.getPrimaryDisplay().workArea;
   panel.setPosition(d.x + d.width - 360, d.y + d.height - 540);
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
   overlay.loadFile('overlay.html');
+  overlay.on('close', (e) => { if (!app.quitting) { e.preventDefault(); overlay.hide(); } });
   tray = new Tray(path.join(__dirname, 'icon.png'));
   tray.setToolTip('Skyglide');
-  tray.on('click', () => panel.isVisible() ? panel.hide() : panel.show());
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => app.quit() }]));
-  globalShortcut.register('Alt+Shift+Space', () => panel.isVisible() ? panel.hide() : panel.show());
+  tray.on('click', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
+  globalShortcut.register('Alt+Shift+Space', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
   panel.show();
 });
 app.on('window-all-closed', () => {});
