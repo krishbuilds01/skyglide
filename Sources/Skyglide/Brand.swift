@@ -22,7 +22,7 @@ struct PointerShape: Shape {
         }
         // tip, right wing, notch, bottom wing
         let points = [p(0, 0), p(1, 0.30), p(0.58, 0.58), p(0.30, 1)]
-        let radii: [CGFloat] = [0.06, 0.05, 0.04, 0.05].map { $0 * min(rect.width, rect.height) }
+        let radii: [CGFloat] = [0.16, 0.14, 0.10, 0.14].map { $0 * min(rect.width, rect.height) }
         var path = Path()
         path.move(to: CGPoint(x: (points[3].x + points[0].x) / 2, y: (points[3].y + points[0].y) / 2))
         for i in 0..<4 { path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % 4], radius: radii[i]) }
