@@ -6,7 +6,7 @@ import SwiftUI
 /// reaching the front app, and it needs no permission.
 final class HotKey {
     /// In words, because not everyone reads ⌥⇧.
-    static let label = "option shift space"
+    static var label: String { Settings.hotKey.label }
 
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
@@ -22,7 +22,7 @@ final class HotKey {
             return noErr
         }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
         let id = EventHotKeyID(signature: 0x5350_4456, id: 1) // "SPDV"
-        guard RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey | shiftKey), id, GetApplicationEventTarget(), 0, &hotKey) == noErr else {
+        guard RegisterEventHotKey(UInt32(Settings.hotKey.code), UInt32(Settings.hotKey.modifiers), id, GetApplicationEventTarget(), 0, &hotKey) == noErr else {
             return nil
         }
     }

@@ -54,6 +54,22 @@ enum Settings {
         set { defaults.set(newValue, forKey: "wakeWhileDisconnected") }
     }
 
+    /// The type-to-Skyglide shortcut. Carbon modifier mask + virtual key code + label.
+    static var hotKey: (code: Int, modifiers: Int, label: String) {
+        get {
+            let label = defaults.string(forKey: "hotKeyLabel") ?? "option shift space"
+            let code = defaults.object(forKey: "hotKeyCode") as? Int ?? 49
+            let modifiers = defaults.object(forKey: "hotKeyModifiers") as? Int ?? 2560 // option|shift
+            return (code, modifiers, label)
+        }
+        set {
+            defaults.set(newValue.code, forKey: "hotKeyCode")
+            defaults.set(newValue.modifiers, forKey: "hotKeyModifiers")
+            defaults.set(newValue.label, forKey: "hotKeyLabel")
+            NotificationCenter.default.post(name: .hotKeyChanged, object: nil)
+        }
+    }
+
     // MARK: API key
 
     private static let keyQuery: [String: Any] = [
@@ -88,3 +104,6 @@ enum Settings {
         return true
     }
 }
+
+
+extension Notification.Name { static let hotKeyChanged = Notification.Name("hotKeyChanged") }

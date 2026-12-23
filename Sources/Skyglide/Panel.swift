@@ -118,6 +118,8 @@ struct PanelView: View {
     @State private var installing = false
     @State private var upToDate = false
     @State private var checking = false
+    @State private var recording = false
+    @State private var shortcut = Settings.hotKey.label
     private let wakeDenied = WakeListener.isDenied
     private let missingPermissions = Permissions.missingCount
     private let hasKey = Settings.apiKey != nil
@@ -147,6 +149,14 @@ struct PanelView: View {
                 .geometryGroup() // moves as one piece while the drawer opens
             }
             card {
+                row("keyboard", "Shortcut", "Opens the type box", tint: Brand.deep, on: true) {
+                    Button(recording ? "Press keys…" : shortcut) { recordShortcut() }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(recording ? .white : Brand.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(recording ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(.white.opacity(0.5))))
+                }
+                divider
                 link("key.fill", "Gemini API key", hasKey ? "Change" : "Add", tint: Brand.mint, warn: !hasKey, action: changeKey)
                 if missingPermissions > 0 {
                     divider
@@ -191,6 +201,32 @@ struct PanelView: View {
             Settings.wakeWord = wakeWord
             if wakeWord, wakeDenied { Permissions.openSettings("Privacy_SpeechRecognition") }
             agent.wakeWordChanged()
+        }
+    }
+
+    private func recordShortcut() {
+        recording = true
+        var monitor: Any?
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            guard !flags.isEmpty, event.keyCode != 53 else {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                recording = false
+                return nil
+            }
+            var carbon = 0
+            var words: [String] = []
+            if flags.contains(.control) { carbon |= 4096; words.append("ctrl") }
+            if flags.contains(.option) { carbon |= 2048; words.append("option") }
+            if flags.contains(.shift) { carbon |= 512; words.append("shift") }
+            if flags.contains(.command) { carbon |= 256; words.append("cmd") }
+            let key = event.keyCode == 49 ? "space" : (event.charactersIgnoringModifiers ?? "?").lowercased()
+            words.append(key)
+            Settings.hotKey = (Int(event.keyCode), carbon, words.joined(separator: " "))
+            shortcut = Settings.hotKey.label
+            recording = false
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            return nil
         }
     }
 

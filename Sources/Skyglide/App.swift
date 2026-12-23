@@ -38,6 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         phaseWatcher = agent.$phase.sink { [weak item] phase in item?.button?.appearsDisabled = phase != .ready }
 
         hotKey = HotKey { [weak self] in MainActor.assumeIsolated { self?.toggleBar() } }
+        NotificationCenter.default.addObserver(forName: .hotKeyChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hotKey = HotKey { [weak self] in MainActor.assumeIsolated { self?.toggleBar() } } }
+        }
         agent.onKeyRejected = { [weak self] reason in self?.askForKey(error: reason) }
         // An open text box has the keyboard and would get what Skyglide types.
         agent.onTask = { [weak self] in self?.bar.close() }
