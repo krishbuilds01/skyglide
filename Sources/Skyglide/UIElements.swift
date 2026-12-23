@@ -15,7 +15,7 @@ struct ScreenElement: Sendable, Equatable {
 /// Reads the front app's controls through Accessibility, with exact positions. The model
 /// can tell what a screenshot in a tool result shows, but not where things are in it.
 enum UIElements {
-    private static let maxElements = 100
+    private static let maxElements = 60
     private static let timeBudget: TimeInterval = 1.5
     private static let interesting: Set<String> = [
         "AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton",
@@ -29,7 +29,7 @@ enum UIElements {
 
     /// How long an app may take to answer one question. Set on the system-wide element it counts
     /// for all of them; set on an app it would leave its controls at the default of 6 seconds.
-    private static let limitWaiting: Void = { _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5) }()
+    private static let limitWaiting: Void = { _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15) }()
 
     private static func application(_ pid: pid_t) -> AXUIElement {
         limitWaiting
