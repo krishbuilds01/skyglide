@@ -114,6 +114,8 @@ struct PanelView: View {
     @State private var showsVoices = false
     @State private var wakeWord = Settings.wakeWord
     @State private var update: String?
+    @State private var showUpdate = false
+    @State private var installing = false
     private let wakeDenied = WakeListener.isDenied
     private let missingPermissions = Permissions.missingCount
     private let hasKey = Settings.apiKey != nil
@@ -122,12 +124,10 @@ struct PanelView: View {
         VStack(spacing: 12) {
             header
             if let update {
-                Button {
-                    NSWorkspace.shared.open(URL(string: "https://github.com/krishbuilds01/skyglide/releases/latest")!)
-                } label: {
+                Button { showUpdate = true } label: {
                     HStack {
                         Image(systemName: "arrow.down.circle.fill")
-                        Text("Update available: \(update) — tap to download").font(.system(size: 12, weight: .semibold))
+                        Text(installing ? "Installing update…" : "Update available: \(update) — tap to install").font(.system(size: 12, weight: .semibold))
                         Spacer()
                     }
                     .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 34)
@@ -168,7 +168,16 @@ struct PanelView: View {
                 .shadow(color: .black.opacity(0.28), radius: 11, y: 5)
                 .mask(Rectangle().padding(-40).overlay(Self.shape.blendMode(.destinationOut)).compositingGroup())
         }
-        .task { update = await Update.newer() }
+        .task { update = await Update.newer(); if update != nil { showUpdate = true } }
+        .alert("New version available", isPresented: $showUpdate) {
+            Button("Install") {
+                installing = true
+                Task { if await !Update.install() { installing = false } }
+            }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("Skyglide \(update ?? "") is out. Install downloads it, replaces this app and relaunches. macOS may ask for permissions again after updating.")
+        }
         .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: wakeWord) {

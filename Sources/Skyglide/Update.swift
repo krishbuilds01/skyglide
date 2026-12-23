@@ -28,3 +28,29 @@ enum Update {
         return false
     }
 }
+
+extension Update {
+    /// Downloads the latest DMG, swaps the app in place, relaunches. False on any failure.
+    @MainActor static func install() async -> Bool {
+        let api = URL(string: "https://api.github.com/repos/krishbuilds01/skyglide/releases/latest")!
+        guard let (data, _) = try? await URLSession.shared.data(from: api),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let assets = json["assets"] as? [[String: Any]],
+              let dmg = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".dmg") == true }),
+              let link = dmg["browser_download_url"] as? String,
+              let (file, _) = try? await URLSession.shared.download(from: URL(string: link)!) else { return false }
+        let mount = "/tmp/skyglide-update"
+        func run(_ path: String, _ args: [String]) -> Bool {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+            return (try? p.run()) != nil && { p.waitUntilExit(); return p.terminationStatus == 0 }()
+        }
+        _ = run("/usr/bin/hdiutil", ["detach", mount, "-force"])
+        guard run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-mountpoint", mount]) else { return false }
+        defer { _ = run("/usr/bin/hdiutil", ["detach", mount, "-force"]) }
+        let target = Bundle.main.bundleURL
+        let ok = run("/bin/rm", ["-rf", target.path])
+            && run("/usr/bin/ditto", ["\(mount)/Skyglide.app", target.path])
+        if ok { AppDelegate.relaunch() }
+        return ok
+    }
+}
