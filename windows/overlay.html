@@ -1,0 +1,11 @@
+<!doctype html><style>body{margin:0;overflow:hidden;font-family:Segoe UI,sans-serif}
+#write{position:absolute;display:none;background:rgba(0,0,0,.88);color:#fff;font-size:18px;font-weight:600;padding:12px 18px;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.4);max-width:420px}
+#box{position:absolute;display:none;border:3px solid #4db8ff;border-radius:12px;box-shadow:0 0 0 4px rgba(77,184,255,.25)}
+</style><div id="write"></div><div id="box"></div>
+<script>const {ipcRenderer}=require('electron');
+ipcRenderer.on('write',(_,a)=>{const el=document.getElementById('write');el.textContent=a.text;el.style.display='block';
+ el.style.left=(a.x/1000*innerWidth)+'px';el.style.top=(a.y/1000*innerHeight)+'px';});
+ipcRenderer.on('highlight',(_,a)=>{const el=document.getElementById('box');el.style.display='block';
+ el.style.left=((a.x-(a.width||120)/2)/1000*innerWidth)+'px';el.style.top=((a.y-(a.height||60)/2)/1000*innerHeight)+'px';
+ el.style.width=((a.width||120)/1000*innerWidth)+'px';el.style.height=((a.height||60)/1000*innerHeight)+'px';});
+</script>
