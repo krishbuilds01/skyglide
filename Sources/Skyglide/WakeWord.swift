@@ -2,13 +2,13 @@ import AVFoundation
 import Speech
 import os
 
-/// Waits for "Hey Juno" while the call is disconnected. Runs entirely on this Mac: it uses
+/// Waits for "Hey Glide" while the call is disconnected. Runs entirely on this Mac: it uses
 /// Apple's on-device recognition and has no online fallback.
 @MainActor
 final class WakeListener {
     /// What the user calls the assistant. Picked by testing: the recognizer gets it right in
     /// Indian, British and American voices, and everyday Hindi or English doesn't trigger it.
-    nonisolated static let name = "Juno"
+    nonisolated static let name = "Glide"
 
     /// Called with the audio from the wake phrase on, so that a request made in the same
     /// breath isn't lost.
@@ -104,14 +104,13 @@ final class WakeListener {
         lastFailure = ProcessInfo.processInfo.systemUptime
     }
 
-    /// What follows "Hey Juno" anywhere, or the name at the start of a sentence. Nil without it.
+    /// What follows "Hey Glide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in text: String) -> [String]? {
         // "Play" is what the recognizer makes of "hey" in some American voices.
         let greetings: Set = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play"]
         let words = text.lowercased().split { !$0.isLetter }.map(String.init)
-        // Spelled another way, it has to come right after a greeting. Not "juna": that is also the
-        // first half of Junaid.
-        let soundsLike: Set = [name.lowercased(), "juneau", "junoh", "joono", "jhuno"]
+        // Spelled another way, it has to come right after a greeting.
+        let soundsLike: Set = [name.lowercased(), "glyde", "glides", "skyglide"]
         guard let call = words.indices.first(where: {
             $0 == 0 ? words[$0] == name.lowercased() : soundsLike.contains(words[$0]) && greetings.contains(words[$0 - 1])
         }) else { return nil }

@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotKey = HotKey { [weak self] in MainActor.assumeIsolated { self?.toggleBar() } }
         agent.onKeyRejected = { [weak self] reason in self?.askForKey(error: reason) }
-        // An open text box has the keyboard and would get what Juno types.
+        // An open text box has the keyboard and would get what Glide types.
         agent.onTask = { [weak self] in self?.bar.close() }
         begin()
     }
