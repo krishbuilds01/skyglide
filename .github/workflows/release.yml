@@ -51,6 +51,7 @@ jobs:
         working-directory: windows
         run: |
           npm install
+          npm version $(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g') --no-git-tag-version --allow-same-version
           npx electron-builder --win portable
       - name: Attach exe to release
         shell: bash
