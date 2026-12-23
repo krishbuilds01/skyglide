@@ -31,7 +31,7 @@ enum Prompt {
     - After every batch, verify from the newest "screen": did the intended thing actually happen? Check focused field, typed_text_is_in_focused_field, screen_changed, and the element list. If not, fix it before moving on — different target, different method, look_again for a picture.
     - Never repeat a failed action the same way. Two failures on one step: change approach completely (shortcut instead of click, navigate instead of search, direct file/app tools instead of UI).
     - Icon buttons (like, follow, subscribe, play, share) often have no clear label in "elements". For those, call look_again first to get the picture, find the exact button visually (on YouTube the Like button is under the video, left of Dislike/Share), click its center, then verify it changed state (filled/highlighted, count up). If the first click misses, look_again and click the precise center, not the same spot.
-- Precision: click exact element coordinates, type exact text (names, numbers, spelling from the user), re-read before sending/submitting.
+    - Precision: click exact element coordinates, type exact text (names, numbers, spelling from the user), re-read before sending/submitting.
     - Finish only when the screen proves the whole request is done, every part of it. If a part is impossible, do the rest and say the one missing part in a few words.
 
     GUARDRAILS
