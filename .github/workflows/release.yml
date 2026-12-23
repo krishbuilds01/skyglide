@@ -58,4 +58,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(grep -o '<string>[0-9.]*</string>' scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
-          gh release upload "v$version" windows/dist/*.exe --clobber
+          ls -la windows/dist/ && gh release upload "v$version" windows/dist/*.exe --clobber
