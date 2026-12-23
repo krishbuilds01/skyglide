@@ -343,7 +343,7 @@ struct PanelView: View {
             Text("stops").font(.system(size: 11)).padding(.trailing, 6)
             Button(action: type) {
                 HStack(spacing: 5) {
-                    keyCap(HotKey.label)
+                    keyCap(shortcutSymbols)
                     Text("types").font(.system(size: 11))
                 }
                 .contentShape(Rectangle())
@@ -351,7 +351,7 @@ struct PanelView: View {
             .buttonStyle(.plain)
             .help("Type to \(WakeListener.name) instead of talking")
             Spacer()
-            Button(installing ? "Installing…" : checking ? "Checking…" : update != nil ? "Install \(update!)" : "Check for updates") {
+            Button(installing ? "Installing…" : checking ? "Checking…" : update != nil ? "Install \(update!)" : "Updates") {
                 if update != nil {
                     installing = true
                     Task { if await !Update.install() { installing = false } }
@@ -371,8 +371,14 @@ struct PanelView: View {
         .padding(.bottom, 1)
     }
 
+    private var shortcutSymbols: String {
+        HotKey.label.replacingOccurrences(of: "option", with: "⌥").replacingOccurrences(of: "shift", with: "⇧")
+            .replacingOccurrences(of: "cmd", with: "⌘").replacingOccurrences(of: "ctrl", with: "⌃")
+            .replacingOccurrences(of: "space", with: "␣").replacingOccurrences(of: " ", with: "")
+    }
+
     private func keyCap(_ key: String) -> some View {
-        Text(key).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 2)
+        Text(key).font(.system(size: 10, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 5).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.45)))
     }
 
