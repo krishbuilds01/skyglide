@@ -150,8 +150,8 @@ struct PanelView: View {
             }
             card {
                 row("keyboard", "Shortcut", "Opens the type box", tint: Brand.deep, on: true) {
-                    Button(recording ? "Press keys…" : shortcut) { recordShortcut() }
-                        .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
+                    Button(recording ? "Press keys…" : shortcutSymbols) { recordShortcut() }
+                        .buttonStyle(.plain).font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
                         .foregroundStyle(recording ? .white : Brand.ink)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Capsule().fill(recording ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(.white.opacity(0.5))))
