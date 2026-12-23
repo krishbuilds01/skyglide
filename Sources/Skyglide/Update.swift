@@ -34,13 +34,14 @@ enum Update {
 extension Update {
     /// Downloads the latest DMG, swaps the app in place, relaunches. False on any failure.
     @MainActor static func install() async -> Bool {
-        let api = URL(string: "https://api.github.com/repos/krishbuilds01/skyglide/releases/latest")!
-        guard let (data, _) = try? await URLSession.shared.data(from: api),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let assets = json["assets"] as? [[String: Any]],
-              let dmg = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".dmg") == true }),
-              let link = dmg["browser_download_url"] as? String,
-              let (file, _) = try? await URLSession.shared.download(from: URL(string: link)!) else { return false }
+        guard let tag = await newer() else { return false }
+        let version = String(tag.dropFirst())
+        let link = URL(string: "https://github.com/krishbuilds01/skyglide/releases/download/\(tag)/Skyglide-\(version).dmg")!
+        guard let (downloaded, _) = try? await URLSession.shared.download(from: link) else { return false }
+        // hdiutil refuses files without a .dmg extension; the download temp file has none.
+        let file = URL(fileURLWithPath: "/tmp/Skyglide-update.dmg")
+        try? FileManager.default.removeItem(at: file)
+        guard (try? FileManager.default.moveItem(at: downloaded, to: file)) != nil else { return false }
         let mount = "/tmp/skyglide-update"
         func run(_ path: String, _ args: [String]) -> Bool {
             let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
@@ -50,8 +51,11 @@ extension Update {
         guard run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-mountpoint", mount]) else { return false }
         defer { _ = run("/usr/bin/hdiutil", ["detach", mount, "-force"]) }
         let target = Bundle.main.bundleURL
+        let staged = "/tmp/Skyglide-staged.app"
+        _ = run("/bin/rm", ["-rf", staged])
+        guard run("/usr/bin/ditto", ["\(mount)/Skyglide.app", staged]) else { return false }
         let ok = run("/bin/rm", ["-rf", target.path])
-            && run("/usr/bin/ditto", ["\(mount)/Skyglide.app", target.path])
+            && run("/usr/bin/ditto", [staged, target.path])
         if ok { AppDelegate.relaunch() }
         return ok
     }
