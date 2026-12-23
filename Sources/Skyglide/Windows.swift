@@ -73,8 +73,8 @@ private struct SetupPage<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 92, height: 92)
-            Text(title).font(.system(size: 23, weight: .bold)).padding(.top, 12)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 76, height: 76).shadow(color: Brand.deep.opacity(0.35), radius: 14, y: 6)
+            Text(title).font(.system(size: 24, weight: .bold, design: .rounded)).padding(.top, 14)
             Text(subtitle).font(.system(size: 13)).foregroundStyle(Brand.ink.opacity(0.62))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
             content.padding(.top, 24)
@@ -82,7 +82,7 @@ private struct SetupPage<Content: View>: View {
         .padding(.horizontal, 34)
         .padding(.top, 44)
         .padding(.bottom, 26)
-        .frame(width: 420)
+        .frame(width: 440)
         .foregroundStyle(Brand.ink)
         .environment(\.colorScheme, .light)
         .background {
@@ -196,6 +196,15 @@ struct PermissionsView: View {
     var body: some View {
         SetupPage(title: "Three quick permissions", subtitle: "Tap Allow all, then turn Skyglide on in each\nSettings pane. This page updates by itself.") {
             VStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    ForEach([microphone, accessibility, screen], id: \.self) { on in
+                        Capsule().fill(on ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(.white.opacity(0.5)))
+                            .frame(width: 34, height: 5)
+                    }
+                    Text("\([microphone, accessibility, screen].filter { $0 }.count) of 3")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.ink.opacity(0.62))
+                        .padding(.leading, 4)
+                }.padding(.bottom, 4)
                 if !(microphone && accessibility && screen) {
                     Button("Allow all") {
                         if !microphone { Permissions.requestMicrophone() }
@@ -234,26 +243,28 @@ struct PermissionsView: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.gradient))
+                .frame(width: 40, height: 40)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint.gradient))
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 14, weight: .semibold))
                 Text(reason).font(.system(size: 12)).foregroundStyle(Brand.ink.opacity(0.62))
             }
             Spacer()
             if granted {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(.green)
-                    .transition(.scale.combined(with: .opacity))
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.green)
+                    Text("On").font(.system(size: 12, weight: .semibold)).foregroundStyle(.green)
+                }.transition(.scale.combined(with: .opacity))
             } else {
                 Button("Allow", action: request)
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 13).padding(.vertical, 6)
-                    .background(Capsule().fill(.white.opacity(0.65)))
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 7)
+                    .background(Capsule().fill(Brand.gradient))
             }
         }
-        .padding(11)
+        .padding(13)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             shape.fill(.white.opacity(0.38)).overlay(shape.strokeBorder(.white.opacity(0.55)))
         }
     }
