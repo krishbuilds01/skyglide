@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-name="Skyglide Local Signing"
+name="Skyglide Signing"
 app=.build/Skyglide.app
 
 if [ "${1:-}" = --universal ]; then archs="arm64 x86_64"; else archs=$(uname -m); fi

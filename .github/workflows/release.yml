@@ -13,6 +13,18 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Import stable signing cert
+        env:
+          CERT_B64: ${{ secrets.SIGNING_CERT_B64 }}
+        run: |
+          if [ -n "$CERT_B64" ]; then
+            echo "$CERT_B64" | base64 -d > /tmp/signing.p12
+            security create-keychain -p skyglide build.keychain
+            security import /tmp/signing.p12 -k build.keychain -P skyglide -T /usr/bin/codesign
+            security list-keychains -d user -s build.keychain login.keychain
+            security unlock-keychain -p skyglide build.keychain
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k skyglide build.keychain
+          fi
       - name: Build universal DMG
         run: ./scripts/make-dmg.sh
       - name: Publish release
