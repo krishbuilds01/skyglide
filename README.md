@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/icon.png" width="120" alt="Skyglide — free hands-free voice AI agent for macOS">
+<img src="docs/cover-v3-actual-logo.png" width="720" alt="Skyglide — free hands-free voice AI agent for Mac and Windows">
 
 # Skyglide
 
-**A free, hands-free alternative to OpenAI Skydive for Mac.**
+**A free, hands-free alternative to OpenAI Skydive for Mac and Windows.**
 
-Say **"Hey Skyglide"**, tell your Mac what to do, and this open-source voice AI
+Say **"Hey Skyglide"**, tell your computer what to do, and this open-source voice AI
 agent clicks, types, scrolls, drags and opens apps for you — in real time,
 for ₹0.
 
-[![Download DMG](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20DMG&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
+[![Download Mac + Windows](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20DMG&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#requirements)
 [![Gemini Live free tier](https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white)](#is-it-really-free)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -22,7 +22,7 @@ for ₹0.
 Skyglide is a native macOS voice assistant and computer-use AI agent, built
 on the free tier of the Gemini Live API. OpenAI's Skydive is locked behind
 paid plans with limited weekly hours — Skyglide gives you the same idea,
-hands-free voice control of your Mac, completely free and open source.
+hands-free voice control of your computer, completely free and open source.
 
 - **Hands-free wake word** — "Hey Skyglide" connects you; recognized on-device,
   tuned for Indian, British and American voices
@@ -69,7 +69,8 @@ cd skyglide
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later — Apple Silicon or Intel
+- Mac: macOS 14 (Sonoma) or later — **Apple Silicon (M1–M4) and Intel**, one universal DMG
+- Windows: Windows 10/11 64-bit — portable EXE, no install
 - Free Gemini API key (no credit card, no billing)
 - Xcode Command Line Tools, only if building from source
 
