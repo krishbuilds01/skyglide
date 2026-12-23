@@ -267,11 +267,16 @@ final class Toolbox {
         // Accessibility first: a rich control list is exact and cheap, so the picture
         // (the slow, token-heavy part) is sent only when controls are sparse or asked for.
         let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 8
-        let needsPicture = !rich || ["look_again", "save_screenshot", "highlight"].contains(call.name)
+        // Verify-after-act: a click that changed nothing forces the picture so the
+        // model sees the miss and retries differently, never blind.
+        let unchanged = lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false
+        let missed = unchanged && ["click", "double_click", "right_click", "press_key", "hotkey"].contains(call.name)
+        let needsPicture = !rich || missed || ["look_again", "save_screenshot", "highlight"].contains(call.name)
         var facts: [String: Any] = ["app": app.localizedName ?? "unknown", "focused": focus.field ?? "nothing",
                                     "elements": elements.map(\.line)]
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
-        facts["screen_changed"] = lastFingerprint.map { Frame.changed(frame.fingerprint, $0) }
+        facts["screen_changed"] = !unchanged
+        if missed { facts["warning"] = "That action changed nothing on screen. Look at the picture and retry a different way." }
         lastFingerprint = frame.fingerprint
         facts["window"] = desktop ? "none, the desktop is showing" : focus.window
         facts["typed_text_is_in_focused_field"] = focus.containsText
