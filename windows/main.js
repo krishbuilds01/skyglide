@@ -32,7 +32,8 @@ async function tool(name, a) {
       return 'clicked';
     }
     case 'type':
-      await ps(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${esc(a.text.replace(/([+^%~(){}[\]])/g, '{$1}'))}')`);
+      // Clipboard paste: exact text, no SendKeys escaping bugs.
+      await ps(`Set-Clipboard -Value '${esc(a.text)}'; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')`);
       return 'typed';
     case 'hotkey': case 'press_key': {
       const keys = (a.keys || a.key).toLowerCase().split('+').map(k => VK[k.trim()] || k.trim().toUpperCase().charCodeAt(0));
