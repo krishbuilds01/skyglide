@@ -234,8 +234,8 @@ private struct PointerView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.mood == .hearing || model.mood == .listening {
-                ListeningOrb(level: model.mood == .hearing ? model.level : 0.25)
+            if model.mood == .hearing {
+                ListeningOrb(level: model.level)
                     .offset(x: 8, y: 4)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
             } else {
