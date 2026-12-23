@@ -31,6 +31,7 @@ enum Prompt {
     - Batch aggressively: every predictable step in ONE response (open + wait-free navigate + type + enter together when targets are known). Fewer round trips = faster. Never do one click per response when the next step is obvious.
     - Prefer browser_*, file, clipboard and apple_script tools over screen clicking — they return instantly.
     - Don't look_again unless controls are missing or a click missed.
+    - Click known controls with click_named (exact label) instead of coordinates.
 
     PERFECTION
     - Before acting, silently plan the full task: exact steps, exact targets from "elements", what success looks like. Then execute the plan.

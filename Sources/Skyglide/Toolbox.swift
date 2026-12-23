@@ -13,6 +13,11 @@ final class Toolbox {
     /// What was typed last and where, to tell whether a message has left its box.
     private var typed: (text: String, field: AXUIElement)?
     private var lastFingerprint: [UInt8]?
+    /// Element cache: "app|label" -> normalized center, learned from every observe.
+    /// click_named hits known controls instantly, no screenshot guessing.
+    private var elementCache: [String: (x: Int, y: Int)] = [:]
+    private var currentApp = ""
+
 
     init(overlay: Overlay) { self.overlay = overlay }
 
@@ -45,6 +50,7 @@ final class Toolbox {
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
         tool("click", "Left click.", ["x": x, "y": y], required: ["x", "y"]),
+        tool("click_named", "Click a control by its exact label from the elements list or memory. Faster and exact; prefer over click when you know the label.", ["label": string("Exact control label")], required: ["label"]),
         tool("double_click", "Double click. Use to open files in Finder or select a word.", ["x": x, "y": y], required: ["x", "y"]),
         tool("triple_click", "Triple click. Use to select a line or paragraph.", ["x": x, "y": y], required: ["x", "y"]),
         tool("right_click", "Right click. Use for context menus.", ["x": x, "y": y], required: ["x", "y"]),
@@ -134,6 +140,13 @@ final class Toolbox {
         let args = call.args
         switch call.name {
         case "click": try await click(args)
+        case "click_named":
+            let label = try text(args, "label")
+            guard let hit = elementCache["\(currentApp)|\(label.lowercased())"] ?? elementCache.first(where: { $0.key.hasSuffix("|\(label.lowercased())") })?.value else {
+                return "No cached control named \(label). Use click with coordinates from the elements list."
+            }
+            try await click(["x": Double(hit.x), "y": Double(hit.y)])
+            return "Clicked \(label)"
         case "double_click": try await click(args, count: 2)
         case "triple_click": try await click(args, count: 3)
         case "right_click": try await click(args, button: .right)
@@ -229,7 +242,7 @@ final class Toolbox {
         // Both show something early and the real thing a moment later.
         case "open_app", "navigate": return (0.25, 1.0)
         case "go_back", "go_forward": return (0.25, 1.0)
-        case "click", "double_click", "press_key", "hotkey", "type": return (0.08, 0.35)
+        case "click", "click_named", "double_click", "press_key", "hotkey", "type": return (0.08, 0.35)
         default: return (0.1, 0.3)
         }
     }
@@ -270,9 +283,11 @@ final class Toolbox {
         // Verify-after-act: a click that changed nothing forces the picture so the
         // model sees the miss and retries differently, never blind.
         let unchanged = lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false
-        let missed = unchanged && ["click", "double_click", "right_click", "press_key", "hotkey"].contains(call.name)
+        let missed = unchanged && ["click", "click_named", "double_click", "right_click", "press_key", "hotkey"].contains(call.name)
         let needsPicture = !rich || missed || ["look_again", "save_screenshot", "highlight"].contains(call.name)
-        var facts: [String: Any] = ["app": app.localizedName ?? "unknown", "focused": focus.field ?? "nothing",
+        currentApp = app.localizedName ?? "unknown"
+        for e in elements { elementCache["\(currentApp)|\(e.label.lowercased())"] = (e.x, e.y) }
+        var facts: [String: Any] = ["app": currentApp, "focused": focus.field ?? "nothing",
                                     "elements": elements.map(\.line)]
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
         facts["screen_changed"] = !unchanged
