@@ -38,7 +38,7 @@ const TOOLS=[['click','Click at x,y (0-1000)',['x','y']],['double_click','Double
 ['highlight','Box something on screen',['x','y','width','height']],
 ['browser_open','Open URL in Chrome, exact control. Prefer for web tasks',['url']],
 ['browser_read','Read Chrome page',[]],['browser_click','Click Chrome button by label e.g. Like',['label']],
-['browser_type','Type into focused Chrome field',['text']],['wait','Wait seconds',['seconds']]];
+['browser_type','Type into focused Chrome field',['text']],['wait','Wait seconds',['seconds']],['save_routine','Save routine',['name','steps']],['get_routine','Load routine',['name']],['list_routines','List routines',[]]];
 const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['x','y','width','height','amount','seconds'].includes(p)?'NUMBER':'STRING'}])),
  required:props.filter(p=>!['width','height','amount'].includes(p))}}));

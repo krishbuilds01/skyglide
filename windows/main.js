@@ -1,7 +1,7 @@
 // Skyglide for Windows: same voice agent, same tools, Windows input via PowerShell.
 const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell } = require('electron');
 const { execFile, spawn } = require('child_process');
-const path = require('path');
+const path = require('path'); const fs = require('fs');
 
 let panel, overlay, tray;
 const ps = (script) => new Promise((res) => {
@@ -53,6 +53,13 @@ async function tool(name, a) {
       setTimeout(() => overlay.hide(), name === 'write' ? 15000 : 6000); return 'shown';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
+    case 'save_routine': case 'get_routine': case 'list_routines': {
+      const file = path.join(app.getPath('home'), '.skyglide-memory.json');
+      let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (name === 'save_routine') { all[a.name.toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
+      if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
+      return all[a.name.toLowerCase()] || 'No routine named ' + a.name;
+    }
     case 'wait': await new Promise(r => setTimeout(r, (a.seconds || 1) * 1000)); return 'waited';
     default: return 'unknown tool';
   }
