@@ -113,6 +113,7 @@ struct PanelView: View {
     @State private var voice = Settings.voice
     @State private var showsVoices = false
     @State private var wakeWord = Settings.wakeWord
+    @State private var update: String?
     private let wakeDenied = WakeListener.isDenied
     private let missingPermissions = Permissions.missingCount
     private let hasKey = Settings.apiKey != nil
@@ -120,6 +121,20 @@ struct PanelView: View {
     var body: some View {
         VStack(spacing: 12) {
             header
+            if let update {
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/krishbuilds01/skyglide/releases/latest")!)
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.down.circle.fill")
+                        Text("Update available: \(update) — tap to download").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                    }
+                    .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 34)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.gradient))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
             card {
                 row("bubble.left.fill", "Replies", nil, tint: Brand.teal, on: true) { replyPicker }
                 if speaks { voiceDrawer }
@@ -153,6 +168,7 @@ struct PanelView: View {
                 .shadow(color: .black.opacity(0.28), radius: 11, y: 5)
                 .mask(Rectangle().padding(-40).overlay(Self.shape.blendMode(.destinationOut)).compositingGroup())
         }
+        .task { update = await Update.newer() }
         .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: wakeWord) {

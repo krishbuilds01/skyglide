@@ -613,9 +613,9 @@ final class Agent: ObservableObject {
 
         if !Task.isCancelled, !isStopped, let lastTried, let last = calls.last, !Toolbox.changesNothing.contains(last.name) {
             do {
-                let (frame, facts) = try await toolbox.observe(after: lastTried)
+                let (frame, facts, needsPicture) = try await toolbox.observe(after: lastTried)
                 lastFrameAt = Date()
-                responses[responses.count - 1].screenshot = try frame.jpeg()
+                if needsPicture { responses[responses.count - 1].screenshot = try frame.jpeg() }
                 if !facts.isEmpty { responses[responses.count - 1].body["screen"] = facts }
             } catch {
                 responses[responses.count - 1].body["screenshot"] = "unavailable: \(error.localizedDescription)"

@@ -12,6 +12,7 @@ final class Toolbox {
     private var before: [UInt8]?
     /// What was typed last and where, to tell whether a message has left its box.
     private var typed: (text: String, field: AXUIElement)?
+    private var lastFingerprint: [UInt8]?
 
     init(overlay: Overlay) { self.overlay = overlay }
 
@@ -196,7 +197,7 @@ final class Toolbox {
 
     /// The screen after a call, as a picture and in words: the front app and window, the focused
     /// field, whether typed text landed there, and the controls with their exact positions.
-    func observe(after call: ToolCall) async throws -> (frame: Frame, facts: [String: Any]) {
+    func observe(after call: ToolCall) async throws -> (frame: Frame, facts: [String: Any], needsPicture: Bool) {
         let display = Screen.displayUnderPointer()
         bounds = CGDisplayBounds(display)
         async let picture = Screen.capture(display)
@@ -204,7 +205,7 @@ final class Toolbox {
         // With every window out of the way some hidden app can still count as the front one.
         let desktop = Desktop.isClear(on: bounds)
         guard let app = desktop ? Desktop.finder : NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
-            return (try await picture, [:])
+            return (try await picture, [:], true)
         }
         let pid = app.processIdentifier, area = bounds
         let typing = call.name == "type" ? call.args["text"] as? String : nil
@@ -224,12 +225,19 @@ final class Toolbox {
         // Return usually clears or leaves the field. Only text that stayed says something.
         if call.args["press_enter"] as? Bool == true { (isStillThere, focus.containsText) = (typed == nil ? nil : true, nil) }
 
+        // Accessibility first: a rich control list is exact and cheap, so the picture
+        // (the slow, token-heavy part) is sent only when controls are sparse or asked for.
+        let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 8
+        let needsPicture = !rich || ["look_again", "save_screenshot", "highlight"].contains(call.name)
         var facts: [String: Any] = ["app": app.localizedName ?? "unknown", "focused": focus.field ?? "nothing",
                                     "elements": elements.map(\.line)]
+        if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
+        facts["screen_changed"] = lastFingerprint.map { Frame.changed(frame.fingerprint, $0) }
+        lastFingerprint = frame.fingerprint
         facts["window"] = desktop ? "none, the desktop is showing" : focus.window
         facts["typed_text_is_in_focused_field"] = focus.containsText
         facts["typed_text_still_in_field"] = isStillThere
-        return (frame, facts)
+        return (frame, facts, needsPicture)
     }
 
     // MARK: Actions
