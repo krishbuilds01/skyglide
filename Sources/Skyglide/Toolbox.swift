@@ -92,6 +92,15 @@ final class Toolbox {
         tool("write", "Write text on screen on a black board, without clicking. Use to teach, label or explain, like writing on the screen. Fades after a few seconds.", [
             "text": string("Short text to write"), "x": x, "y": y,
         ], required: ["text", "x", "y"]),
+        tool("list_files", "List a folder's contents with sizes and dates. Path like ~/Downloads.", ["path": string("Folder path")], required: ["path"]),
+        tool("find_files", "Find files by name under a folder (default home).", ["name": string("Part of the file name"), "path": string("Folder to search, default ~")], required: ["name"]),
+        tool("move_file", "Move or rename a file/folder. Never overwrites. Ask the user before moving many files.", ["from": string("Source path"), "to": string("Destination path or folder")], required: ["from", "to"]),
+        tool("make_folder", "Create a folder.", ["path": string("Folder path")], required: ["path"]),
+        tool("trash_file", "Move a file to Trash (recoverable). Always ask the user first.", ["path": string("File path")], required: ["path"]),
+        tool("read_file", "Read a text file (first 8000 characters).", ["path": string("File path")], required: ["path"]),
+        tool("get_clipboard", "Read the clipboard text."),
+        tool("set_clipboard", "Put text on the clipboard so the user can paste it.", ["text": string("Text to copy")], required: ["text"]),
+        tool("apple_script", "Run AppleScript for Calendar, Reminders, Notes or Mail (e.g. add an event). Ask before sending mail or deleting anything.", ["script": string("AppleScript source")], required: ["script"]),
         tool(endCall, "Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening."),
     ]
 
@@ -157,6 +166,18 @@ final class Toolbox {
         case "go_forward": try await press("cmd+]")
         case "highlight": try highlight(args)
         case "write": overlay.write(try text(args, "text"), at: try place(args, "x", "y"))
+        case "list_files": return try Files.list(try text(args, "path"))
+        case "find_files": return Files.find(try text(args, "name"), in: (args["path"] as? String) ?? "~")
+        case "move_file": return try Files.move(try text(args, "from"), to: try text(args, "to"))
+        case "make_folder": return try Files.makeFolder(try text(args, "path"))
+        case "trash_file": return try Files.trash(try text(args, "path"))
+        case "read_file": return try Files.read(try text(args, "path"))
+        case "get_clipboard": return NSPasteboard.general.string(forType: .string) ?? "Clipboard has no text"
+        case "set_clipboard":
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(try text(args, "text"), forType: .string)
+            return "Copied"
+        case "apple_script": return try appleScript(try text(args, "script"))
         default: throw ActionError("There is no tool called \(call.name)")
         }
         return "done"
@@ -188,7 +209,7 @@ final class Toolbox {
         let key = (call.args["key"] ?? call.args["keys"]) as? String
         let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
         switch call.name {
-        case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up": return (0, 0)
+        case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
         case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.3, 1.2)
         // Both show something early and the real thing a moment later.
@@ -342,6 +363,17 @@ final class Toolbox {
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file, options: .withoutOverwriting)
         }.value
         return "Saved as \(file.lastPathComponent) in the folder \(folder.lastPathComponent)"
+    }
+
+    private func appleScript(_ source: String) throws -> String {
+        let allowed = ["Calendar", "Reminders", "Notes", "Mail", "Finder", "Music", "Spotify"]
+        guard allowed.contains(where: { source.contains($0) }) else {
+            throw ActionError("AppleScript is only for Calendar, Reminders, Notes, Mail, Finder, Music, Spotify")
+        }
+        var error: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if let error { throw ActionError(error[NSAppleScript.errorMessage] as? String ?? "AppleScript failed") }
+        return result?.stringValue ?? "done"
     }
 
     private func highlight(_ args: [String: Any]) throws {
