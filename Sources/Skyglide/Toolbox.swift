@@ -38,9 +38,9 @@ final class Toolbox {
     /// Handled by the agent, which owns the connection.
     static let endCall = "end_call"
     /// These only look or point and leave the mouse and keyboard alone.
-    static let handsOff: Set<String> = ["highlight", "write", "look_again", "save_screenshot", "wait", endCall]
+    static let handsOff: Set<String> = ["highlight", "write", "look_again", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
     /// After these the screen is the same, so another picture of it would only cost time and tokens.
-    static let changesNothing: Set<String> = ["highlight", "write", "save_screenshot", "key_down", "key_up", endCall]
+    static let changesNothing: Set<String> = ["highlight", "write", "save_screenshot", "key_down", "key_up", "browser_read", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
@@ -101,6 +101,10 @@ final class Toolbox {
         tool("get_clipboard", "Read the clipboard text."),
         tool("set_clipboard", "Put text on the clipboard so the user can paste it.", ["text": string("Text to copy")], required: ["text"]),
         tool("apple_script", "Run AppleScript for Calendar, Reminders, Notes or Mail (e.g. add an event). Ask before sending mail or deleting anything.", ["script": string("AppleScript source")], required: ["script"]),
+        tool("browser_open", "Open a URL in Chrome (exact browser control). Returns page text and clickable labels. Prefer for all web tasks.", ["url": string("Full URL")], required: ["url"]),
+        tool("browser_read", "Read current Chrome page: title, text, clickable labels."),
+        tool("browser_click", "Click a link/button in Chrome by its exact label (e.g. Like, Subscribe, Search). Exact, no pixels.", ["label": string("Visible label or aria-label")], required: ["label"]),
+        tool("browser_type", "Type into a Chrome field by label/placeholder, or the focused field.", ["text": string("Text to type"), "field": string("Field label/placeholder, optional")], required: ["text"]),
         tool(endCall, "Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening."),
     ]
 
@@ -178,6 +182,10 @@ final class Toolbox {
             NSPasteboard.general.setString(try text(args, "text"), forType: .string)
             return "Copied"
         case "apple_script": return try appleScript(try text(args, "script"))
+        case "browser_open": return try await Browser.open(try text(args, "url"))
+        case "browser_read": return try await Browser.read()
+        case "browser_click": return try await Browser.click(try text(args, "label"))
+        case "browser_type": return try await Browser.type(try text(args, "text"), into: args["field"] as? String)
         default: throw ActionError("There is no tool called \(call.name)")
         }
         return "done"
@@ -209,7 +217,7 @@ final class Toolbox {
         let key = (call.args["key"] ?? call.args["keys"]) as? String
         let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
         switch call.name {
-        case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script": return (0, 0)
+        case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
         case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.3, 1.2)
         // Both show something early and the real thing a moment later.
