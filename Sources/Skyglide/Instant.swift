@@ -586,6 +586,28 @@ enum Instant {
         "nginx": "https://nginx.org",
         "fastly": "https://www.fastly.com",
         "akamai": "https://www.akamai.com",
+        // Temporal/Prefect/Dagster/Airflow, said plainly.
+        "temporal": "https://temporal.io",
+        "prefect": "https://www.prefect.io",
+        "dagster": "https://dagster.io",
+        "airflow": "https://airflow.apache.org",
+        "dbt": "https://www.getdbt.com",
+        "snowflake": "https://www.snowflake.com",
+        "databricks": "https://www.databricks.com",
+        "tableau": "https://www.tableau.com",
+        "looker": "https://cloud.google.com/looker",
+        "metabase": "https://www.metabase.com",
+        "superset": "https://superset.apache.org",
+        "clickhouse": "https://clickhouse.com",
+        "duckdb": "https://duckdb.org",
+        "trino": "https://trino.io",
+        "hadoop": "https://hadoop.apache.org",
+        "flink": "https://flink.apache.org",
+        "debezium": "https://debezium.io",
+        "fivetran": "https://www.fivetran.com",
+        "airbyte": "https://airbyte.com",
+        "confluent": "https://www.confluent.io",
+        "redpanda": "https://redpanda.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -743,6 +765,16 @@ enum Instant {
         "argo cd": "https://argoproj.github.io/cd/",
         "open shift": "https://www.openshift.com",
         "hashicorp vault": "https://www.vaultproject.io",
+        "apache airflow": "https://airflow.apache.org",
+        "apache kafka": "https://kafka.apache.org",
+        "apache flink": "https://flink.apache.org",
+        "apache hadoop": "https://hadoop.apache.org",
+        "apache superset": "https://superset.apache.org",
+        "data bricks": "https://www.databricks.com",
+        "click house": "https://clickhouse.com",
+        "duck db": "https://duckdb.org",
+        "dbt cloud": "https://www.getdbt.com",
+        "red panda": "https://redpanda.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2488,9 +2520,34 @@ enum Instant {
                     .joined(separator: " "))
             }
         }
+        // Cut-off restart: the first try trails off mid-word
+        // and the whole phrase starts again ("open chr open
+        // chrome", "scroll dow scroll down", "youtube khol
+        // youtube kholo"). Every first-try word must be a
+        // prefix of the matching restart word, one strict.
+        if words.count >= 4 {
+            for split in 2..<words.count
+            where split <= words.count - split + 2 {
+                let first = Array(words[..<split])
+                let again = Array(words[split...])
+                guard first[0] == again[0],
+                      zip(first, again).allSatisfy({
+                          $0.1.hasPrefix($0.0)
+                      }),
+                      zip(first, again).contains(where: {
+                          $0.0 != $0.1
+                      }) else { continue }
+                restarted.append(again.joined(separator: " "))
+            }
+        }
         for marker in [["no", "wait"], ["wait", "no"],
                        ["arre", "nahi"], ["nahi", "nahi"],
-                       ["sorry"], ["oops"]] {
+                       ["sorry"], ["oops"],
+                       ["i", "mean"], ["i", "meant"],
+                       ["mera", "matlab"], ["matlab"],
+                       ["actually"], ["wait"], ["hold", "on"],
+                       ["ek", "minute"], ["one", "sec"],
+                       ["one", "second"], ["ek", "second"]] {
             for index in words.indices
             where index + marker.count < words.count
                 && Array(words[index..<(index + marker.count)])

@@ -5352,4 +5352,60 @@ import Testing
             "kal subah 9 baje kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever no wait") == nil)
     }
+
+    @Test func cont69CutOffOpenChrOpenChromeIMeanSkySkyglide() throws {
+        // Cut-off first try, then the whole phrase again.
+        #expect(Instant.deduped("open chr open chrome")
+            .contains("open chrome"))
+        #expect(Instant.deduped("scroll dow scroll down")
+            .contains("scroll down"))
+        #expect(Instant.parseIntents("open you open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll dow scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "youtube khol youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        // Two different commands are not a cut-off restart.
+        #expect(!Instant.deduped("open chrome open youtube")
+            .contains("open youtube"))
+        // Correction markers retry on a miss only.
+        #expect(Instant.parseIntents(
+            "open temporal i mean open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open chrome mera matlab open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "wait open dagster")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents(
+            "hold on open airflow")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open apache airflow")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open clickhouse")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open data bricks")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("ek minute ruk jao"))
+        // Wake: cut-off first try, then the whole name.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skygl skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky gli glide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky skyglide is on") == nil)
+        // Schedules cut-off restart on a miss only.
+        #expect(Schedules.parse(
+            "har somv har somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "kal subah i mean kal shaam 6 baje") != nil)
+        #expect(Schedules.parse("whenever i mean") == nil)
+    }
 }

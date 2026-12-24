@@ -358,7 +358,25 @@ final class WakeListener {
             // "sky glides" / "sky glyde" are the name split in two.
             // "sky light" is what some voices make of the name.
             // "skye glide" / "skai glide" are the same split.
-            if ["sky", "skye", "skai"].contains(squeezed(raw[index])),
+            if ["sky", "skye", "skai", "skyg", "skygl", "skygli",
+                "skyglid"].contains(squeezed(raw[index])),
+               index + 1 < raw.count,
+               soundsLike.contains(squeezed(raw[index + 1])) {
+                // "hey sky skyglide" / "hey skygl skyglide":
+                // cut-off first try, then the whole name.
+                words.append("skyglide"); match.append("skyglide")
+                index += 2
+            } else if ["sky", "skye", "skai"]
+                .contains(squeezed(raw[index])),
+               index + 2 < raw.count,
+               ["gli", "glid", "gly", "gla"]
+                .contains(squeezed(raw[index + 1])),
+               ["glide", "glides", "glyde", "light", "guide",
+                "glade", "glaide"].contains(squeezed(raw[index + 2])) {
+                // "hey sky gli glide": cut-off second half too.
+                words.append("skyglide"); match.append("skyglide")
+                index += 3
+            } else if ["sky", "skye", "skai"].contains(squeezed(raw[index])),
                index + 2 < raw.count,
                ["um", "uh", "erm", "hmm", "please", "yaar", "ji",
                 "toh", "na"].contains(squeezed(raw[index + 1])),
