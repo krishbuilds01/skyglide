@@ -1102,25 +1102,25 @@ final class Toolbox {
             // Pixels last: sparse controls, an explicit look, or an AX
             // tree that did not move (verify the miss / canvas change).
             frame = try await Screen.capture(display)
-            if let frame {
+            if let captured = frame {
                 unchanged = !axChanged && !axVerified
-                    && (lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false)
+                    && (lastFingerprint.map { !Frame.changed(captured.fingerprint, $0) } ?? false)
                 // OCR/Omni only when controls are sparse or the click
                 // just missed. They are independent, run both.
                 if sparse < 4 || (unchanged && acting) {
-                    async let icons = OmniParser.elements(in: frame)
+                    async let icons = OmniParser.elements(in: captured)
                     var extra: [ScreenElement] = []
                     if sparse < 4 {
-                        extra += await Task.detached { frame.readText() }.value
+                        extra += await Task.detached { captured.readText() }.value
                     }
                     extra += await icons
                     elements += extra
                     refs += extra.map { ElementRef(element: $0, ax: nil, signature: "") }
                 }
-                lastFingerprint = frame.fingerprint
+                lastFingerprint = captured.fingerprint
                 if let zoom {
                     pendingRegion = nil
-                    frame = frame.cropped(to: zoom) ?? frame
+                    frame = captured.cropped(to: zoom) ?? captured
                 }
             }
         }
