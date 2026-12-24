@@ -46,6 +46,9 @@ jobs:
           node --test shared/files.test.js
           node --test shared/counter.test.js
           node --test shared/perf.test.js
+          node --test shared/miniws.test.js
+          node --test shared/displays.test.js
+          node --test shared/speech.test.js
           node --test docs/counter/worker.test.js
           node bench/bench.js
           node bench/tasks.js --pure

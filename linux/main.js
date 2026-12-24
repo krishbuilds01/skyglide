@@ -1,10 +1,11 @@
-// Skyglide for Linux: same voice agent, same tools, X11 input via xdotool.
-// Wayland note: xdotool only drives X11/XWayland windows; native Wayland
-// apps need ydotool (daemon + uinput). We say so instead of failing silently.
+// Skyglide for Linux: same voice agent, same tools. Input: xdotool on X11,
+// ydotool (daemon + /dev/uinput) on native Wayland, where xdotool cannot
+// drive windows. AT-SPI gives exact control labels when available.
 const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard, dialog, safeStorage } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
-const { keyCombo, toPx, clickArgs, scrollArgs, regions } = require('./tools');
+const { keyCombo, toPx, clickArgs, scrollArgs, regions, atspiControls,
+  isWayland, ydMove, ydClickSeq, ydKeyArgs, ydScrollSeq } = require('./tools');
 // Shared modules live in ../shared in the repo and ./shared inside
 // the packaged app (electron-builder files mapping); try both.
 const sharedRequire = (name) => {
@@ -12,6 +13,7 @@ const sharedRequire = (name) => {
   catch { return require('../shared/' + name); }
 };
 const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
+const { MiniWS } = sharedRequire('miniws'); // Electron main has no global WebSocket
 // History+undo is shared with Windows; if packaging ever drops it, the app
 // still runs, just without history (never crash over a log file).
 let history = null, schedules = null, regionMod = null, demoMod = null, filesMod = null;
@@ -25,6 +27,29 @@ try {
   filesMod = sharedRequire('files');
 } catch {}
 let pendingRegion = null; // next observe() returns this zoomed crop
+// Multi-monitor: screenshots/coords follow the cursor display until
+// look_display pins another one (shared/displays.js).
+let displaysMod = null, pinnedDisplayId = null;
+try { displaysMod = sharedRequire('displays'); } catch {}
+function activeDisplay() {
+  const cursor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  return displaysMod
+    ? displaysMod.activeDisplay(screen.getAllDisplays(), pinnedDisplayId, cursor)
+    : cursor;
+}
+function displayTool(name, a) {
+  if (!displaysMod) return 'error: display picker unavailable';
+  const all = screen.getAllDisplays();
+  if (name === 'list_displays') {
+    const cursor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    return displaysMod.describeDisplays(all, cursor.id, pinnedDisplayId);
+  }
+  const r = displaysMod.lookDisplay(all, Math.round(Number(a.index)));
+  if (r.error) return r.error;
+  pinnedDisplayId = r.pinnedId;
+  lastThumb = null; controlCache = new Map(); // coords now mean another screen
+  return r.message;
+}
 // Opt-in anonymous counter (shared/counter.js); guarded like the rest.
 let counter = null;
 try {
@@ -40,9 +65,9 @@ let controlCache = new Map(), lastThumb = null, omniFailedAt = 0;
 
 // Run a helper, never throw: an "error: ..." result is shown to the model so
 // it retries a different way instead of believing a click that never happened.
-function run(cmd, args, input) {
+function run(cmd, args, input, timeoutMs) {
   return new Promise((resolve) => {
-    const child = execFile(cmd, args, { timeout: 15000 }, (err, stdout, stderr) => {
+    const child = execFile(cmd, args, { timeout: timeoutMs || 15000 }, (err, stdout, stderr) => {
       if (err) {
         const hint = err.code === 'ENOENT'
           ? cmd + ' not installed — install it (e.g. sudo apt install ' + cmd + ') for mouse/keyboard control'
@@ -57,6 +82,16 @@ function run(cmd, args, input) {
   });
 }
 const xdo = (args, input) => run('xdotool', args, input);
+const WAYLAND = isWayland(process.env);
+// Run ydotool argv sequence in order; first error wins and says what to fix.
+async function ydSeq(seq) {
+  for (const args of seq) {
+    const r = await run('ydotool', args);
+    if (r.startsWith('error:'))
+      return r + ' (Wayland input needs ydotool + the ydotoold daemon running)';
+  }
+  return '';
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function showCursor(x, y) {
@@ -88,7 +123,7 @@ async function captureBefore(name, a) {
       const saved = clipboard.readText();
       const args = [];
       if (a.x != null && a.y != null) {
-        const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+        const d = activeDisplay().bounds;
         args.push(...clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
       }
       // One xdotool run, not three spawns + JS sleeps (~350ms saved).
@@ -158,6 +193,8 @@ async function tool(name, a) {
       return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
     return schedules.add(a.name, a.spec);
   }
+  if (name === 'list_displays' || name === 'look_display')
+    return displayTool(name, a);
   if (name === 'look_region') {
     if (!regionMod) return 'error: region zoom unavailable';
     pendingRegion = regionMod.clampRegion(a);
@@ -194,26 +231,30 @@ async function toolInner(name, a) {
     return 'error: drag_and_drop needs destination_x and destination_y';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const d = activeDisplay().bounds;
   const X = (v) => toPx(v, d.x, d.width), Y = (v) => toPx(v, d.y, d.height);
   const ok = (r, msg) => (r.startsWith('error:') ? r : msg);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? 3 : name === 'middle_click' ? 2 : 1;
       const clicks = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
-      return ok(await xdo(clickArgs(X(a.x), Y(a.y), btn, clicks)), 'clicked');
+      return ok(WAYLAND ? await ydSeq(ydClickSeq(X(a.x), Y(a.y), btn, clicks))
+        : await xdo(clickArgs(X(a.x), Y(a.y), btn, clicks)), 'clicked');
     }
     case 'click_named': {
-      // No AT-SPI control list on Linux yet (too heavy to do well); only
-      // OmniParser-named icons land in the cache. Honest error otherwise.
+      // Cache holds AT-SPI controls (exact labels) + OmniParser icons.
       const m = perf.matchControl([...controlCache.values()], a.label || '');
-      if (m.error) return m.error + ' (Linux icons only — or click by coordinates)';
+      if (m.error) return m.error + ' (or click by coordinates)';
       const c = m.control;
       showCursor(c.x, c.y);
-      return ok(await xdo(clickArgs(X(c.x), Y(c.y), 1, 1)), 'clicked ' + c.label);
+      return ok(WAYLAND ? await ydSeq(ydClickSeq(X(c.x), Y(c.y), 1, 1))
+        : await xdo(clickArgs(X(c.x), Y(c.y), 1, 1)), 'clicked ' + c.label);
     }
-    case 'move': return ok(await xdo(['mousemove', String(X(a.x)), String(Y(a.y))]), 'moved');
+    case 'move': return ok(WAYLAND ? await ydSeq([ydMove(X(a.x), Y(a.y))])
+      : await xdo(['mousemove', String(X(a.x)), String(Y(a.y))]), 'moved');
     case 'drag_and_drop': {
+      if (WAYLAND) return ok(await ydSeq([ydMove(X(a.x), Y(a.y)), ['click', '0x40'],
+        ydMove(X(a.destination_x), Y(a.destination_y)), ['click', '0x80']]), 'dragged');
       // One xdotool process, not three: each spawn costs ~40ms.
       const r = await xdo(['mousemove', String(X(a.x)), String(Y(a.y)), 'mousedown', '1',
         'sleep', '0.12', 'mousemove', String(X(a.destination_x)), String(Y(a.destination_y)),
@@ -221,6 +262,14 @@ async function toolInner(name, a) {
       return ok(r, 'dragged');
     }
     case 'type': {
+      if (WAYLAND) {
+        const seq = [];
+        if (a.x != null && a.y != null) seq.push(...ydClickSeq(X(a.x), Y(a.y), 1, 1));
+        if (a.clear_first) seq.push(ydKeyArgs('ctrl+a'));
+        seq.push(['type', '--key-delay', '0', '--', String(a.text ?? '')]);
+        if (a.press_enter) seq.push(ydKeyArgs('enter'));
+        return ok(await ydSeq(seq), 'typed');
+      }
       // Click + clear + type + enter in ONE xdotool run (was up to 4 spawns).
       const args = [];
       if (a.x != null && a.y != null) args.push(...clickArgs(X(a.x), Y(a.y), 1, 1));
@@ -231,9 +280,14 @@ async function toolInner(name, a) {
       return ok(await xdo(args), 'typed');
     }
     case 'hotkey': case 'press_key': {
+      const times = Math.min(50, Math.max(1, a.times || 1));
+      if (WAYLAND) {
+        const args = ydKeyArgs(a.keys || a.key);
+        if (!args) return 'error: unknown key in "' + (a.keys || a.key) + '"';
+        return ok(await ydSeq(Array.from({ length: times }, () => args)), 'pressed');
+      }
       const combo = keyCombo(a.keys || a.key);
       if (!combo) return 'error: unknown key in "' + (a.keys || a.key) + '"';
-      const times = Math.min(50, Math.max(1, a.times || 1));
       const args = ['key', '--repeat', String(times), '--delay', '30', combo];
       return ok(await xdo(args), 'pressed');
     }
@@ -241,6 +295,8 @@ async function toolInner(name, a) {
       const dir = String(a.direction || 'down').toLowerCase();
       if (!['up','down','left','right'].includes(dir))
         return 'error: scroll direction must be up/down/left/right, not "' + a.direction + '"';
+      if (WAYLAND) return ok(await ydSeq(
+        [ydMove(X(a.x ?? 500), Y(a.y ?? 500)), ...ydScrollSeq(dir, a.amount)]), 'scrolled');
       return ok(await xdo(scrollArgs(X(a.x ?? 500), Y(a.y ?? 500), dir, a.amount)), 'scrolled');
     }
     case 'tile_windows': return tileWindows(
@@ -321,7 +377,7 @@ async function toolInner(name, a) {
 
 // Split screen via wmctrl: list windows, move/resize into regions.
 async function tileWindows(layout, appName) {
-  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const wa = activeDisplay().workArea;
   const regs = regions(layout, wa);
   if (!regs) return 'error: unknown layout ' + layout;
   const list = await run('wmctrl', ['-lG']);
@@ -340,83 +396,7 @@ async function tileWindows(layout, appName) {
     : `tiled ${n} window(s): ${layout}`;
 }
 
-// Chrome DevTools Protocol, same as Mac/Windows.
-// Electron's main process (Node 20) has no global WebSocket — that made
-// every browser tool die with "WebSocket is not defined". This is the
-// smallest client CDP needs: handshake, masked text send, frame parse
-// with fragmentation, ping/pong, close. No dependency to package.
-const net = require('net'); const crypto = require('crypto');
-class MiniWS {
-  constructor(url) {
-    this.url = url; this.readyState = 0;
-    const u = new URL(url);
-    this.sock = net.connect(Number(u.port) || 80, u.hostname);
-    this.buf = Buffer.alloc(0); this.frag = [];
-    this.sock.on('error', () => { this.readyState = 3; this.onerror && this.onerror(); });
-    this.sock.on('close', () => { this.readyState = 3; this.onclose && this.onclose(); });
-    this.sock.on('connect', () => {
-      const key = crypto.randomBytes(16).toString('base64');
-      this.sock.write('GET ' + u.pathname + u.search + ' HTTP/1.1\r\nHost: ' + u.host +
-        '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ' + key +
-        '\r\nSec-WebSocket-Version: 13\r\n\r\n');
-    });
-    this.sock.on('data', (chunk) => {
-      this.buf = Buffer.concat([this.buf, chunk]);
-      if (this.readyState === 0) {
-        const end = this.buf.indexOf('\r\n\r\n');
-        if (end < 0) return;
-        if (!this.buf.subarray(0, end).includes('101')) {
-          this.readyState = 3; this.onerror && this.onerror(); return this.sock.destroy();
-        }
-        this.buf = this.buf.subarray(end + 4);
-        this.readyState = 1; this.onopen && this.onopen();
-      }
-      this.drain();
-    });
-  }
-  drain() {
-    for (;;) {
-      if (this.buf.length < 2) return;
-      const fin = this.buf[0] & 0x80, op = this.buf[0] & 0x0f;
-      let len = this.buf[1] & 0x7f, off = 2;
-      if (len === 126) { if (this.buf.length < 4) return; len = this.buf.readUInt16BE(2); off = 4; }
-      else if (len === 127) {
-        if (this.buf.length < 10) return;
-        len = Number(this.buf.readBigUInt64BE(2)); off = 10;
-      }
-      const masked = this.buf[1] & 0x80;
-      if (masked) off += 4;
-      if (this.buf.length < off + len) return;
-      let payload = this.buf.subarray(off, off + len);
-      if (masked) {
-        const mask = this.buf.subarray(off - 4, off);
-        payload = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
-      }
-      this.buf = this.buf.subarray(off + len);
-      if (op === 9) this.frame(0x8a, payload); // ping -> pong
-      else if (op === 8) { this.readyState = 3; this.onclose && this.onclose(); this.sock.end(); }
-      else if (op === 1 || op === 0) {
-        this.frag.push(payload);
-        if (fin) {
-          const data = Buffer.concat(this.frag).toString('utf8'); this.frag = [];
-          this.onmessage && this.onmessage({ data });
-        }
-      }
-    }
-  }
-  frame(firstByte, payload) {
-    const mask = crypto.randomBytes(4);
-    const len = payload.length;
-    const head = len < 126 ? Buffer.from([firstByte, 0x80 | len])
-      : len < 65536 ? Buffer.from([firstByte, 0x80 | 126, len >> 8, len & 255])
-      : (() => { const h = Buffer.alloc(10); h[0] = firstByte; h[1] = 0x80 | 127;
-          h.writeBigUInt64BE(BigInt(len), 2); return h; })();
-    const masked = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
-    this.sock.write(Buffer.concat([head, mask, masked]));
-  }
-  send(text) { if (this.readyState === 1) this.frame(0x81, Buffer.from(text)); }
-  close() { try { this.frame(0x88, Buffer.alloc(0)); this.sock.end(); } catch {} this.readyState = 3; }
-}
+// Chrome DevTools Protocol, same as Mac/Windows (shared/miniws.js).
 let cdpWs = null, cdpId = 0;
 const cdpPending = new Map();
 function cdpRun(url, expr) {
@@ -536,10 +516,10 @@ async function browser(name, a) {
   return result;
 }
 
-// Screenshot + diff crop, like Windows. No AT-SPI control list yet, so the
-// picture is the observation; OmniParser icons still merge into click_named.
+// Screenshot + diff crop, like Windows. AT-SPI controls (exact labels) and
+// OmniParser icons merge into click_named; the picture is the fallback.
 async function screenshot(force) {
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const display = activeDisplay();
   const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
@@ -577,11 +557,26 @@ async function omniElements(shotBase64) {
     return perf.normalizeIcons(j.elements);
   } catch { omniFailedAt = Date.now(); return []; }
 }
+let atspiEmptyAt = 0;
+async function atspiElements() {
+  // Exact labels from the accessibility tree (linux/atspi.py). Missing
+  // python3-gi / a11y off prints [] in ~40ms; cache that for a minute so
+  // observe does not pay a Python spawn every time for nothing.
+  if (Date.now() - atspiEmptyAt < 60000) return [];
+  const helper = path.join(__dirname, 'atspi.py')
+    .replace(/app\.asar(?=\/)/, 'app.asar.unpacked'); // asarUnpack in package.json
+  const out = await run('python3', [helper], '', 1500);
+  let list = [];
+  try { list = JSON.parse(out); } catch {}
+  const controls = atspiControls(list, activeDisplay().bounds);
+  if (!controls.length) atspiEmptyAt = Date.now();
+  return controls;
+}
 async function observe(opts = {}) {
   if (pendingRegion && regionMod) {
     const region = pendingRegion; pendingRegion = null;
     try {
-      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const display = activeDisplay();
       const sources = await desktopCapturer.getSources({
         types: ['screen'],
         thumbnailSize: { width: display.size.width, height: display.size.height },
@@ -607,12 +602,15 @@ async function observe(opts = {}) {
       : 'Screen unchanged since the last picture.' };
   }
   let text = pic?.note || '';
-  const icons = perf.cleanControls(await omniElements(pic?.shot));
-  if (icons.length) {
-    controlCache = new Map(icons.map((c, i) =>
+  const [controls, icons] = await Promise.all([
+    atspiElements(), omniElements(pic?.shot).then((i) => perf.cleanControls(i))]);
+  const named = [...controls, ...icons];
+  if (named.length) {
+    controlCache = new Map(named.map((c, i) =>
       [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
-    text += (text ? '\n' : '') + 'Icons on screen (click_named by label):\n' +
-      icons.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n');
+    text += (text ? '\n' : '') + 'Controls on screen (click_named by label):\n' +
+      named.map((c) => '- ' + (c.role ? c.role + ' ' : '') + '"' + c.label +
+        '" (' + c.x + ',' + c.y + ')').join('\n');
   }
   return { text, shot: pic?.shot || null };
 }

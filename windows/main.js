@@ -12,6 +12,7 @@ const sharedRequire = (name) => {
   catch { return require('../shared/' + name); }
 };
 const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
+const { MiniWS } = sharedRequire('miniws'); // Electron main has no global WebSocket
 // History/undo/schedules/region/demo are shared with Linux; if packaging
 // ever drops them the app still runs, just without those tools.
 let history = null, schedules = null, regionMod = null, demoMod = null, filesMod = null;
@@ -25,6 +26,29 @@ try {
   filesMod = sharedRequire('files');
 } catch {}
 let pendingRegion = null;
+// Multi-monitor: screenshots/coords follow the cursor display until
+// look_display pins another one (shared/displays.js).
+let displaysMod = null, pinnedDisplayId = null;
+try { displaysMod = sharedRequire('displays'); } catch {}
+function activeDisplay() {
+  const cursor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  return displaysMod
+    ? displaysMod.activeDisplay(screen.getAllDisplays(), pinnedDisplayId, cursor)
+    : cursor;
+}
+function displayTool(name, a) {
+  if (!displaysMod) return 'error: display picker unavailable';
+  const all = screen.getAllDisplays();
+  if (name === 'list_displays') {
+    const cursor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    return displaysMod.describeDisplays(all, cursor.id, pinnedDisplayId);
+  }
+  const r = displaysMod.lookDisplay(all, Math.round(Number(a.index)));
+  if (r.error) return r.error;
+  pinnedDisplayId = r.pinnedId;
+  lastThumb = null; controlCache = new Map(); // coords now mean another screen
+  return r.message;
+}
 // Opt-in anonymous counter (shared/counter.js); guarded like the rest.
 let counter = null;
 try {
@@ -161,6 +185,8 @@ async function tool(name, a) {
       return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
     return schedules.add(a.name, a.spec);
   }
+  if (name === 'list_displays' || name === 'look_display')
+    return displayTool(name, a);
   if (name === 'look_region') {
     if (!regionMod) return 'error: region zoom unavailable';
     pendingRegion = regionMod.clampRegion(a);
@@ -198,7 +224,7 @@ async function toolInner(name, a) {
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const d = activeDisplay().bounds;
   const X = (v) => perf.toPx(v, d.x, d.width) ?? d.x;
   const Y = (v) => perf.toPx(v, d.y, d.height) ?? d.y;
   const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 10; ` +
@@ -348,12 +374,17 @@ function cdpRun(url, expr) {
     };
     if (cdpWs && cdpWs.readyState === 1 && cdpWs.url === url) return send();
     try { cdpWs && cdpWs.close(); } catch {}
-    cdpWs = new WebSocket(url);
+    cdpWs = new MiniWS(url); // was new WebSocket: undefined in Electron main, browser tools dead
     cdpWs.onopen = send;
     cdpWs.onmessage = (m) => {
       let j; try { j = JSON.parse(m.data); } catch { return; }
       const p = cdpPending.get(j.id);
-      if (p) { cdpPending.delete(j.id); clearTimeout(p.bail); p.resolve(j.result?.result?.value ?? 'done'); }
+      if (!p) return;
+      cdpPending.delete(j.id); clearTimeout(p.bail);
+      // A page exception used to resolve as 'done' — the model believed it.
+      p.resolve(j.result?.exceptionDetails
+        ? 'error: page script failed — browser_read to see the page'
+        : j.result?.result?.value ?? 'done');
     };
     const failAll = () => {
       for (const p of cdpPending.values()) { clearTimeout(p.bail); p.resolve('error: browser error'); }
@@ -588,7 +619,7 @@ if ($h -ne [IntPtr]::Zero) {
 let controlCache = new Map(), lastFingerprint = '';
 let lastThumb = null;
 async function screenshot(force) {
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const display = activeDisplay();
   const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
@@ -632,7 +663,7 @@ async function observe(forceShot, actedName) {
   if (pendingRegion && regionMod) {
     const region = pendingRegion; pendingRegion = null;
     try {
-      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const display = activeDisplay();
       const sources = await desktopCapturer.getSources({
         types: ['screen'],
         thumbnailSize: { width: display.size.width, height: display.size.height },
@@ -648,7 +679,7 @@ async function observe(forceShot, actedName) {
       }
     } catch {}
   }
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const d = activeDisplay().bounds;
   const controls = [];
   if (!forceShot) {
     const out = await ps(CONTROLS);

@@ -193,6 +193,7 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['open_app','Open app by name',['name']],
 ['tile_windows','Tile app windows: quadrants (top-left, top-right, bottom-left, bottom-right), halves, left/right/top/bottom/corners/full. Split screen requests use this; never say tiling is impossible',['layout','app']],['navigate','Open URL in the default browser',['url']],
 ['look_again','See the screen again without acting',[]],
+['list_displays','List the monitors and which one Skyglide is looking at',[]],['look_display','Look at monitor N (from list_displays); screenshots and clicks refer to it until look_display 0 follows the cursor again',['index']],
 ['write','Canvas annotation: text anywhere on screen, independent of cursor, many at once (batch several). Optional color black/red/blue/green/yellow/white, size small/normal/big, seconds',['text','x','y','color','size','seconds']],
 ['clear_annotations','Remove every on-screen annotation and highlight',[]],
 ['confirm','Hard review pause: Approve/Cancel on screen, waits. MUST use before sending, posting, paying, deleting, submitting, installing. Only proceed if approved',['message']],
@@ -218,7 +219,7 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 const OPTIONAL=['width','height','w','h','count','path','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label'];
 const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['clear_first','press_enter'].includes(p)?'BOOLEAN':
-  ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y'].includes(p)?'NUMBER':'STRING'}])),
+  ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y','index'].includes(p)?'NUMBER':'STRING'}])),
  // x,y are optional only for type/scroll; everywhere else they are the point.
  required:props.filter(p=>!OPTIONAL.includes(p)||(name!=='type'&&name!=='scroll'&&['x','y'].includes(p)))}}));
 const PROMPT=`You are Skyglide, a voice agent controlling this Linux PC. Coordinates run 0-999 across the screen from the top left. Speak as little as possible: "Done." "Opening YouTube." Under 6 words to confirm, no explanations unless asked. Respond in the language the user speaks.

@@ -23,6 +23,8 @@
           "demo.js",
           "counter.js",
           "perf.js",
+          "miniws.js",
+          "displays.js",
           "files.js"
         ]
       }

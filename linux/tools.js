@@ -63,4 +63,65 @@ function parseLocalReply(text) {
   return { say: typeof j.say === 'string' ? j.say : '', tools, done: !!j.done };
 }
 
-module.exports = { KEY, keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply };
+// AT-SPI helper output (absolute px centres) -> 0-999 controls on this
+// display. Off-display and duplicate label+spot entries are dropped;
+// exact AT-SPI labels beat OmniParser icon guesses in click_named.
+function atspiControls(list, bounds) {
+  const out = [], seen = new Set();
+  for (const c of Array.isArray(list) ? list : []) {
+    const label = String(c?.label || '').trim();
+    if (!label || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+    const x = Math.round((c.x - bounds.x) / bounds.width * 999);
+    const y = Math.round((c.y - bounds.y) / bounds.height * 999);
+    if (x < 0 || x > 999 || y < 0 || y > 999) continue;
+    const key = label.toLowerCase() + '@' + x + ',' + y;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, role: String(c.role || ''), x, y });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+
+// Wayland input via ydotool (daemon + /dev/uinput): xdotool cannot drive
+// native Wayland windows. Syntax per ydotool(1): mousemove -a x y,
+// click 0xC0/0xC1/0xC2 (left/right/middle), key <evdev>:1 <evdev>:0.
+function isWayland(env) {
+  return !!env && (env.XDG_SESSION_TYPE === 'wayland' || !!env.WAYLAND_DISPLAY);
+}
+const ydMove = (x, y) => ['mousemove', '-a', String(x), String(y)];
+function ydClickSeq(x, y, button, clicks) {
+  const code = { 1: '0xC0', 2: '0xC2', 3: '0xC1' }[button] || '0xC0';
+  return [ydMove(x, y), ['click', '-r', String(Math.max(1, clicks || 1)), code]];
+}
+const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
+  control: 29, shift: 42, alt: 56, space: 57, backspace: 14, delete: 111,
+  up: 103, down: 108, left: 105, right: 106, home: 102, end: 107,
+  pageup: 104, pagedown: 109, insert: 110, super: 125, win: 125, cmd: 125,
+  minus: 12, equal: 13, plus: 13, comma: 51, period: 52, slash: 53,
+  semicolon: 39, apostrophe: 40, grave: 41, backslash: 43,
+  bracketleft: 26, bracketright: 27 };
+'1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });
+for (const [row, start] of [['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 44]])
+  row.split('').forEach((c, i) => { EVDEV[c] = start + i; });
+for (let i = 1; i <= 12; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : 76 + i;
+// "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
+function ydKeyArgs(keys) {
+  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
+  if (!names.length || names.some((k) => !EVDEV[k])) return null;
+  const codes = names.map((k) => EVDEV[k]);
+  return ['key', ...codes.map((c) => c + ':1'),
+    ...codes.reverse().map((c) => c + ':0')];
+}
+// Scroll has no reliable ydotool wheel unit across versions; page keys
+// are predictable. amount ~500 points = one page.
+function ydScrollSeq(direction, amount) {
+  const pages = Math.max(1, Math.min(10, Math.round((amount || 500) / 500)));
+  const key = { down: 'pagedown', up: 'pageup', right: 'right', left: 'left' }[direction];
+  if (!key) return null;
+  return Array.from({ length: direction === 'left' || direction === 'right' ? pages * 5 : pages },
+    () => ydKeyArgs(key));
+}
+
+module.exports = { KEY, keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
+  atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydScrollSeq };

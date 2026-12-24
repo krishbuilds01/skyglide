@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply } = require('./tools');
+const { keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
+  atspiControls, isWayland, ydClickSeq, ydKeyArgs, ydScrollSeq } = require('./tools');
 
 test('keyCombo maps names to xdotool syntax', () => {
   assert.equal(keyCombo('ctrl+shift+t'), 'ctrl+shift+t');
@@ -40,4 +41,42 @@ test('parseLocalReply extracts tool JSON from prose', () => {
   assert.equal(r.done, false);
   assert.equal(parseLocalReply('no json here'), null);
   assert.deepEqual(parseLocalReply('{"done":true}').tools, []);
+});
+
+test('atspiControls normalizes px to 0-999, drops off-display/dupes', () => {
+  const bounds = { x: 1920, y: 0, width: 1920, height: 1080 };
+  const out = atspiControls([
+    { label: 'Save', role: 'push button', x: 2880, y: 540 },
+    { label: 'Save', role: 'push button', x: 2880, y: 540 },
+    { label: 'Other monitor', role: 'push button', x: 100, y: 100 },
+    { label: '', role: 'entry', x: 2000, y: 100 },
+    { label: 'Broken', role: 'entry', x: NaN, y: 100 },
+    null,
+  ], bounds);
+  assert.deepEqual(out, [{ label: 'Save', role: 'push button', x: 500, y: 500 }]);
+  assert.deepEqual(atspiControls(null, bounds), []);
+  assert.deepEqual(atspiControls('junk', bounds), []);
+});
+
+test('ydotool argv matches ydotool(1) syntax', () => {
+  assert.deepEqual(ydClickSeq(960, 540, 1, 1),
+    [['mousemove', '-a', '960', '540'], ['click', '-r', '1', '0xC0']]);
+  assert.equal(ydClickSeq(0, 0, 3, 2)[1][3], '0xC1'); // right
+  assert.equal(ydClickSeq(0, 0, 2, 1)[1][3], '0xC2'); // middle
+  assert.deepEqual(ydKeyArgs('ctrl+shift+t'),
+    ['key', '29:1', '42:1', '20:1', '20:0', '42:0', '29:0']);
+  assert.deepEqual(ydKeyArgs('enter'), ['key', '28:1', '28:0']);
+  assert.deepEqual(ydKeyArgs('f11'), ['key', '87:1', '87:0']);
+  assert.equal(ydKeyArgs('banana'), null);
+  assert.equal(ydScrollSeq('down', 500).length, 1);
+  assert.equal(ydScrollSeq('down', 1500).length, 3);
+  assert.equal(ydScrollSeq('sideways', 500), null);
+});
+
+test('isWayland detects session types', () => {
+  assert.equal(isWayland({ XDG_SESSION_TYPE: 'wayland' }), true);
+  assert.equal(isWayland({ WAYLAND_DISPLAY: 'wayland-1' }), true);
+  assert.equal(isWayland({ XDG_SESSION_TYPE: 'x11' }), false);
+  assert.equal(isWayland({}), false);
+  assert.equal(isWayland(null), false);
 });

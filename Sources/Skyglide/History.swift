@@ -45,7 +45,7 @@ enum History {
     static let skip: Set<String> = ["look_again", "wait", "get_clipboard",
         "get_routine", "list_routines", "browser_read", "write", "highlight",
         "clear_annotations", "confirm", "history", "undo", "move",
-        "list_schedules", "demo", "look_region",
+        "list_schedules", "demo", "look_region", "list_displays", "look_display",
         "list_files", "find_files", "read_file", "save_screenshot"]
 
     static func summarize(_ name: String, _ args: [String: Any]) -> String {

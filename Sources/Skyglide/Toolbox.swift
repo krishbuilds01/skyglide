@@ -66,9 +66,9 @@ final class Toolbox {
     /// Handled by the agent, which owns the connection.
     static let endCall = "end_call"
     /// These only look or point and leave the mouse and keyboard alone.
-    static let handsOff: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "look_again", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
+    static let handsOff: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "look_again", "list_displays", "look_display", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
     /// After these the screen is the same, so another picture of it would only cost time and tokens.
-    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
+    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "list_displays", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
@@ -107,6 +107,10 @@ final class Toolbox {
         tool("look_again", "See the screen again without acting. Use when it may have changed by itself.", [
             "display": number("Number of the display to switch to, from 1"),
         ]),
+        tool("list_displays", "List the monitors and which one Skyglide is looking at."),
+        tool("look_display", "Look at monitor N (from list_displays); screenshots and clicks refer to it. Same as look_again with display.", [
+            "index": number("Monitor number, from 1"),
+        ], required: ["index"]),
         tool("save_screenshot", "Save a screenshot as a file for the user, cropped to one part of the screen if you give its edges. Use when they ask for a screenshot.", [
             "left": x, "top": y, "right": x, "bottom": y,
         ]),
@@ -303,6 +307,8 @@ final class Toolbox {
         case "key_up": try computer.keyUp(try text(args, "key"))
         case "wait": try await computer.pause(min(max(number(args, "seconds") ?? 1, 0.5), 10))
         case "look_again": return try switchDisplay(number(args, "display"))
+        case "look_display": return try switchDisplay(number(args, "index"))
+        case "list_displays": return listDisplays()
         case "save_screenshot": return try await saveScreenshot(args)
         case "open_app":
             let name = try text(args, "name")
@@ -557,6 +563,16 @@ final class Toolbox {
         }
         let current = (displays.firstIndex(of: Screen.displayUnderPointer()) ?? 0) + 1
         return "Showing display \(current) of \(displays.count)"
+    }
+
+    private func listDisplays() -> String {
+        let displays = Screen.displays()
+        let current = Screen.displayUnderPointer()
+        return displays.enumerated().map { i, id in
+            let b = CGDisplayBounds(id)
+            return "display \(i + 1): \(Int(b.width))x\(Int(b.height)) at \(Int(b.origin.x)),\(Int(b.origin.y))"
+                + (id == current ? " (cursor here)" : "")
+        }.joined(separator: "\n")
     }
 
     /// Where and how macOS would save it.

@@ -204,6 +204,16 @@ server on `http://127.0.0.1:8000/parse` accepting
 picks it up automatically on Mac and Windows. Without it, everything else
 works as before.
 
+## Optional: local speech (offline ears and voice)
+
+Prefer no cloud at all for dictation and spoken replies? Run
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) (75 MB `tiny.en`
+model, ~170 MB RAM) and [Piper](https://github.com/rhasspy/piper)
+(61 MB voice) behind a tiny server on `http://127.0.0.1:8010` and
+Skyglide's speech hook picks it up — same pattern as OmniParser above,
+nothing bundled or downloaded. Setup, measured speeds and the honest
+accuracy limits: [docs/local-speech.md](docs/local-speech.md).
+
 ## MCP server: give any AI agent Skyglide's hands
 
 `mcp/server.js` is a zero-dependency [MCP](https://modelcontextprotocol.io)

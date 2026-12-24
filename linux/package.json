@@ -14,6 +14,7 @@
     "files": [
       "main.js",
       "tools.js",
+      "atspi.py",
       "panel.html",
       "overlay.html",
       "commandbar.html",
@@ -28,6 +29,8 @@
           "demo.js",
           "counter.js",
           "perf.js",
+          "miniws.js",
+          "displays.js",
           "files.js"
         ]
       }
@@ -42,7 +45,10 @@
         "deb"
       ]
     },
-    "productName": "Skyglide"
+    "productName": "Skyglide",
+    "asarUnpack": [
+      "atspi.py"
+    ]
   },
   "description": "Skyglide for Linux \u2014 free, hands-free voice computer control, Gemini Live or local LLM",
   "devDependencies": {
