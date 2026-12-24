@@ -162,7 +162,9 @@ final class WakeListener {
         // "nanaaji/saheli skyglide" is a call too.
         "nanaaji", "daadaji", "daadiji", "saala", "damad", "saheli", "padosi", "padosan", "shagird", "chela", "swami", "sant", "abba", "achan", "valyamma", "valyachan", "cheriyamma", "ilayachan", "kochachan", "ammavan", "ammavi", "appoppan", "ammomma", "muthassan", "muthassi", "didima", "dadabhai", "bon", "thakur", "thakurani", "masu", "pisi",
         // "khala/baaji skyglide" is a call too.
-        "khala", "khalu", "mamu", "phuppo", "taaya", "taayi", "aapa", "baaji", "bhaijaan", "abbu", "ammi", "didun", "mejda", "sejda", "borda", "mejdi", "chordi", "jamai", "shoshur", "shashuri", "chinnamma", "anni", "nanna", "pedananna", "mavayya", "attayya", "vadina", "bava", "ammachi", "appachan", "muthachan", "foiba", "dodappa", "chikkappa", "annayya", "akkayya"]
+        "khala", "khalu", "mamu", "phuppo", "taaya", "taayi", "aapa", "baaji", "bhaijaan", "abbu", "ammi", "didun", "mejda", "sejda", "borda", "mejdi", "chordi", "jamai", "shoshur", "shashuri", "chinnamma", "anni", "nanna", "pedananna", "mavayya", "attayya", "vadina", "bava", "ammachi", "appachan", "muthachan", "foiba", "dodappa", "chikkappa", "annayya", "akkayya",
+        // "khalaaji/chaacha skyglide" is a call too.
+        "khalaaji", "chaacha", "chaachi", "taau", "dadaa", "naana", "naani", "maasi", "fufaa", "pardadaa", "ustaad", "ladka", "ladki", "bachcha", "maama", "kaaka", "kaaki", "taayaa", "mamajaan", "khalajaan", "phuphajaan", "dadajaan", "nanajaan", "bhaiyaji", "behenji", "betaji", "betiji", "aapaji", "baajiji", "ammijaan", "abbujaan", "yaarji"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -186,7 +188,8 @@ final class WakeListener {
         "skyglad", "skyglaiid", "skyglayid", "skyglaydde",
         "skygladde", "skyglaiide", "skyglaade",
         "skygladd", "skyglaiidde", "skygladdee",
-        "skygladdi", "skyglaiidi", "skyglaadi", "skygladi"]
+        "skygladdi", "skyglaiidi", "skyglaadi", "skygladi",
+        "skygladdii", "skyglaadii", "skygladii"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -310,7 +313,8 @@ final class WakeListener {
                 "glad", "glaiid", "glayid", "glaydde",
                 "gladde", "glaiide", "glaade",
                 "gladd", "glaiidde", "gladdee",
-                "gladdi", "glaadi", "gladi"]
+                "gladdi", "glaadi", "gladi",
+                "gladdii", "glaadii", "gladii"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
