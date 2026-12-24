@@ -49,6 +49,8 @@ enum Prompt {
 
     MEMORY
     - When the user says remember/save this routine, use save_routine. When they ask for a routine by name, get_routine and do every step. Preferences they state (apps, folders, names) save as routines too.
+    - When the user asks what you did, use history. When they say undo that, use undo and say what it reversed; if undo says nothing is undoable, say that plainly.
+    - When the user wants a routine later or regularly ("every weekday at 9", "in 30 minutes"), save_routine first if needed, then schedule_routine with the matching spec, and say when it will next run.
 
     GUARDRAILS
     - Say only what you can see on the newest screen or read in a tool result. Never guess a title, name or number.

@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var settingUp = false
     private var phaseWatcher: AnyCancellable?
+    private var scheduleTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Settings.registerDefaults()
@@ -44,6 +45,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agent.onKeyRejected = { [weak self] reason in self?.askForKey(error: reason) }
         // An open text box has the keyboard and would get what Skyglide types.
         agent.onTask = { [weak self] in self?.bar.close() }
+        // Scheduled routines: check every 30 s, fire through the same
+        // submit path as the type box (confirm gate still applies).
+        scheduleTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for entry in Schedules.due() {
+                    let steps = Routines.peek(entry.name) ?? ""
+                    if !self.agent.isOnCall { self.agent.start() }
+                    self.agent.submit(
+                        "Run my saved routine \"\(entry.name)\" now: \(steps)")
+                }
+            }
+        }
         begin()
     }
 

@@ -197,11 +197,17 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['browser_read','Read Chrome page',[]],['browser_click','Click Chrome button by label e.g. Like',['label']],
 ['browser_type','Type into a Chrome field by label/placeholder, or the focused field',['text','field']],
 ['wait','Wait seconds',['seconds']],['save_routine','Save routine',['name','steps']],
-['get_routine','Load routine',['name']],['list_routines','List routines',[]]];
-const OPTIONAL=['width','height','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label'];
+['get_routine','Load routine',['name']],['list_routines','List routines',[]],
+['history','What you did recently, newest first. Use when user asks what you did',['count']],
+['undo','Undo the last reversible action (clipboard, routine, typed text). Use when user says undo that',[]],
+['schedule_routine','Run a saved routine later: spec daily 09:00, weekdays 09:30, weekly mon 18:00, every 2h, in 30m',['name','spec']],
+['list_schedules','List scheduled routines',[]],['cancel_schedule','Cancel a scheduled routine',['name']],
+['look_region','Zoom into a screen region (centre x,y, size w,h in 0-999) to read small text; next screenshot is the crop',['x','y','w','h']],
+['demo','Safe scripted demo tour on screen, touches nothing. Use when user asks for a demo',[]]];
+const OPTIONAL=['width','height','w','h','count','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label'];
 const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['clear_first','press_enter'].includes(p)?'BOOLEAN':
-  ['x','y','width','height','amount','seconds','times','destination_x','destination_y'].includes(p)?'NUMBER':'STRING'}])),
+  ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y'].includes(p)?'NUMBER':'STRING'}])),
  // x,y are optional only for type/scroll; everywhere else they are the point.
  required:props.filter(p=>!OPTIONAL.includes(p)||(name!=='type'&&name!=='scroll'&&['x','y'].includes(p)))}}));
 const PROMPT=`You are Skyglide, a voice agent controlling this Linux PC. Coordinates run 0-999 across the screen from the top left. Speak as little as possible: "Done." "Opening YouTube." Under 6 words to confirm, no explanations unless asked. Respond in the language the user speaks.
@@ -248,7 +254,7 @@ async function connect(){
 }
 // Run the whole batch, then observe once: controls list when rich, else one
 // screenshot. A picture per step was most of the wait, like on Mac.
-const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type'];
+const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','schedule_routine','list_schedules','cancel_schedule','demo'];
 const SETTLE={open_app:450,navigate:450,scroll:120,wait:0};
 async function runBatch(calls){
  const responses=[];let failed=false;

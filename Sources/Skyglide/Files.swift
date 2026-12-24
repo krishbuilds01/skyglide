@@ -52,8 +52,12 @@ enum Files {
     }
 
     static func trash(_ path: String) throws -> String {
-        try fm.trashItem(at: url(path), resultingItemURL: nil)
-        return "Moved \(url(path).lastPathComponent) to Trash (recoverable)"
+        var trashed: NSURL?
+        try fm.trashItem(at: url(path), resultingItemURL: &trashed)
+        // The destination rides along so history/undo can move it back.
+        let dest = trashed?.path ?? ""
+        return "Moved \(url(path).lastPathComponent) to Trash (recoverable)" +
+            (dest.isEmpty ? "" : " at \(dest)")
     }
 
     static func read(_ path: String) throws -> String {

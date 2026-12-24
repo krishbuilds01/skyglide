@@ -455,3 +455,66 @@ import Testing
         #expect(Routines.get("") == "error: routine needs a name")
     }
 }
+
+@Suite struct CounterTests {
+    @Test func payloadHasExactlyTheFiveFields() {
+        let body = Counter.payload(installID: "123e4567-e89b-42d3-a456-426614174000")
+        #expect(Set(body.keys) == ["install_id", "platform", "arch", "app_version", "os_version"])
+        #expect(body["platform"] == "macos")
+        #expect(body["install_id"] == "123e4567-e89b-42d3-a456-426614174000")
+    }
+    @Test func dueOnlyOnceADay() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        #expect(Counter.isDue(lastPing: 0, now: now))
+        #expect(!Counter.isDue(lastPing: now.timeIntervalSince1970 - 3600, now: now))
+        #expect(Counter.isDue(lastPing: now.timeIntervalSince1970 - 24 * 3600, now: now))
+    }
+    @Test func endpointMustBeHTTPSOrLoopback() {
+        #expect(Counter.validEndpoint("https://counter.example/ping") != nil)
+        #expect(Counter.validEndpoint("http://127.0.0.1:9999/ping") != nil)
+        #expect(Counter.validEndpoint("http://counter.example/ping") == nil)
+        #expect(Counter.validEndpoint("") == nil)
+    }
+    @Test func detailNamesExactlyWhatIsSent() {
+        for word in ["install ID", "platform", "arch", "app version", "OS version",
+                     "Country from IP", "IP not stored"] {
+            #expect(Counter.detail.contains(word), "\(word)")
+        }
+    }
+}
+
+@Suite struct HistoryTests {
+    @Test func summariesNeverLeakText() {
+        #expect(History.summarize("type", ["text": "my password"]) == "typed 11 chars")
+        #expect(History.summarize("set_clipboard", ["text": "secret"]) ==
+            "copied 6 chars to clipboard")
+        #expect(History.summarize("save_routine", ["name": "morning"]) ==
+            "saved routine \"morning\"")
+        #expect(History.skip.contains("look_again"))
+        #expect(!History.skip.contains("click"))
+    }
+}
+
+@Suite struct ScheduleTests {
+    @Test func parseAndNextRun() {
+        // 2026-12-24 is a Thursday, 2026-12-25 a Friday.
+        let calendar = Calendar.current
+        let thu8 = calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 24, hour: 8))!
+        let fri10 = calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 25, hour: 10))!
+        #expect(Schedules.parse("daily 25:00") == nil)
+        #expect(Schedules.parse("whenever") == nil)
+        #expect(Schedules.parse("every 0m") == nil)
+        let daily = Schedules.nextRun(Schedules.parse("daily 09:00")!, after: thu8)!
+        #expect(calendar.component(.day, from: daily) == 24)
+        let weekdays = Schedules.nextRun(Schedules.parse("weekdays 09:00")!, after: fri10)!
+        #expect(calendar.component(.weekday, from: weekdays) == 2) // Monday
+        #expect(calendar.component(.day, from: weekdays) == 28)
+        let weekly = Schedules.nextRun(Schedules.parse("weekly mon 18:00")!, after: thu8)!
+        #expect(calendar.component(.weekday, from: weekly) == 2)
+        #expect(calendar.component(.hour, from: weekly) == 18)
+        let once = Schedules.nextRun(Schedules.parse("in 30m")!, after: thu8)!
+        #expect(once.timeIntervalSince(thu8) == 1800)
+    }
+}

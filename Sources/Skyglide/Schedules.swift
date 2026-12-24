@@ -1,0 +1,175 @@
+import Foundation
+
+/// Scheduled routines, mirroring shared/schedule.js on Linux/Windows.
+/// "every weekday at 9, run my morning routine" — stored on-device,
+/// checked by a 30 s timer in the app, fired through the same submit
+/// path as the type box. Only saved routines can be scheduled, and the
+/// confirm gate still applies to send/pay/delete steps when they run.
+/// Specs (local time): daily 09:00 | weekdays 09:30 |
+/// weekly mon 18:00 | every 2h | every 45m | in 30m (one-shot)
+enum Schedules {
+    struct Entry: Codable {
+        var name: String
+        var spec: String
+        var nextAt: String
+    }
+
+    private struct Store: Codable { var entries: [Entry] }
+
+    private static var file: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".skyglide-schedules-mac.json")
+    }
+
+    private static func load() -> [Entry] {
+        guard let data = try? Data(contentsOf: file),
+              let store = try? JSONDecoder().decode(Store.self, from: data)
+        else { return [] }
+        return store.entries
+    }
+
+    private static func save(_ entries: [Entry]) {
+        if let data = try? JSONEncoder().encode(Store(entries: entries)) {
+            try? data.write(to: file, options: .atomic)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    enum Spec {
+        case daily(hour: Int, minute: Int)
+        case weekdays(hour: Int, minute: Int)
+        case weekly(day: Int, hour: Int, minute: Int)
+        case every(seconds: TimeInterval)
+        case once(seconds: TimeInterval)
+    }
+
+    static func parse(_ text: String) -> Spec? {
+        let parts = text.lowercased()
+            .split(separator: " ").map(String.init)
+        func time(_ value: String) -> (Int, Int)? {
+            let bits = value.split(separator: ":").map(String.init)
+            guard bits.count == 2, let hour = Int(bits[0]),
+                  let minute = Int(bits[1]), hour <= 23, minute <= 59
+            else { return nil }
+            return (hour, minute)
+        }
+        switch parts.count {
+        case 2 where parts[0] == "daily" || parts[0] == "weekdays":
+            guard let (hour, minute) = time(parts[1]) else { return nil }
+            return parts[0] == "daily"
+                ? .daily(hour: hour, minute: minute)
+                : .weekdays(hour: hour, minute: minute)
+        case 3 where parts[0] == "weekly":
+            let days = ["sun": 1, "mon": 2, "tue": 3, "wed": 4,
+                        "thu": 5, "fri": 6, "sat": 7]
+            guard let day = days[parts[1]],
+                  let (hour, minute) = time(parts[2]) else { return nil }
+            return .weekly(day: day, hour: hour, minute: minute)
+        case 2 where parts[0] == "every" || parts[0] == "in":
+            let value = parts[1]
+            guard let unit = value.last, unit == "m" || unit == "h",
+                  let amount = Int(value.dropLast()), amount > 0
+            else { return nil }
+            let seconds = TimeInterval(amount * (unit == "h" ? 3600 : 60))
+            guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
+            return parts[0] == "in" ? .once(seconds: seconds) : .every(seconds: seconds)
+        default:
+            return nil
+        }
+    }
+
+    /// Next fire time strictly after `from`, or nil for a bad spec.
+    static func nextRun(_ spec: Spec, after from: Date) -> Date? {
+        switch spec {
+        case .once(let seconds), .every(let seconds):
+            return from.addingTimeInterval(seconds)
+        case .daily(let hour, let minute),
+             .weekdays(let hour, let minute),
+             .weekly(_, let hour, let minute):
+            let calendar = Calendar.current
+            var day = calendar.startOfDay(for: from)
+            for _ in 0..<8 {
+                let weekday = calendar.component(.weekday, from: day)
+                let okDay: Bool
+                switch spec {
+                case .daily: okDay = true
+                case .weekdays: okDay = weekday >= 2 && weekday <= 6
+                case .weekly(let wanted, _, _): okDay = weekday == wanted
+                default: okDay = false
+                }
+                if okDay,
+                   let candidate = calendar.date(
+                       bySettingHour: hour, minute: minute, second: 0, of: day),
+                   candidate > from {
+                    return candidate
+                }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day)
+                else { return nil }
+                day = next
+            }
+            return nil
+        }
+    }
+
+    static func add(name: String, spec: String, now: Date = Date()) -> String {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return "error: schedule needs a routine name"
+        }
+        guard let parsed = parse(spec), let next = nextRun(parsed, after: now) else {
+            return "error: schedule format is \"daily 09:00\", \"weekdays 09:30\", " +
+                "\"weekly mon 18:00\", \"every 2h\" or \"in 30m\""
+        }
+        let entry = Entry(name: name.lowercased(),
+                          spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),
+                          nextAt: ISO8601DateFormatter().string(from: next))
+        var entries = load().filter { $0.name != entry.name }
+        entries.append(entry)
+        save(entries)
+        return "scheduled \"\(entry.name)\" (\(entry.spec)), next run " +
+            String(entry.nextAt.prefix(16)).replacingOccurrences(of: "T", with: " ")
+    }
+
+    static func cancel(name: String) -> String {
+        let entries = load()
+        let kept = entries.filter { $0.name != name.lowercased() }
+        guard kept.count != entries.count else {
+            return "error: no schedule named \(name)"
+        }
+        save(kept)
+        return "cancelled schedule \"\(name.lowercased())\""
+    }
+
+    static func list() -> String {
+        let entries = load()
+        if entries.isEmpty { return "No routines scheduled" }
+        return entries.map { entry in
+            "\(entry.name) — \(entry.spec), next " +
+                String(entry.nextAt.prefix(16)).replacingOccurrences(of: "T", with: " ")
+        }.joined(separator: "\n")
+    }
+
+    /// Entries due at `now`; reschedules recurring ones, drops one-shots.
+    /// A missed run (app closed) fires once on next check, not in a burst.
+    static func due(now: Date = Date()) -> [Entry] {
+        var fired: [Entry] = []
+        var kept: [Entry] = []
+        for var entry in load() {
+            let next = ISO8601DateFormatter().date(from: entry.nextAt)
+            if let next, next > now {
+                kept.append(entry)
+                continue
+            }
+            fired.append(entry)
+            if let parsed = parse(entry.spec) {
+                if case .once = parsed { continue }
+                if let next = nextRun(parsed, after: now) {
+                    entry.nextAt = ISO8601DateFormatter().string(from: next)
+                    kept.append(entry)
+                }
+            }
+        }
+        if !fired.isEmpty { save(kept) }
+        return fired
+    }
+}

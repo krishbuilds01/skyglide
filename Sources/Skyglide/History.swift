@@ -1,0 +1,147 @@
+import Foundation
+
+/// Task history + undo, mirroring shared/history.js on Linux/Windows.
+/// Every action is logged with a plain summary (never typed/clipboard
+/// text, lengths only). Where an action can be honestly reversed the
+/// entry carries what the undo needs; clicks and opens cannot, and
+/// undo says so instead of faking it.
+enum History {
+    struct Entry: Codable {
+        var at: String
+        var tool: String
+        var summary: String
+        var undoKind: String?
+        var undoText: String?
+        var undoName: String?
+        var undoCount: Int?
+        var undoFrom: String?
+        var undoTo: String?
+    }
+
+    private struct Store: Codable { var entries: [Entry] }
+
+    // Distinct from the JS file: same idea, different entry shape.
+    private static var file: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".skyglide-history-mac.json")
+    }
+
+    private static func load() -> [Entry] {
+        guard let data = try? Data(contentsOf: file),
+              let store = try? JSONDecoder().decode(Store.self, from: data)
+        else { return [] }
+        return store.entries
+    }
+
+    private static func save(_ entries: [Entry]) {
+        if let data = try? JSONEncoder().encode(Store(entries: entries)) {
+            try? data.write(to: file, options: .atomic)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    /// Read-only / cosmetic tools are not history.
+    static let skip: Set<String> = ["look_again", "wait", "get_clipboard",
+        "get_routine", "list_routines", "browser_read", "write", "highlight",
+        "clear_annotations", "confirm", "history", "undo", "move",
+        "list_schedules",
+        "list_files", "find_files", "read_file", "save_screenshot"]
+
+    static func summarize(_ name: String, _ args: [String: Any]) -> String {
+        switch name {
+        case "type":
+            let count = (args["text"] as? String)?.count ?? 0
+            return "typed \(count) chars" +
+                (args["clear_first"] as? Bool == true ? " (replaced field)" : "")
+        case "set_clipboard":
+            return "copied \((args["text"] as? String)?.count ?? 0) chars to clipboard"
+        case "save_routine": return "saved routine \"\(args["name"] as? String ?? "")\""
+        case "open_app": return "opened \(args["name"] as? String ?? "")"
+        case "navigate", "browser_open":
+            return "opened \(String((args["url"] as? String ?? "").prefix(80)))"
+        case "click_named": return "clicked \"\(args["label"] as? String ?? "")\""
+        case "move_file":
+            return "moved \(args["from"] as? String ?? "") -> \(args["to"] as? String ?? "")"
+        case "trash_file": return "trashed \(args["path"] as? String ?? "")"
+        case "hotkey": return "pressed \(args["keys"] as? String ?? "")"
+        case "press_key": return "pressed \(args["key"] as? String ?? "")"
+        default: return name.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
+    /// Log one finished call. `before` carries what undo must put back:
+    /// clipboard text, previous routine steps, move/trash destination.
+    static func record(_ name: String, _ args: [String: Any], result: String,
+                       clipboard: String?, routineSteps: String?,
+                       movedTo: String?) {
+        guard !skip.contains(name), !result.hasPrefix("error:") else { return }
+        var entry = Entry(at: ISO8601DateFormatter().string(from: Date()),
+                          tool: name, summary: summarize(name, args))
+        switch name {
+        case "set_clipboard":
+            if let clipboard { entry.undoKind = "clipboard"; entry.undoText = clipboard }
+        case "save_routine":
+            if let routine = args["name"] as? String {
+                entry.undoKind = "routine"
+                entry.undoName = routine.lowercased()
+                entry.undoText = routineSteps
+            }
+        case "type":
+            // clear_first replaced text we did not capture on Mac yet:
+            // no undo rather than a wrong one.
+            if args["clear_first"] as? Bool != true {
+                entry.undoKind = "backspace"
+                entry.undoCount = ((args["text"] as? String)?.count ?? 0) +
+                    (args["press_enter"] as? Bool == true ? 1 : 0)
+            }
+        case "move_file":
+            if let movedTo {
+                entry.undoKind = "move_back"
+                entry.undoFrom = movedTo
+                entry.undoTo = args["from"] as? String
+            }
+        case "trash_file":
+            if let movedTo {
+                entry.undoKind = "move_back"
+                entry.undoFrom = movedTo
+                entry.undoTo = args["path"] as? String
+            }
+        case "make_folder":
+            entry.undoKind = "remove_empty_folder"
+            entry.undoTo = args["path"] as? String
+        default: break
+        }
+        var entries = load()
+        entries.append(entry)
+        if entries.count > 100 { entries = Array(entries.suffix(100)) }
+        save(entries)
+    }
+
+    static func list(count: Int = 20) -> String {
+        let rows = load().suffix(max(1, count)).reversed()
+        if rows.isEmpty { return "No actions yet this session" }
+        return rows.map { entry in
+            let time = entry.at.count >= 19 ? String(entry.at.dropFirst(11).prefix(8)) : entry.at
+            return "\(time) \(entry.summary)" + (entry.undoKind != nil ? " (undoable)" : "")
+        }.joined(separator: "\n")
+    }
+
+    /// Most recent undoable entry, removed from the log. The caller
+    /// performs it; on failure it should call `restore` to put it back.
+    static func popUndoable() -> Entry? {
+        var entries = load()
+        guard let index = entries.lastIndex(where: { $0.undoKind != nil }) else { return nil }
+        let entry = entries.remove(at: index)
+        save(entries)
+        return entry
+    }
+
+    static func restore(_ entry: Entry) {
+        var entries = load()
+        entries.append(entry)
+        save(entries)
+    }
+
+    static var hasEntries: Bool { !load().isEmpty }
+}

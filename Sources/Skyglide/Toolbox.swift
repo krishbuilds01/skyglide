@@ -59,7 +59,7 @@ final class Toolbox {
     /// These only look or point and leave the mouse and keyboard alone.
     static let handsOff: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "look_again", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
     /// After these the screen is the same, so another picture of it would only cost time and tokens.
-    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", endCall]
+    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
@@ -133,6 +133,11 @@ final class Toolbox {
         tool("save_routine", "Save a named routine/preference on-device (e.g. morning setup = open Mail, Calendar, lofi).", ["name": string("Routine name"), "steps": string("What to do, in plain words")], required: ["name", "steps"]),
         tool("get_routine", "Load a saved routine by name, then do its steps.", ["name": string("Routine name")], required: ["name"]),
         tool("list_routines", "List saved routine names."),
+        tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
+        tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
+        tool("schedule_routine", "Run a saved routine later: spec daily 09:00, weekdays 09:30, weekly mon 18:00, every 2h, in 30m.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
+        tool("list_schedules", "List scheduled routines."),
+        tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
         tool(endCall, "Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening."),
     ]
 
@@ -149,9 +154,67 @@ final class Toolbox {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
         }
         before = nil
+        // Capture what an undo would need to put back, before acting.
+        let clipboardBefore = call.name == "set_clipboard"
+            ? NSPasteboard.general.string(forType: .string) : nil
+        let routineBefore = call.name == "save_routine"
+            ? (call.args["name"] as? String).flatMap { Routines.peek($0) } : nil
         let result = try await perform(call)
+        // Move/trash destinations ride in the result text ("Moved to …",
+        // "… to Trash (recoverable) at …") so undo can move them back.
+        var movedTo: String?
+        if call.name == "move_file", result.hasPrefix("Moved to ") {
+            movedTo = String(result.dropFirst("Moved to ".count))
+        } else if call.name == "trash_file",
+                  let range = result.range(of: " at /") {
+            movedTo = "/" + String(result[range.upperBound...])
+        }
+        History.record(call.name, call.args, result: result,
+                       clipboard: clipboardBefore, routineSteps: routineBefore,
+                       movedTo: movedTo)
         try await settle(after: call)
         return ["result": result]
+    }
+
+    /// Undo the most recent reversible action; honest when there is none.
+    private func undoLast() async throws -> String {
+        guard let entry = History.popUndoable() else {
+            return History.hasEntries
+                ? "Nothing undoable — the last actions (clicks, opens) cannot be reversed"
+                : "Nothing to undo yet"
+        }
+        do {
+            switch entry.undoKind {
+            case "clipboard":
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.undoText ?? "", forType: .string)
+            case "routine":
+                Routines.restore(entry.undoName ?? "", steps: entry.undoText)
+            case "backspace":
+                try await press("backspace", times: Double(min(entry.undoCount ?? 0, 10000)))
+            case "move_back":
+                let from = Files.url(entry.undoFrom ?? "")
+                let to = Files.url(entry.undoTo ?? "")
+                guard !FileManager.default.fileExists(atPath: to.path) else {
+                    throw ActionError("\(to.path) exists again, not overwriting")
+                }
+                try FileManager.default.moveItem(at: from, to: to)
+            case "remove_empty_folder":
+                let folder = Files.url(entry.undoTo ?? "")
+                let contents = try FileManager.default
+                    .contentsOfDirectory(atPath: folder.path)
+                guard contents.isEmpty else {
+                    throw ActionError("\(folder.path) is not empty any more")
+                }
+                try FileManager.default.removeItem(at: folder)
+            default:
+                throw ActionError("cannot undo \(entry.undoKind ?? "that")")
+            }
+        } catch {
+            History.restore(entry)
+            throw error
+        }
+        return "undid: \(entry.summary)"
     }
 
     private func perform(_ call: ToolCall) async throws -> String {
@@ -234,6 +297,17 @@ final class Toolbox {
         case "save_routine": return Routines.save(try text(args, "name"), try text(args, "steps"))
         case "get_routine": return Routines.get(try text(args, "name"))
         case "list_routines": return Routines.list()
+        case "history": return History.list(count: Int(clamped: number(args, "count") ?? 20))
+        case "undo": return try await undoLast()
+        case "schedule_routine":
+            // Only routines saved on purpose may run unattended later.
+            let routine = try text(args, "name")
+            guard Routines.peek(routine) != nil else {
+                return "error: no saved routine \"\(routine)\" — save_routine first, then schedule it"
+            }
+            return Schedules.add(name: routine, spec: try text(args, "spec"))
+        case "list_schedules": return Schedules.list()
+        case "cancel_schedule": return Schedules.cancel(name: try text(args, "name"))
         default: throw ActionError("There is no tool called \(call.name)")
         }
         return "done"
@@ -267,7 +341,7 @@ final class Toolbox {
         let key = (call.args["key"] ?? call.args["keys"]) as? String
         let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
         switch call.name {
-        case "wait", "look_again", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines": return (0, 0)
+        case "wait", "look_again", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
         case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.2, 0.8)
         // Both show something early and the real thing a moment later.

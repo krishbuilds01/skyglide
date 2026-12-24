@@ -61,6 +61,18 @@ enum Routines {
         guard let best = scored.max(by: { $0.2 < $1.2 }), best.2 > 0.35 else { return nil }
         return (best.0, best.1)
     }
+    /// Current steps for a routine, for history/undo capture.
+    static func peek(_ name: String) -> String? {
+        load()[name.lowercased()]
+    }
+
+    /// Put a routine back to earlier steps (nil deletes it), for undo.
+    static func restore(_ name: String, steps: String?) {
+        var all = load()
+        if let steps { all[name.lowercased()] = steps } else { all[name.lowercased()] = nil }
+        if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file) }
+    }
+
     static func list() -> String {
         let all = load()
         return all.isEmpty ? "No routines saved yet" : all.keys.sorted().joined(separator: ", ")
