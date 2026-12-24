@@ -10,7 +10,7 @@ Say **"Hey Skyglide"**, tell your computer what to do, and this open-source voic
 agent clicks, types, scrolls, drags and opens apps for you — in real time,
 for ₹0.
 
-[![Download Mac + Windows](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20DMG&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
+[![Download Mac + Windows](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20Mac%20%2B%20Windows&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#requirements)
 [![Gemini Live free tier](https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white)](#is-it-really-free)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -66,6 +66,19 @@ cd skyglide
 ./scripts/make-signing-cert.sh   # once
 ./scripts/build.sh               # installs /Applications/Skyglide.app
 ```
+
+## Install on Windows
+
+Download `Skyglide-Windows-<version>.exe` from
+[Releases](https://github.com/krishbuilds01/skyglide/releases/latest) and run
+it — it's portable, nothing to install. Windows SmartScreen will warn because
+the app isn't signed with a paid certificate: click **More info → Run anyway**.
+
+Then paste your free Gemini API key in the panel and hit **Connect** — then
+just talk. `Alt+Shift+Space` shows/hides the panel, `Esc` stops it. Turn on
+**"Hey Skyglide" to connect** in the panel and it listens for the wake word
+on-device (Windows speech recognition) while disconnected. Windows testing
+and feedback are exactly what this project needs most right now.
 
 ## Requirements
 

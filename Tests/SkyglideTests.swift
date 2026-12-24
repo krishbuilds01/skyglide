@@ -148,10 +148,10 @@ import Testing
         func wait(_ name: String, _ args: [String: Any] = [:]) -> (quiet: Double, limit: Double) { Toolbox.settling(after: ToolCall(id: "1", name: name, args: args)) }
         let typed = wait("type", ["text": "lo-fi", "press_enter": true])
         #expect(typed == wait("press_key", ["key": "Return"]) && typed == wait("hotkey", ["keys": "cmd+enter"]))
-        #expect(wait("type", ["text": "lo-fi"]) == (0.2, 0.7))
-        #expect(wait("press_key", ["key": "tab"]) == (0.2, 0.7))
+        #expect(wait("type", ["text": "lo-fi"]) == (0.08, 0.35))
+        #expect(wait("press_key", ["key": "tab"]) == (0.08, 0.35))
         // The suggestions close at once and the page follows half a second later.
-        #expect(end(quiet: typed.quiet, limit: typed.limit) { $0 < 0.1 ? 0 : $0 < 0.45 ? 100 : 200 } > 0.8)
+        #expect(abs(end(quiet: typed.quiet, limit: typed.limit) { $0 < 0.1 ? 0 : $0 < 0.45 ? 100 : 200 } - 0.65) < 0.06)
     }
 }
 
@@ -323,6 +323,19 @@ import Testing
         #expect(abs(left(fps: 60) - left(fps: 20)) < 0.01)
     }
 
+    /// Two controls with one label must never resolve by name to either of them.
+    @Test func onlyUniqueLabelsAreClickableByName() {
+        let elements = [
+            ScreenElement(role: "Button", label: "Delete", x: 100, y: 100),
+            ScreenElement(role: "Button", label: "Delete", x: 800, y: 100),
+            ScreenElement(role: "Button", label: "Save", x: 500, y: 900),
+            ScreenElement(role: "StaticText", label: "Save", x: 500, y: 900),
+        ]
+        let cache = Toolbox.cacheable(elements)
+        #expect(cache["delete"] == nil)
+        #expect(cache["save"]?.x == 500 && cache["save"]?.y == 900)
+    }
+
     @Test func captionKeepsTheLatestWords() {
         let text = (0..<200).map { "word\($0)" }.joined(separator: " ")
         let tail = Overlay.tail(text)
@@ -349,18 +362,18 @@ import Testing
 
 @Suite struct WakeWordTests {
     @Test func wakesOnlyWhenCalled() {
-        for call in ["Hey Juno", "hey juno YouTube kholo", "Juno open Safari", "so anyway hey Juno what is this", "Arre Juno suno", "Hey Juneau"] {
+        for call in ["Hey Skyglide", "hey skyglide YouTube kholo", "Skyglide open Safari", "so anyway hey Skyglide what is this", "Arre Skyglide suno", "Hey Skyglyde", "hey sky glide open YouTube"] {
             #expect(WakeListener.wordsAfterCall(in: call) != nil, "\(call)")
         }
-        for other in ["Hey you know what let us order food", "Are June mein chalte hain", "I read about Juno", "play some music", "hey", "", "Juneau is in Alaska", "Hi John", "Do you know", "Hey Juna", "Hey Junaid kal milte hain"] {
+        for other in ["Hey you know what let us order food", "Are June mein chalte hain", "I read about Skyglide", "play some music", "hey", "", "The Skyglide app is open", "Hi John", "Do you know", "Hey Sky", "Hey Skylar kal milte hain"] {
             #expect(WakeListener.wordsAfterCall(in: other) == nil, "\(other)")
         }
     }
 
     /// The name alone gets a plain "Yes?", a request goes to Gemini as it was spoken.
     @Test func tellsACallFromARequest() {
-        for only in ["Hey Juno", "hey juno hey juno", "Juno"] { #expect(WakeListener.wordsAfterCall(in: only) == [], "\(only)") }
-        #expect(WakeListener.wordsAfterCall(in: "Hey Juno YouTube kholo") == ["youtube", "kholo"])
+        for only in ["Hey Skyglide", "hey skyglide hey skyglide", "Skyglide"] { #expect(WakeListener.wordsAfterCall(in: only) == [], "\(only)") }
+        #expect(WakeListener.wordsAfterCall(in: "Hey Skyglide YouTube kholo") == ["youtube", "kholo"])
     }
 }
 

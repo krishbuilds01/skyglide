@@ -35,9 +35,11 @@ jobs:
           tag="v$version"
           notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac and Windows.
 
-          **Install:** download the DMG, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway.
+          **Mac:** download the DMG, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\", and talk.
 
-          You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached) and macOS 14 or later. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\", and talk."
+          **Windows:** download the Skyglide-Windows EXE and run it (portable, nothing to install). SmartScreen warns because it is unsigned: More info → Run anyway. Paste your free Gemini key, hit Connect, and talk. Alt+Shift+Space toggles the panel; turn on \"Hey Skyglide\" in the panel for the wake word.
+
+          You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached). Mac needs macOS 14 or later; Windows needs Windows 10/11 64-bit."
           gh release create "$tag" dist/*.dmg --title "Skyglide $tag" --notes "$notes" || gh release upload "$tag" dist/*.dmg --clobber
 
   windows:

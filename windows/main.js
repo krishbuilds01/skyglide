@@ -1,13 +1,12 @@
 // Skyglide for Windows: same voice agent, same tools, Windows input via PowerShell.
-const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell } = require('electron');
-const { execFile, spawn } = require('child_process');
+const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard } = require('electron');
+const { spawn } = require('child_process');
 const path = require('path'); const fs = require('fs');
+const { createPs } = require('./ps');
 
 let panel, overlay, tray;
-const ps = (script) => new Promise((res) => {
-  execFile('powershell', ['-NoProfile', '-Command', script], () => res('done'));
-});
-const INPUT = `
+// Paid once per PowerShell process, not once per click.
+const INIT = `
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class In {
@@ -16,41 +15,88 @@ public class In {
  [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);
 }
 "@
+Add-Type -AssemblyName System.Windows.Forms
+$ErrorActionPreference = 'Stop'
 `;
-const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, space: 32, up: 38, down: 40, left: 37, right: 39, ctrl: 17, alt: 18, shift: 16, win: 91, cmd: 91 };
-const esc = (s) => s.replace(/'/g, "''");
+const ps = createPs(INIT);
+const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32, up: 38, down: 40, left: 37, right: 39,
+  home: 36, end: 35, pageup: 33, pagedown: 34, insert: 45, ctrl: 17, alt: 18, shift: 16, win: 91, cmd: 91,
+  f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
+const esc = (s) => String(s).replace(/'/g, "''");
+// A PowerShell error comes back as "error: ..." and is shown to the model as-is,
+// so it retries a different way instead of believing a click that never happened.
+const done = (r, ok) => (r.startsWith('error:') ? r : ok);
 
 async function tool(name, a) {
-  const d = screen.getPrimaryDisplay().bounds;
-  const X = (v) => Math.round(v / 1000 * d.width), Y = (v) => Math.round(v / 1000 * d.height);
+  // The display the cursor is on, with its offset, so a second monitor works.
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const X = (v) => d.x + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.width - 1));
+  const Y = (v) => d.y + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.height - 1));
+  const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 30; ` +
+    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 25; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 60 }`);
   switch (name) {
-    case 'click': case 'double_click': case 'right_click': {
-      const btn = name === 'right_click' ? [8, 16] : [2, 4];
-      const clicks = name === 'double_click' ? 2 : 1;
-      await ps(INPUT + `[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 120; ` +
-        `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 80 }`);
-      return 'clicked';
+    case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
+      const btn = name === 'right_click' ? [8, 16] : name === 'middle_click' ? [32, 64] : [2, 4];
+      const clicks = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
+      return done(await clickAt(X(a.x), Y(a.y), btn, clicks), 'clicked');
     }
-    case 'type':
-      // Clipboard paste: exact text, no SendKeys escaping bugs.
-      await ps(`Set-Clipboard -Value '${esc(a.text)}'; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')`);
-      return 'typed';
+    case 'move':
+      return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)})`), 'moved');
+    case 'drag_and_drop':
+      return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 60; [In]::mouse_event(2,0,0,0,0); ` +
+        `Start-Sleep -m 150; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 150; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
+    case 'type': {
+      if (a.x != null && a.y != null) {
+        const r = await clickAt(X(a.x), Y(a.y), [2, 4], 1);
+        if (r.startsWith('error:')) return r;
+      }
+      // Clipboard paste: exact text, no SendKeys escaping bugs. The user's own
+      // clipboard is put back afterwards.
+      const saved = clipboard.readText();
+      const keys = (a.clear_first ? '^a' : '') + '^v' + (a.press_enter ? '{ENTER}' : '');
+      const r = await ps(`Set-Clipboard -Value '${esc(a.text)}'; Start-Sleep -m 40; ` +
+        `[System.Windows.Forms.SendKeys]::SendWait('${keys}')`);
+      setTimeout(() => { if (clipboard.readText() === a.text) clipboard.writeText(saved); }, 500);
+      return done(r, 'typed');
+    }
     case 'hotkey': case 'press_key': {
-      const keys = (a.keys || a.key).toLowerCase().split('+').map(k => VK[k.trim()] || k.trim().toUpperCase().charCodeAt(0));
-      await ps(INPUT + keys.map(k => `[In]::keybd_event(${k},0,0,0);`).join('') +
-        [...keys].reverse().map(k => `[In]::keybd_event(${k},0,2,0);`).join(''));
-      return 'pressed';
+      const names = String(a.keys || a.key || '').toLowerCase().split('+').map((k) => k.trim());
+      const keys = names.map((k) => VK[k] || (k.length === 1 ? k.toUpperCase().charCodeAt(0) : null));
+      if (!keys.length || keys.includes(null)) return 'error: unknown key in "' + (a.keys || a.key) + '"';
+      const times = Math.min(50, Math.max(1, a.times || 1));
+      const once = keys.map((k) => `[In]::keybd_event(${k},0,0,0);`).join('') +
+        [...keys].reverse().map((k) => `[In]::keybd_event(${k},0,2,0);`).join('');
+      return done(await ps(`1..${times} | % { ${once} Start-Sleep -m 20 }`), 'pressed');
     }
-    case 'scroll':
-      await ps(INPUT + `[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); [In]::mouse_event(2048,0,0,${(a.amount || 5) * (a.direction === 'up' ? 120 : -120)},0)`);
-      return 'scrolled';
+    case 'scroll': {
+      // amount is points like on Mac (~500 = half a screen), not wheel notches:
+      // the old (amount * 120) sent a 500-point scroll 60,000 wheel units.
+      const amount = Math.min(5000, Math.max(20, a.amount || 500));
+      const horiz = a.direction === 'left' || a.direction === 'right';
+      const sign = a.direction === 'up' || a.direction === 'right' ? 1 : -1;
+      return done(await ps(`[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); Start-Sleep -m 30; ` +
+        `[In]::mouse_event(${horiz ? 4096 : 2048},0,0,${sign * amount},0)`), 'scrolled');
+    }
     case 'open_app':
-      spawn('cmd', ['/c', 'start', '', a.name], { detached: true }); return 'opening ' + a.name;
-    case 'navigate':
-      shell.openExternal(a.url.startsWith('http') ? a.url : 'https://' + a.url); return 'opening';
+      spawn('cmd', ['/c', 'start', '', String(a.name)], { detached: true, windowsHide: true });
+      return 'opening ' + a.name;
+    case 'navigate': {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(a.url) && !/^https?:\/\//i.test(a.url)) {
+        return 'error: only http and https links can be opened';
+      }
+      const url = /^https?:\/\//i.test(a.url) ? a.url : 'https://' + a.url;
+      if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
+      shell.openExternal(url);
+      return 'opening ' + url;
+    }
     case 'write': case 'highlight':
-      if (!overlay || overlay.isDestroyed()) return 'overlay gone'; overlay.webContents.send(name, a); overlay.showInactive();
-      setTimeout(() => overlay.hide(), name === 'write' ? 15000 : 6000); return 'shown';
+      if (!overlay || overlay.isDestroyed()) return 'overlay gone';
+      overlay.webContents.send(name, a); overlay.showInactive();
+      setTimeout(() => { if (overlay && !overlay.isDestroyed()) overlay.hide(); }, name === 'write' ? 15000 : 6000);
+      return 'shown';
+    case 'look_again': return 'looking';
+    case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
+    case 'set_clipboard': clipboard.writeText(String(a.text)); return 'Copied';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
     case 'save_routine': case 'get_routine': case 'list_routines': {
@@ -60,8 +106,8 @@ async function tool(name, a) {
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
       return all[a.name.toLowerCase()] || 'No routine named ' + a.name;
     }
-    case 'wait': await new Promise(r => setTimeout(r, (a.seconds || 1) * 1000)); return 'waited';
-    default: return 'unknown tool';
+    case 'wait': await new Promise((r) => setTimeout(r, Math.min(10, Math.max(0.5, a.seconds || 1)) * 1000)); return 'waited';
+    default: return 'error: unknown tool ' + name;
   }
 }
 
@@ -71,48 +117,132 @@ async function browser(name, a) {
   let targets = await list();
   if (!targets) {
     spawn('cmd', ['/c', 'start', 'chrome', '--remote-debugging-port=9222',
-      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'], { detached: true });
-    for (let i = 0; i < 20 && !targets; i++) { await new Promise(r => setTimeout(r, 500)); targets = await list(); }
+      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'], { detached: true, windowsHide: true });
+    for (let i = 0; i < 20 && !targets; i++) { await new Promise((r) => setTimeout(r, 500)); targets = await list(); }
   }
-  const page = targets?.find(t => t.type === 'page');
-  if (!page) return 'Chrome did not open';
+  const page = targets?.find((t) => t.type === 'page');
+  if (!page) return 'error: Chrome did not open';
   const js = {
     browser_open: `location.href=${JSON.stringify(a.url)};'opening'`,
     browser_read: `document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,3000)`,
-    browser_click: `(()=>{const w=${JSON.stringify((a.label || '').toLowerCase())};const els=[...document.querySelectorAll('a,button,[role=button]')];const n=e=>(e.innerText||e.getAttribute('aria-label')||'').trim().toLowerCase();const h=els.find(e=>n(e)===w)||els.find(e=>n(e).includes(w));if(!h)return 'not found';h.scrollIntoView({block:'center'});h.click();return 'clicked '+n(h)})()`,
-    browser_type: `(()=>{const f=document.activeElement;if(!f)return 'no field';document.execCommand('selectAll');document.execCommand('insertText',false,${JSON.stringify(a.text || '')});return 'typed'})()`,
+    // Visible controls only, exact label first, then starts-with, then contains.
+    browser_click: `(()=>{const w=${JSON.stringify((a.label || '').toLowerCase())};
+      const els=[...document.querySelectorAll('a,button,[role=button],input[type=submit]')]
+        .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
+      const n=e=>(e.innerText||e.getAttribute('aria-label')||e.value||'').trim().toLowerCase();
+      const h=els.find(e=>n(e)===w)||els.find(e=>n(e).startsWith(w))||els.find(e=>n(e).includes(w));
+      if(!h)return 'not found: '+${JSON.stringify(a.label || '')};
+      h.scrollIntoView({block:'center'});h.click();return 'clicked '+n(h)})()`,
+    // Field by label/placeholder when given, else whatever is focused.
+    browser_type: `(()=>{const w=${JSON.stringify((a.field || '').toLowerCase())};
+      let f=document.activeElement;
+      if(w){const els=[...document.querySelectorAll('input,textarea,[contenteditable]')];
+        const n=e=>(e.getAttribute('aria-label')||e.placeholder||e.name||'').toLowerCase();
+        f=els.find(e=>n(e).includes(w))||f;}
+      if(!f||f===document.body)return 'no field found';
+      f.focus();document.execCommand('selectAll');
+      document.execCommand('insertText',false,${JSON.stringify(a.text || '')});return 'typed'})()`,
   }[name];
-  return new Promise((resolve) => {
+  const run = (expr) => new Promise((resolve) => {
     const ws = new WebSocket(page.webSocketDebuggerUrl);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: js, returnByValue: true, awaitPromise: true } }));
-    ws.onmessage = (m) => { const j = JSON.parse(m.data); if (j.id === 1) { ws.close(); resolve(j.result?.result?.value || 'done'); } };
-    ws.onerror = () => resolve('browser error');
-    setTimeout(() => resolve('browser timeout'), 10000);
-  }).then(async (r) => {
-    if (name === 'browser_open') { await new Promise(s => setTimeout(s, 2500)); return browser('browser_read', {}); }
-    if (name === 'browser_click') await new Promise(s => setTimeout(s, 1200));
-    return r;
+    const bail = setTimeout(() => { try { ws.close(); } catch {} resolve('error: browser timeout'); }, 10000);
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }));
+    ws.onmessage = (m) => { const j = JSON.parse(m.data); if (j.id === 1) { clearTimeout(bail); ws.close(); resolve(j.result?.result?.value || 'done'); } };
+    ws.onerror = () => { clearTimeout(bail); resolve('error: browser error'); };
   });
+  const result = await run(js);
+  if (name === 'browser_open') {
+    // Wait for the page itself, not a fixed 2.5 s: fast pages return at once.
+    for (let i = 0; i < 16; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      if (await run('document.readyState') === 'complete') break;
+    }
+    return browser('browser_read', {});
+  }
+  if (name === 'browser_click') await new Promise((r) => setTimeout(r, 500));
+  return result;
 }
 
+// --- "Hey Skyglide" wake word, on-device via Windows speech (SAPI) ---
+// Opt-in from the panel, like Mac. Runs only while disconnected, so it never
+// fights the call for the mic or hears Skyglide's own voice.
+const WAKE_SCRIPT = `
+try {
+  Add-Type -AssemblyName System.Speech
+  $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+  $choices = New-Object System.Speech.Recognition.Choices
+  $choices.Add(@('Hey Skyglide', 'Skyglide'))
+  $gb = New-Object System.Speech.Recognition.GrammarBuilder
+  $gb.Append($choices)
+  $r.LoadGrammar((New-Object System.Speech.Recognition.Grammar($gb)))
+  $r.SetInputToDefaultAudioDevice()
+  Register-ObjectEvent -InputObject $r -EventName SpeechRecognized -Action {
+    if ($Event.SourceEventArgs.Result.Confidence -ge 0.55) {
+      [Console]::WriteLine('WAKE'); [Console]::Out.Flush()
+    }
+  } | Out-Null
+  $r.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Multiple)
+  [Console]::WriteLine('WAKE_READY'); [Console]::Out.Flush()
+  while ($true) { Start-Sleep -Seconds 3600 }
+} catch {
+  [Console]::WriteLine('WAKE_ERR ' + $_.Exception.Message); [Console]::Out.Flush()
+}
+`;
+let wakeProc = null, wakeWanted = false, connected = false;
+function startWake() {
+  if (wakeProc || connected || !wakeWanted) return;
+  const encoded = Buffer.from(WAKE_SCRIPT, 'utf16le').toString('base64');
+  wakeProc = spawn('powershell', ['-NoProfile', '-NoLogo', '-EncodedCommand', encoded], { windowsHide: true });
+  let buf = '';
+  wakeProc.stdout.on('data', (d) => {
+    buf += d;
+    const lines = buf.split(/\r?\n/); buf = lines.pop();
+    for (const line of lines) {
+      if (line.trim() === 'WAKE' && panel && !panel.isDestroyed()) {
+        panel.show();
+        panel.webContents.send('wake');
+      } else if (line.startsWith('WAKE_ERR')) {
+        wakeWanted = false;
+        if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
+      }
+    }
+  });
+  wakeProc.on('exit', () => { wakeProc = null; });
+  wakeProc.on('error', () => { wakeProc = null; });
+}
+function stopWake() { if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
+ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); else stopWake(); });
+ipcMain.on('state', (_, isConnected) => {
+  connected = !!isConnected;
+  if (connected) stopWake(); else startWake();
+});
+
+// One tool, no screenshot: the panel screenshots once after the whole batch,
+// like Mac, instead of paying 700 ms + a picture for every single step.
 ipcMain.handle('tool', async (_, name, args) => {
-  const result = await tool(name, args || {});
-  await new Promise(r => setTimeout(r, 700));
-  const d = screen.getPrimaryDisplay().size;
-  const scale = Math.min(1, 1280 / Math.max(d.width, d.height));
-  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.width * scale), height: Math.round(d.height * scale) } });
-  return { result, screenshot: sources[0].thumbnail.toJPEG(65).toString('base64') };
+  try { return await tool(name, args || {}); }
+  catch (e) { return 'error: ' + e.message; }
+});
+ipcMain.handle('shot', async () => {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const scale = Math.min(1, 1024 / Math.max(display.size.width, display.size.height));
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
+  });
+  const source = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+  return source ? source.thumbnail.toJPEG(55).toString('base64') : null;
 });
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
 
 app.whenReady().then(() => {
-  panel = new BrowserWindow({ width: 340, height: 520, frame: false, transparent: true, resizable: false, show: false,
+  panel = new BrowserWindow({ width: 340, height: 560, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   panel.loadFile('panel.html');
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
   const d = screen.getPrimaryDisplay().workArea;
-  panel.setPosition(d.x + d.width - 360, d.y + d.height - 540);
+  panel.setPosition(d.x + d.width - 360, d.y + d.height - 580);
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
@@ -126,3 +256,4 @@ app.whenReady().then(() => {
   panel.show();
 });
 app.on('window-all-closed', () => {});
+app.on('before-quit', () => { stopWake(); ps.close(); });

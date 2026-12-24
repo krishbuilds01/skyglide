@@ -14,9 +14,23 @@ final class Toolbox {
     private var typed: (text: String, field: AXUIElement)?
     private var lastFingerprint: [UInt8]?
     /// Element cache: "app|label" -> normalized center, learned from every observe.
-    /// click_named hits known controls instantly, no screenshot guessing.
-    private var elementCache: [String: (x: Int, y: Int)] = [:]
+    /// click_named hits known controls instantly, no screenshot guessing. Only labels
+    /// that were unique on screen are cached: two "Delete" buttons must never resolve
+    /// to whichever one happened to be written last. Entries expire, because windows move.
+    private var elementCache: [String: (x: Int, y: Int, at: Date)] = [:]
     private var currentApp = ""
+
+    /// Labels safe to click by name alone: exactly one control carries each.
+    nonisolated static func cacheable(_ elements: [ScreenElement]) -> [String: (x: Int, y: Int)] {
+        var seen: [String: (x: Int, y: Int)] = [:]
+        var ambiguous: Set<String> = []
+        for element in elements {
+            let label = element.label.lowercased()
+            if let earlier = seen[label], earlier != (element.x, element.y) { ambiguous.insert(label) }
+            seen[label] = (element.x, element.y)
+        }
+        return seen.filter { !ambiguous.contains($0.key) }
+    }
 
 
     init(overlay: Overlay) { self.overlay = overlay }
@@ -142,8 +156,13 @@ final class Toolbox {
         case "click": try await click(args)
         case "click_named":
             let label = try text(args, "label")
-            guard let hit = elementCache["\(currentApp)|\(label.lowercased())"] ?? elementCache.first(where: { $0.key.hasSuffix("|\(label.lowercased())") })?.value else {
-                return "No cached control named \(label). Use click with coordinates from the elements list."
+            // Same app only, and fresh: a label remembered from another app, or from
+            // before the window moved, clicks whatever sits there now. That is how a
+            // remembered "Send" lands on something else entirely.
+            let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? currentApp
+            guard let hit = elementCache["\(front)|\(label.lowercased())"],
+                  Date().timeIntervalSince(hit.at) < 600 else {
+                return "No fresh, unique control named \(label) in \(front). Use click with coordinates from the elements list, or look_again."
             }
             try await click(["x": Double(hit.x), "y": Double(hit.y)])
             return "Clicked \(label)"
@@ -286,7 +305,12 @@ final class Toolbox {
         let missed = unchanged && ["click", "click_named", "double_click", "right_click", "press_key", "hotkey"].contains(call.name)
         let needsPicture = !rich || missed || ["look_again", "save_screenshot", "highlight"].contains(call.name)
         currentApp = app.localizedName ?? "unknown"
-        for e in elements { elementCache["\(currentApp)|\(e.label.lowercased())"] = (e.x, e.y) }
+        // Replace this app's entries with what is on screen now, unique labels only,
+        // so a control that vanished or became ambiguous stops resolving by name.
+        elementCache = elementCache.filter { !$0.key.hasPrefix("\(currentApp)|") }
+        for (label, point) in Self.cacheable(elements) {
+            elementCache["\(currentApp)|\(label)"] = (point.x, point.y, Date())
+        }
         var facts: [String: Any] = ["app": currentApp, "focused": focus.field ?? "nothing",
                                     "elements": elements.map(\.line)]
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }

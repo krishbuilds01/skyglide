@@ -4,6 +4,7 @@
     "artifactName": "Skyglide-Windows-${version}.exe",
     "files": [
       "main.js",
+      "ps.js",
       "panel.html",
       "overlay.html",
       "icon.png"
