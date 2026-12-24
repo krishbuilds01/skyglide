@@ -233,3 +233,14 @@ test('find still follows a symlinked folder once, never loops', () => {
   assert.equal(out.split('\n').filter((l) => l.includes('report.pdf')).length, 1);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('find does not re-walk a symlink to an already-walked folder', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'real'));
+  fs.writeFileSync(path.join(dir, 'real', 'report.pdf'), 'x');
+  fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'));
+  fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link2'));
+  const out = files.find('report', dir);
+  assert.equal(out.split('\n').filter((l) => l.includes('report.pdf')).length, 1, out);
+  fs.rmSync(dir, { recursive: true });
+});

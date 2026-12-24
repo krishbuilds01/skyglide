@@ -488,7 +488,14 @@ async function toolInner(name, a) {
       return ok(WAYLAND ? await ydSeq([ydKeyArgs('super+d')])
         : await xdo(['key', 'super+d']), 'desktop showing');
     case 'system_key': {
-      const key = String(a.key || '').toLowerCase().replace(/[\s-]+/g, '_');
+      const key = { volumeup: 'volume_up', vol_up: 'volume_up',
+        volumedown: 'volume_down', vol_down: 'volume_down',
+        playpause: 'play_pause', play: 'play_pause', pause_media: 'play_pause',
+        nexttrack: 'next_track', previoustrack: 'previous_track',
+        prev_track: 'previous_track', brightnessup: 'brightness_up',
+        brightnessdown: 'brightness_down' }[
+        String(a.key || '').toLowerCase().replace(/[\s-]+/g, '_')] ||
+        String(a.key || '').toLowerCase().replace(/[\s-]+/g, '_');
       if (!['volume_up','volume_down','mute','play_pause','next_track','previous_track','brightness_up','brightness_down'].includes(key))
         return 'error: unknown system key "' + a.key + '"';
       const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));

@@ -66,22 +66,30 @@ function scoreNormed(c, q) {
 // Pick one control by label. Ambiguous (two equally good, far apart) and
 // stale entries are honest errors with candidates, not a guessed click.
 function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
-  // A control with missing/NaN coords must never win: click_named would
-  // click a corner or error downstream instead of saying not found.
-  const fresh = (list || []).filter((c) => c && Number.isFinite(c.x) &&
-    Number.isFinite(c.y) && (c.at == null || (now - c.at <= maxAge && c.at - now <= 5000)));
   const q = norm(label); // norm the query once, not once per control
-  const scored = fresh.map((c) => ({ c, s: scoreNormed(norm(c.label), q) }))
-    .filter((x) => x.s >= 42).sort((a, b) => b.s - a.s);
-  if (!scored.length)
-    return { error: 'error: no control named "' + label + '" — look_again first' };
-  const [top, second] = scored;
-  // "Settings" vs "Settings…" both norm to the query; the raw exact label wins.
   const raw = String(label).trim().toLowerCase();
-  const exact = scored.filter((x) => String(x.c.label).trim().toLowerCase() === raw);
-  if (exact.length === 1 && exact[0].s >= top.s - 2) return { control: exact[0].c };
+  // Single pass, no filter/map/sort arrays: this runs on every
+  // click_named over the whole controls list. Stable order kept by
+  // only replacing on a strictly better score, like the old sort.
+  let top = null, second = null, exact = null, exactCount = 0;
+  for (const c of list || []) {
+    // A control with missing/NaN coords must never win: click_named would
+    // click a corner or error downstream instead of saying not found.
+    if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) ||
+        !(c.at == null || (now - c.at <= maxAge && c.at - now <= 5000))) continue;
+    const s = scoreNormed(norm(c.label), q);
+    if (s < 42) continue;
+    const x = { c, s };
+    // "Settings" vs "Settings…" both norm to the query; raw exact wins.
+    if (String(c.label).trim().toLowerCase() === raw) { exact = x; exactCount++; }
+    if (!top || s > top.s) { second = top; top = x; }
+    else if (!second || s > second.s) second = x;
+  }
+  if (!top)
+    return { error: 'error: no control named "' + label + '" — look_again first' };
+  if (exactCount === 1 && exact.s >= top.s - 2) return { control: exact.c };
   if (second && second.s >= top.s - 2 &&
-      Math.hypot(second.c.x - top.c.x, second.c.y - top.c.y) > 15)
+      (second.c.x - top.c.x) ** 2 + (second.c.y - top.c.y) ** 2 > 225)
     return { error: 'error: "' + label + '" is ambiguous: "' + top.c.label +
       '" (' + top.c.x + ',' + top.c.y + ') and "' + second.c.label + '" (' +
       second.c.x + ',' + second.c.y + ') — click by coordinates' };
@@ -100,7 +108,7 @@ function cleanControls(list, cap = 80) {
     const x = Math.round(c?.x), y = Math.round(c?.y);
     if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
     const key = norm(label), bucket = byLabel.get(key) || [];
-    if (bucket.some((o) => Math.hypot(o.x - x, o.y - y) < 14)) continue;
+    if (bucket.some((o) => (o.x - x) ** 2 + (o.y - y) ** 2 < 196)) continue; // squared: no sqrt per pair
     const entry = { label, x, y, ...(c.role ? { role: String(c.role).replace(/\s+/g, ' ').trim().slice(0, 30) } : {}),
       ...(c.at ? { at: c.at } : {}) };
     bucket.push(entry); byLabel.set(key, bucket); out.push(entry);
@@ -123,7 +131,7 @@ function mergeIcons(controls, icons) {
   const out = [...(controls || [])];
   for (const icon of icons || []) {
     if (!icon?.label || !(icon.x >= 0 && icon.x <= 999 && icon.y >= 0 && icon.y <= 999)) continue;
-    if (out.some((o) => Math.hypot(o.x - icon.x, o.y - icon.y) < 12)) continue;
+    if (out.some((o) => (o.x - icon.x) ** 2 + (o.y - icon.y) ** 2 < 144)) continue;
     out.push(icon);
   }
   return out;

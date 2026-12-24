@@ -189,3 +189,17 @@ test('key names with spaces/hyphens and ctrl++ are not modifier-only', () => {
   assert.deepEqual(regions('top left', { x: 0, y: 0, width: 100, height: 80 }),
     [[0, 0, 50, 40]]);
 });
+
+test('printscreen/numlock/menu/F13+ keys exist on xdotool and ydotool', () => {
+  assert.equal(keyCombo('printscreen'), 'Print');
+  assert.equal(keyCombo('print screen'), 'Print');
+  assert.equal(keyCombo('ctrl+numlock'), 'ctrl+Num_Lock');
+  assert.equal(keyCombo('scroll lock'), 'Scroll_Lock');
+  assert.equal(keyCombo('pause'), 'Pause');
+  assert.equal(keyCombo('menu'), 'Menu');
+  assert.equal(keyCombo('f13'), 'F13');
+  assert.equal(keyCombo('ctrl+f24'), 'ctrl+F24');
+  assert.deepEqual(ydKeyArgs('printscreen'), ['key', '99:1', '99:0']);
+  assert.deepEqual(ydKeyArgs('f13'), ['key', '183:1', '183:0']);
+  assert.deepEqual(ydKeyArgs('menu'), ['key', '139:1', '139:0']);
+});

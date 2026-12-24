@@ -75,16 +75,16 @@ function find(name, dir) {
   if (!frag) return 'error: find needs a name'; // "/" alone matched everything
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
-  const walk = (current, depth, rel, viaLink = true) => {
-    // realpath per directory was most of a many-folder find; only a
-    // symlinked folder (or the root) can loop back into the tree.
-    if (viaLink) {
-      try {
-        const real = fs.realpathSync(current);
-        if (visited.has(real)) return;
-        visited.add(real);
-      } catch { return; }
+  // Track each folder's real path as we go: a symlink to a sibling
+  // folder already walked used to re-walk it and report every hit
+  // twice. Normal folders derive theirs from the parent (no realpath
+  // syscall per directory — that was most of a many-folder find).
+  const walk = (current, depth, rel, realCurrent) => {
+    if (realCurrent == null) {
+      try { realCurrent = fs.realpathSync(current); } catch { return; }
     }
+    if (visited.has(realCurrent)) return;
+    visited.add(realCurrent);
     // A whole-home scan with no visit cap froze the app (sync walk).
     if (depth > 8) { deep = true; return; } // silent cap said "nothing matching"
     if (hits.length >= 50) return;
@@ -109,8 +109,9 @@ function find(name, dir) {
       const linkDir = entry.isSymbolicLink() && (() => {
         try { return fs.statSync(full).isDirectory(); } catch { return false; }
       })();
-      if (entry.isDirectory() || linkDir)
-        walk(full, depth + 1, relPath, linkDir);
+      if (entry.isDirectory())
+        walk(full, depth + 1, relPath, path.join(realCurrent, entry.name));
+      else if (linkDir) walk(full, depth + 1, relPath, null);
       if (hits.length >= 50) return;
     }
   };

@@ -77,6 +77,12 @@ async function main() {
   const controls = Array.from({ length: 80 }, (_, i) =>
     ({ label: 'Button ' + i + ' settings', x: i * 10, y: 100, at: Date.now() }));
   bench('matchControl 80 labels', 5000, () => perf.matchControl(controls, 'settings'));
+  const controls400 = Array.from({ length: 400 }, (_, i) =>
+    ({ label: 'Button ' + i + ' settings', x: i % 999, y: (i * 7) % 999, at: Date.now() }));
+  bench('matchControl 400 labels', 2000, () => perf.matchControl(controls400, 'settings'));
+  bench('cleanControls 4000', 200, () => perf.cleanControls(
+    Array.from({ length: 4000 }, (_, i) =>
+      ({ label: 'L' + (i % 500), x: i % 999, y: (i * 3) % 999 })), 80));
   const manyLabels = Array.from({ length: 2000 }, (_, i) => 'Control ' + i + ' Café');
   bench('norm 2000-label sweep', 20, () => { for (const l of manyLabels) perf.norm(l); });
   const schedule = require(path.join(root, 'shared/schedule'));

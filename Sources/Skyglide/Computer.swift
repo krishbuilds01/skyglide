@@ -193,8 +193,16 @@ final class Computer {
 
     func pressSystemKey(_ name: String, times: Int) async throws {
         // "volume up" / "Volume-Up" like Linux/Windows system_key.
-        let norm = name.lowercased().replacingOccurrences(of: " ", with: "_")
+        var norm = name.lowercased().replacingOccurrences(of: " ", with: "_")
             .replacingOccurrences(of: "-", with: "_")
+        // "volumeup" / "vol up" / "play" like Linux/Windows system_key.
+        norm = ["volumeup": "volume_up", "vol_up": "volume_up",
+                "volumedown": "volume_down", "vol_down": "volume_down",
+                "playpause": "play_pause", "play": "play_pause",
+                "pause_media": "play_pause", "nexttrack": "next_track",
+                "previoustrack": "previous_track", "prev_track": "previous_track",
+                "brightnessup": "brightness_up",
+                "brightnessdown": "brightness_down"][norm] ?? norm
         guard let key = Self.systemKeys[norm] else { throw ActionError("Unknown key \"\(name)\"") }
         let count = max(1, min(times, 16))
         for n in 0..<count {

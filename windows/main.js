@@ -111,7 +111,10 @@ const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32,
   bracketleft: 219, bracketright: 221,
   '-': 189, '=': 187, ',': 188, '.': 190, '/': 191, ';': 186, "'": 222,
   '`': 192, '\\': 220, '[': 219, ']': 221,
+  printscreen: 44, print_screen: 44, sysrq: 44, numlock: 144, num_lock: 144,
+  scrolllock: 145, scroll_lock: 145, pause: 19, menu: 93,
   f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
+for (let i = 13; i <= 24; i++) VK['f' + i] = 111 + i; // VK_F13=124, macro pads
 const esc = (s) => String(s).replace(/'/g, "''");
 // A PowerShell error comes back as "error: ..." and is shown to the model as-is,
 // so it retries a different way instead of believing a click that never happened.
@@ -461,8 +464,11 @@ async function toolInner(name, a) {
       return done(await ps('[In]::keybd_event(91,0,0,0); [In]::keybd_event(68,0,0,0); ' +
         '[In]::keybd_event(68,0,2,0); [In]::keybd_event(91,0,2,0)'), 'desktop showing');
     case 'system_key': {
-      const vk = { volume_up: 175, volume_down: 174, mute: 173, play_pause: 179,
-        next_track: 176, previous_track: 177 }[
+      const vk = { volume_up: 175, volumeup: 175, vol_up: 175,
+        volume_down: 174, volumedown: 174, vol_down: 174, mute: 173,
+        play_pause: 179, playpause: 179, play: 179, pause_media: 179,
+        next_track: 176, nexttrack: 176, previous_track: 177,
+        previoustrack: 177, prev_track: 177 }[
         String(a.key || '').toLowerCase().replace(/[\s-]+/g, '_')];
       if (!vk) return 'error: "' + a.key + '" is not a Windows system key (brightness has no key here)';
       const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));
@@ -580,15 +586,15 @@ $rw = $wa.Width - $hw; $rh = $wa.Height - $hh
 $tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $rw, $hh)
 $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $rw, $rh)
 $regions = switch ($layout) {
-  'quadrants' { @($tl, $tr, $bl, $br) }
-  'halves' { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
+  { $_ -in 'quadrants','quarters','grid','2x2' } { @($tl, $tr, $bl, $br) }
+  { $_ -in 'halves','split' } { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   'left' { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
   'right' { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   'top' { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
   'bottom' { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
   'top_left' { @($tl) } 'top_right' { @($tr) }
   'bottom_left' { @($bl) } 'bottom_right' { @($br) }
-  'full' { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
+  { $_ -in 'full','maximize','fullscreen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }
 if ($regions.Count -eq 0) { Write-Output "error: unknown layout $layout"; return }

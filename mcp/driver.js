@@ -33,7 +33,13 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   end: 'End', pageup: 'Prior', pagedown: 'Next', insert: 'Insert', ctrl: 'ctrl',
   control: 'ctrl', alt: 'alt', shift: 'shift', win: 'super', cmd: 'super',
   super: 'super', meta: 'super', command: 'super', option: 'alt', opt: 'alt',
-  page_down: 'Next', page_up: 'Prior', arrow_up: 'Up', arrow_down: 'Down',
+  page_down: 'Next', page_up: 'Prior', pgdn: 'Next', pgup: 'Prior',
+  del: 'Delete', ins: 'Insert', spacebar: 'space', space_bar: 'space',
+  forward_delete: 'Delete', forwarddelete: 'Delete', back_space: 'BackSpace',
+  caps_lock: 'Caps_Lock', capslock: 'Caps_Lock',
+  printscreen: 'Print', print_screen: 'Print', numlock: 'Num_Lock',
+  num_lock: 'Num_Lock', scrolllock: 'Scroll_Lock', pause: 'Pause', menu: 'Menu',
+  arrow_up: 'Up', arrow_down: 'Down',
   arrow_left: 'Left', arrow_right: 'Right', minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
   apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
@@ -41,13 +47,21 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash',
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
-for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
+for (let i = 1; i <= 24; i++) KEY['f' + i] = 'F' + i;
+const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
+  '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
+  '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
 function keyCombo(keys) {
   const text = String(keys || '').trim().toLowerCase();
-  const names = text.split('+').map((k) => k.trim());
+  // "page down" / "arrow left" like linux/tools.js; lone '-' is minus.
+  const names = text.split('+').map((k) => { k = k.trim();
+    return k.length > 1 ? k.replace(/[\s-]+/g, '_') : k; });
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !k)) return null;
-  const mapped = names.map((k) => KEY[k] || (k.length === 1 ? k : null));
+  // Shifted symbols are shift+base: xdotool 'ctrl+!' presses ctrl alone.
+  const expanded = names.flatMap((k) => SHIFTED[k]
+    ? (names.includes('shift') ? [SHIFTED[k]] : ['shift', SHIFTED[k]]) : [k]);
+  const mapped = expanded.map((k) => KEY[k] || (k.length === 1 ? k : null));
   if (mapped.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (other platforms reject too).
   const mods = ['ctrl', 'alt', 'shift', 'super'];
@@ -251,12 +265,19 @@ function macDriver() {
         arrow_left: 123, arrow_right: 124, minus: 27, equal: 24, equals: 24,
         comma: 43, period: 47, slash: 44, semicolon: 41, apostrophe: 39,
         grave: 50, backslash: 42, bracketleft: 33, bracketright: 30, plus: 24,
+        del: 117, forwarddelete: 117, forward_delete: 117, pgdn: 121, pgup: 116,
+        spacebar: 49, space_bar: 49, capslock: 57, caps_lock: 57,
+        printscreen: 105, print_screen: 105, numlock: 71, num_lock: 71,
         '-': 27, '=': 24, ',': 43, '.': 47, '/': 44, ';': 41, "'": 39,
         '`': 50, '\\': 42, '[': 33, ']': 30 };
-      for (let i = 1; i <= 12; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111][i - 1];
+      for (let i = 1; i <= 20; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90][i - 1];
       // plus is shift+equal (code 24 alone types '='); duplicate
       // modifiers (ctrl+control) made System Events refuse the combo.
       if (names.includes('plus') && !names.includes('shift')) names.push('shift');
+      // "cmd+!" is cmd+shift+1, not an unknown key (app parity).
+      const shiftedAt = names.findIndex((n) => SHIFTED[n]);
+      if (shiftedAt >= 0) { names[shiftedAt] = SHIFTED[names[shiftedAt]];
+        if (!names.includes('shift')) names.push('shift'); }
       const using = [...new Set(names.filter((n) => mods[n]).map((n) => mods[n]))];
       const plain = names.filter((n) => !mods[n]);
       if (plain.length !== 1) throw new Error('unknown key in "' + keys + '"');
@@ -356,21 +377,29 @@ function windowsDriver() {
         delete: '{DELETE}', space: ' ', up: '{UP}', down: '{DOWN}',
         left: '{LEFT}', right: '{RIGHT}', home: '{HOME}', end: '{END}',
         pageup: '{PGUP}', pagedown: '{PGDN}', page_up: '{PGUP}',
-        page_down: '{PGDN}', arrow_up: '{UP}', arrow_down: '{DOWN}',
+        page_down: '{PGDN}', pgdn: '{PGDN}', pgup: '{PGUP}', del: '{DELETE}',
+        ins: '{INSERT}', insert: '{INSERT}', spacebar: ' ', space_bar: ' ',
+        forward_delete: '{DELETE}', back_space: '{BACKSPACE}',
+        capslock: '{CAPSLOCK}', caps_lock: '{CAPSLOCK}',
+        printscreen: '{PRTSC}', print_screen: '{PRTSC}',
+        numlock: '{NUMLOCK}', num_lock: '{NUMLOCK}',
+        scrolllock: '{SCROLLLOCK}', pause: '{BREAK}',
+        arrow_up: '{UP}', arrow_down: '{DOWN}',
         arrow_left: '{LEFT}', arrow_right: '{RIGHT}',
         minus: '-', equal: '=', equals: '=', comma: ',', period: '.',
         slash: '/', semicolon: ';', apostrophe: "'", grave: '`',
         backslash: '\\', bracketleft: '{[}', bracketright: '{]}', plus: '{+}',
         '-': '-', '=': '=', ',': ',', '.': '.', '/': '/', ';': ';',
         "'": "'", '`': '`', '\\': '\\', '[': '{[}', ']': '{]}' };
-      for (let i = 1; i <= 12; i++) special['f' + i] = '{F' + i + '}';
+      for (let i = 1; i <= 16; i++) special['f' + i] = '{F' + i + '}'; // SendKeys stops at F16
       let prefix = '', key = null;
       for (const n of names) {
         if (mods[n]) { if (!prefix.includes(mods[n])) prefix += mods[n]; } // ^^ is not ctrl
         else if (['cmd','win','super','meta','command'].includes(n))
           throw new Error('win key not supported via MCP hotkey on Windows');
         else if (key) throw new Error('unknown key in "' + keys + '"');
-        else key = special[n] || (/^[a-z0-9]$/.test(n) ? n : null);
+        else key = special[n] || (SHIFTED[n] ? '{' + n + '}' : null) ||
+          (/^[a-z0-9]$/.test(n) ? n : null); // ctrl+! types ctrl+shift+1
       }
       if (!key) throw new Error('unknown key in "' + keys + '"');
       const script = `Add-Type -AssemblyName System.Windows.Forms;
@@ -402,4 +431,4 @@ function pickDriver() {
   return linuxDriver();
 }
 
-module.exports = { pickDriver, clamp999, FAKE_PNG };
+module.exports = { pickDriver, clamp999, FAKE_PNG, keyCombo };

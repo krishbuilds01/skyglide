@@ -13,9 +13,10 @@ enum Keys {
         "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38,
         "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50, " ": 49,
         "enter": 36, "tab": 48, "backspace": 51, "escape": 53, "forwarddelete": 117, "home": 115, "end": 119,
-        "pageup": 116, "pagedown": 121, "left": 123, "right": 124, "down": 125, "up": 126, "capslock": 57,
+        "pageup": 116, "pagedown": 121, "left": 123, "right": 124, "down": 125, "up": 126, "capslock": 57, "clear": 71,
         "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109,
-        "f11": 103, "f12": 111,
+        "f11": 103, "f12": 111, "f13": 105, "f14": 107, "f15": 113, "f16": 106,
+        "f17": 64, "f18": 79, "f19": 80, "f20": 90,
     ]
 
     /// Other names for the same keys. Every key has one name from here on, so that "command"
@@ -28,6 +29,8 @@ enum Keys {
         "semicolon": ";", "apostrophe": "'", "grave": "`", "backslash": "\\",
         "bracketleft": "[", "bracketright": "]", "win": "cmd",
         "del": "forwarddelete", "pgup": "pageup", "pgdn": "pagedown",
+        "printscreen": "f13", "print_screen": "f13", "numlock": "clear",
+        "num_lock": "clear", "clear": "clear",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but
@@ -35,7 +38,7 @@ enum Keys {
     static func hardwareFlags(for code: CGKeyCode) -> CGEventFlags {
         switch code {
         case 123, 124, 125, 126: return [.maskSecondaryFn, .maskNumericPad]
-        case 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 115, 116, 117, 119, 121: return .maskSecondaryFn
+        case 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90, 115, 116, 117, 119, 121: return .maskSecondaryFn
         default: return []
         }
     }

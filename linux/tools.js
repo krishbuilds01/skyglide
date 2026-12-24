@@ -21,10 +21,14 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
   apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
   bracketleft: 'bracketleft', bracketright: 'bracketright',
+  printscreen: 'Print', print_screen: 'Print', sysrq: 'Print',
+  numlock: 'Num_Lock', num_lock: 'Num_Lock',
+  scrolllock: 'Scroll_Lock', scroll_lock: 'Scroll_Lock',
+  pause: 'Pause', menu: 'Menu',
   '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash',
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
-for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
+for (let i = 1; i <= 24; i++) KEY['f' + i] = 'F' + i; // F13+ are real keys (macro pads)
 // Shifted symbols are shift+base on a US layout (Mac Keys.shifted parity):
 // xdotool key 'ctrl+!' silently ignores the '!' and presses ctrl alone.
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
@@ -184,11 +188,13 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   '/': 53, ';': 39, "'": 40, '`': 41, '\\': 43, '[': 26, ']': 27,
   volume_up: 115, volume_down: 114,
   mute: 113, play_pause: 164, next_track: 163, previous_track: 165,
-  brightness_up: 225, brightness_down: 224 };
+  brightness_up: 225, brightness_down: 224,
+  printscreen: 99, print_screen: 99, sysrq: 99, numlock: 69, num_lock: 69,
+  scrolllock: 70, scroll_lock: 70, pause: 119, menu: 139 };
 '1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });
 for (const [row, start] of [['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 44]])
   row.split('').forEach((c, i) => { EVDEV[c] = start + i; });
-for (let i = 1; i <= 12; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : 76 + i;
+for (let i = 1; i <= 24; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : i <= 12 ? 76 + i : 170 + i; // F13=183
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();

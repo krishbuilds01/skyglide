@@ -432,3 +432,18 @@ test('norm folds thorn/eth/stroke letters; tiling aliases; enter settle', () => 
   assert.equal(p.stepSettleMs('hotkey', { keys: 'enter+ctrl' }), 150);
   assert.equal(p.toolFailed('cancelled\n'), true);
 });
+
+test('matchControl single pass keeps exact/ambiguous/stale semantics', () => {
+  const at = Date.now();
+  const list = [
+    { label: 'Settings…', x: 100, y: 100, at },
+    { label: 'Settings', x: 900, y: 900, at },
+    { label: 'Save', x: 100, y: 500, at },
+    { label: 'Save', x: 900, y: 500, at },
+    { label: 'Old', x: 1, y: 1, at: at - 999999 },
+  ];
+  assert.equal(p.matchControl(list, 'Settings', { now: at }).control.x, 900);
+  assert.match(p.matchControl(list, 'Save', { now: at }).error, /ambiguous/);
+  assert.match(p.matchControl(list, 'Old', { now: at }).error, /no control/);
+  assert.equal(p.matchControl(list, 'Save', { now: at }).error.includes('100,500'), true);
+});
