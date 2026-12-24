@@ -135,9 +135,21 @@ enum Tiers {
         "post", "delete", "transfer", "purchase", "confirm payment",
         "empty trash", "erase", "factory reset",
     ]
+    /// "label " / " label" / " label " per dangerous label, built once:
+    /// interpolating all three per label per click was repeat allocation.
+    private static let dangerousForms: [(String, String, String)] =
+        dangerousLabels.map { ($0 + " ", " " + $0, " " + $0 + " ") }
     private static let neverScript = [
-        "do shell script", "rm -rf", "shutdown", "restart",
-        "keychain", "security delete", "diskutil erase",
+        "do shell script", "doshellscript", "rm -rf", "shutdown",
+        "restart", "keychain", "security delete", "diskutil erase",
+        // JXA reaches the same places without AppleScript words:
+        // $.NSTask / ObjC.import('Foundation') is a shell by another name.
+        "nstask", "objc.import", "objc.bridge", "$.system",
+    ]
+    /// Driving another app's UI by script bypasses the click tiers.
+    private static let confirmScript = [
+        "delete", "send", "empty trash", "move to trash",
+        "system events", "keystroke", "key code",
     ]
     private static let messagingApps = [
         "mail", "messages", "whatsapp", "telegram", "slack", "discord",
@@ -147,9 +159,10 @@ enum Tiers {
     /// whole words only, so "Deleted items" and "Payment methods" do not.
     static func isDangerous(_ label: String) -> Bool {
         let label = Instant.clean(label)
-        return dangerousLabels.contains {
-            label == $0 || label.hasPrefix($0 + " ")
-                || label.hasSuffix(" " + $0) || label.contains(" " + $0 + " ")
+        if dangerousLabels.contains(label) { return true }
+        return dangerousForms.contains {
+            label.hasPrefix($0.0) || label.hasSuffix($0.1)
+                || label.contains($0.2)
         }
     }
 
@@ -160,8 +173,7 @@ enum Tiers {
         case "apple_script":
             let script = ((call.args["script"] as? String) ?? "").lowercased()
             if neverScript.contains(where: script.contains) { return .never }
-            if ["delete", "send", "empty trash", "move to trash"]
-                .contains(where: script.contains) { return .confirm }
+            if confirmScript.contains(where: script.contains) { return .confirm }
             return .reversible
         case "trash_file":
             return .confirm
@@ -196,14 +208,24 @@ enum Tiers {
 /// the three copies drifted, and the local loop's narrower,
 /// case-sensitive list let a failed step's successor run anyway.
 enum ToolResult {
+    private static let failurePrefixes = ["error:", "failed:", "failure:",
+        "not found", "ambiguous", "no field", "partial:", "no fresh",
+        "nothing matching", "no routine named", "cannot read", "overlay gone"]
+
     static func failed(_ raw: String) -> Bool {
-        let result = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Head only: this runs on every tool result, and trimming +
+        // lowercasing a whole 8000-char read_file result to check its
+        // first word was the batch's quiet tax (bench/cont6-mac.js).
+        var result = raw[...]
+        while let first = result.first, first.isWhitespace { result = result.dropFirst() }
+        while let last = result.last, last.isWhitespace { result = result.dropLast() }
         // Exact only: "cancelled schedule …" is a success.
-        if result == "cancelled" || result == "canceled" { return true }
-        return ["error:", "failed:", "failure:", "not found", "ambiguous",
-                "no field", "partial:", "no fresh", "nothing matching",
-                "no routine named", "cannot read", "overlay gone"]
-            .contains(where: result.hasPrefix)
+        if result.utf8.count <= 9 {
+            let whole = result.lowercased()
+            if whole == "cancelled" || whole == "canceled" { return true }
+        }
+        let head = result.prefix(32).lowercased()
+        return failurePrefixes.contains(where: head.hasPrefix)
     }
 }
 

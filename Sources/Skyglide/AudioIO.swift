@@ -55,6 +55,7 @@ final class AudioIO {
     /// Last moments of muted mic, replayed when the user barges in so the
     /// first syllable that proved it was them is not lost.
     private var mutedRing: [Data] = []
+    private var mutedBytes = 0
     /// Drops the second copy when the old and new engines overlap in a
     /// handoff, so the seam has neither a gap nor doubled audio.
     private var sequencer = ChunkSequencer()
@@ -125,6 +126,7 @@ final class AudioIO {
         wanted = nil
         early = []
         mutedRing = []
+        mutedBytes = 0
         sequencer = ChunkSequencer()
         tearDown()
     }
@@ -234,14 +236,17 @@ final class AudioIO {
                                 isSpeech: rawSpeech.isSpeech) {
         case .pass:
             mutedRing = []
+            mutedBytes = 0
             speech.hear(pcm)
             onChunk?(pcm, speech)
         case .mute:
             // No echo cancelling and Skyglide is talking: hold the mic
             // back only until the user clearly speaks over it.
             mutedRing.append(pcm)
-            while mutedRing.reduce(0, { $0 + $1.count }) > 19200, mutedRing.count > 1 {
-                mutedRing.removeFirst()
+            mutedBytes += pcm.count
+            // Tracked bytes, not a reduce over the ring per chunk.
+            while mutedBytes > 19200, mutedRing.count > 1 {
+                mutedBytes -= mutedRing.removeFirst().count
             }
             let silence = Data(count: pcm.count)
             speech.hear(silence)
@@ -252,6 +257,7 @@ final class AudioIO {
             // while proving it was them is lost.
             let onset = mutedRing.reduce(Data()) { $0 + $1 } + pcm
             mutedRing = []
+            mutedBytes = 0
             stopPlayback()
             speech.hear(onset)
             onChunk?(onset, speech)
@@ -268,10 +274,11 @@ final class AudioIO {
         let count = pcm.count / 2
         guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: Self.voiceFormat, frameCapacity: AVAudioFrameCount(count)) else { return }
         buffer.frameLength = AVAudioFrameCount(count)
+        let out = buffer.floatChannelData![0]
         pcm.withUnsafeBytes { raw in
             for i in 0..<count {
                 let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
-                buffer.floatChannelData![0][i] = Float(sample) / 32768
+                out[i] = Float(sample) / 32768
             }
         }
         pendingBuffers += 1
@@ -371,6 +378,7 @@ struct MicGate {
     private static let keepAliveEvery = 60.0
 
     private var waiting: [Data] = []
+    private var waitingHead = 0
     private var waitingTime = 0.0
     private var quietTime = 0.0
     private(set) var isOpen = false
@@ -386,13 +394,21 @@ struct MicGate {
         }
         waiting.append(chunk)
         waitingTime += duration
-        while waitingTime > Self.leadIn, waiting.count > 1 {
-            waitingTime -= Double(waiting.removeFirst().count / 2) / 16000
+        // Head index, not removeFirst: shifting the lead-in ring on
+        // every silent chunk is O(n) work for O(1) bookkeeping.
+        while waitingTime > Self.leadIn, waiting.count - waitingHead > 1 {
+            waitingTime -= Double(waiting[waitingHead].count / 2) / 16000
+            waitingHead += 1
+        }
+        if waitingHead > 64 {
+            waiting.removeFirst(waitingHead)
+            waitingHead = 0
         }
         if isSound {
-            defer { waiting = []; waitingTime = 0 }
+            let lead = Array(waiting[waitingHead...])
+            waiting = []; waitingHead = 0; waitingTime = 0
             isOpen = true
-            return .send(waiting)
+            return .send(lead)
         }
         if quietTime >= Self.keepAliveEvery {
             quietTime = 0
@@ -439,21 +455,29 @@ enum EchoGuard {
 struct AudioQueue {
     static let capacitySeconds = 30.0
     private var chunks: [Data] = []
+    private var head = 0
     private(set) var seconds = 0.0
-    var isEmpty: Bool { chunks.isEmpty }
+    var isEmpty: Bool { chunks.count - head == 0 }
 
     mutating func push(_ chunk: Data) {
         chunks.append(chunk)
         seconds += Double(chunk.count) / 32000
-        while seconds > Self.capacitySeconds, chunks.count > 1 {
-            seconds -= Double(chunks.removeFirst().count) / 32000
+        // Head index at the 30 s cap (600 chunks): removeFirst shifted
+        // the whole queue on every chunk of a long reconnect.
+        while seconds > Self.capacitySeconds, chunks.count - head > 1 {
+            seconds -= Double(chunks[head].count) / 32000
+            head += 1
+        }
+        if head > 128 {
+            chunks.removeFirst(head)
+            head = 0
         }
     }
 
     mutating func drain() -> [Data] {
-        defer { chunks = []; seconds = 0 }
-        return chunks
+        defer { chunks = []; head = 0; seconds = 0 }
+        return head < chunks.count ? Array(chunks[head...]) : []
     }
 
-    mutating func clear() { chunks = []; seconds = 0 }
+    mutating func clear() { chunks = []; head = 0; seconds = 0 }
 }

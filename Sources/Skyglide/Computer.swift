@@ -12,7 +12,9 @@ final class Computer {
     private var heldKeys: [String] = []
 
     private var heldFlags: CGEventFlags {
-        heldKeys.reduce(into: CGEventFlags()) { flags, name in
+        // Asked on every glide tick (4 ms); usually nothing is held.
+        guard !heldKeys.isEmpty else { return CGEventFlags() }
+        return heldKeys.reduce(into: CGEventFlags()) { flags, name in
             if let modifier = Keys.modifiers[name] { flags.insert(modifier.flag) }
         }
     }
@@ -375,7 +377,9 @@ final class Computer {
         // through, so multi-line text goes in as one paste. Long text too:
         // per-character events were seconds for a paragraph. Short text stays
         // key events for apps that read keys, not text (Calculator).
-        if text.contains(where: \.isNewline) || text.count > 40 { return try await paste(text) }
+        // prefix(41), not count: counting a 10000-char text to learn
+        // it is over 40 was a full grapheme scan for a yes/no.
+        if text.contains(where: \.isNewline) || text.prefix(41).count > 40 { return try await paste(text) }
         var first = true
         for character in text {
             try Task.checkCancellation()
@@ -385,7 +389,7 @@ final class Computer {
             // One real key press per character: apps that read keys rather than text,
             // like Calculator, only see the first character of anything longer.
             let stroke = Keys.stroke(for: character)
-            let units = Array(String(character).utf16)
+            let units = Array(character.utf16)
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: stroke?.code ?? 0, keyDown: down)
                 event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
@@ -458,23 +462,28 @@ final class Computer {
         "fast_forward": 19, "rewind": 20,
     ]
 
+    /// Built once, not rebuilt as a dictionary literal per press.
+    private static let systemKeyAliases: [String: String] = [
+        "volumeup": "volume_up", "vol_up": "volume_up",
+        "volumedown": "volume_down", "vol_down": "volume_down",
+        "playpause": "play_pause", "play": "play_pause",
+        "pause_media": "play_pause", "nexttrack": "next_track",
+        "previoustrack": "previous_track", "prev_track": "previous_track",
+        "brightnessup": "brightness_up",
+        "brightnessdown": "brightness_down",
+        "media_next": "next_track",
+        "media_previous": "previous_track",
+        "media_prev": "previous_track",
+        "media_play": "play_pause", "media_pause": "play_pause",
+        "volume_mute": "mute",
+    ]
+
     func pressSystemKey(_ name: String, times: Int) async throws {
         // "volume up" / "Volume-Up" like Linux/Windows system_key.
         var norm = name.lowercased().replacingOccurrences(of: " ", with: "_")
             .replacingOccurrences(of: "-", with: "_")
         // "volumeup" / "vol up" / "play" like Linux/Windows system_key.
-        norm = ["volumeup": "volume_up", "vol_up": "volume_up",
-                "volumedown": "volume_down", "vol_down": "volume_down",
-                "playpause": "play_pause", "play": "play_pause",
-                "pause_media": "play_pause", "nexttrack": "next_track",
-                "previoustrack": "previous_track", "prev_track": "previous_track",
-                "brightnessup": "brightness_up",
-                "brightnessdown": "brightness_down",
-                "media_next": "next_track",
-                "media_previous": "previous_track",
-                "media_prev": "previous_track",
-                "media_play": "play_pause", "media_pause": "play_pause",
-                "volume_mute": "mute"][norm] ?? norm
+        norm = Self.systemKeyAliases[norm] ?? norm
         guard let key = Self.systemKeys[norm] else { throw ActionError("Unknown key \"\(name)\"") }
         let count = max(1, min(times, 16))
         for n in 0..<count {
@@ -623,7 +632,10 @@ final class Computer {
     /// Exact name first, then the shortest installed name containing it ("chrome" finds Google
     /// Chrome). Spaces don't count, because speech turns WhatsApp into "Whats App".
     static func match(_ name: String, in apps: [(plain: String, url: URL)]) -> URL? {
-        let wanted = plain(name.replacingOccurrences(of: ".app", with: ""))
+        // ".app" only as a suffix: replacing it anywhere mangled names
+        // that merely contain it.
+        let base = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+        let wanted = plain(base)
         guard !wanted.isEmpty else { return nil }
         // Spoken/Windows names for Mac apps, and "code" is VS Code,
         // not the shortest name containing it (Xcode).
@@ -634,11 +646,23 @@ final class Computer {
                 }
             }
         }
-        return apps.first { $0.plain == wanted }?.url
-            ?? apps.filter { $0.plain.hasPrefix(wanted) }
-                .min { $0.plain.count < $1.plain.count }?.url
-            ?? apps.filter { $0.plain.contains(wanted) }
-                .min { $0.plain.count < $1.plain.count }?.url
+        // One pass tracking the shortest prefix/contains hit, instead
+        // of filter+min over the whole list twice (bench/cont6-mac.js).
+        var prefixHit: (plain: String, url: URL)?
+        var containsHit: (plain: String, url: URL)?
+        for app in apps {
+            if app.plain == wanted { return app.url }
+            if app.plain.hasPrefix(wanted) {
+                if prefixHit == nil || app.plain.count < prefixHit!.plain.count {
+                    prefixHit = app
+                }
+            } else if app.plain.contains(wanted) {
+                if containsHit == nil || app.plain.count < containsHit!.plain.count {
+                    containsHit = app
+                }
+            }
+        }
+        return prefixHit?.url ?? containsHit?.url
     }
 
     static func findApp(_ name: String) -> URL? { match(name, in: cachedApps()) }

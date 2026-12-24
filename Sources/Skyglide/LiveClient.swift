@@ -177,7 +177,13 @@ final class LiveClient: NSObject {
     // MARK: Sending
 
     func sendAudio(_ pcm16k: Data) {
-        sendRealtime(["audio": ["mimeType": "audio/pcm;rate=16000", "data": pcm16k.base64EncodedString()]])
+        // 20 chunks a second: building a dictionary and running
+        // JSONSerialization over ~2 KB of base64 per chunk was pure
+        // overhead on the mic path (bench/cont6-mac.js). The shape is
+        // fixed and base64 needs no escaping, so write it directly.
+        guard isReady else { return }
+        sendRaw("{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\""
+            + pcm16k.base64EncodedString() + "\"}}}")
     }
 
     /// Gives a fresh connection the conversation so far, without asking for a reply.
@@ -198,7 +204,9 @@ final class LiveClient: NSObject {
     }
 
     func sendFrame(_ jpeg: Data) {
-        sendRealtime(["video": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]])
+        guard isReady else { return }
+        sendRaw("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
+            + jpeg.base64EncodedString() + "\"}}}")
     }
 
     func sendToolResponses(_ responses: [ToolResponse]) {
@@ -214,6 +222,10 @@ final class LiveClient: NSObject {
     private func send(_ message: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: message),
               let text = String(data: data, encoding: .utf8) else { return }
+        sendRaw(text)
+    }
+
+    private func sendRaw(_ text: String) {
         // A failed send always surfaces through receive() too, with the close reason.
         task?.send(.string(text)) { _ in }
     }

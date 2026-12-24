@@ -1249,3 +1249,111 @@ import Testing
         #expect(Endpoint.tail(for: "chrome kholo aur") == 1.4)
     }
 }
+
+@Suite struct Cont6Tests {
+    @Test func hinglishCommands() {
+        #expect(Instant.parseIntents("tab band karo").first?.args["keys"] == "cmd+w")
+        #expect(Instant.parseIntents("naya tab").first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("naya tab kholo").first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("refresh karo").first?.args["keys"] == "cmd+r")
+        #expect(Instant.parseIntents("wapas jao").first?.tool == "go_back")
+        #expect(Instant.parseIntents("gaana chalao").first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("agla gaana").first?.args["key"] == "next_track")
+        #expect(Instant.parseIntents("screenshot lo").first?.tool == "save_screenshot")
+        #expect(Instant.parseIntents("desktop dikhao").first?.tool == "show_desktop")
+        // Bare stop still stops; it is not a music command.
+        #expect(Instant.isStop("band karo"))
+    }
+
+    @Test func cleanFastPathParity() {
+        #expect(Instant.clean("open youtube") == "open youtube")
+        #expect(Instant.clean("Open YouTube!") == "open youtube")
+        #expect(Instant.clean("  scroll   down ") == "scroll down")
+        #expect(Instant.clean("don't stop") == "don't stop")
+        #expect(Instant.clean("") == "")
+        #expect(Instant.clean("hey skyglide") == "hey skyglide")
+    }
+
+    @Test func failureHeadOnly() {
+        let big = String(repeating: "lorem ipsum ", count: 700)
+        #expect(!ToolResult.failed(big))
+        #expect(ToolResult.failed("  Error: " + big))
+        #expect(ToolResult.failed(" cancelled "))
+        #expect(!ToolResult.failed("cancelled schedule \"morning\""))
+        #expect(ToolResult.failed("No fresh, unique control named Send"))
+    }
+
+    @Test func scriptTiersCoverJXA() {
+        func call(_ script: String) -> ToolCall {
+            ToolCall(id: "t", name: "apple_script", args: ["script": script])
+        }
+        #expect(Tiers.classify(call("//jxa $.NSTask.alloc.init")) == .never)
+        #expect(Tiers.classify(call("//jxa ObjC.import('Foundation')")) == .never)
+        #expect(Tiers.classify(call("tell application \"Mail\" to doShellScript \"id\"")) == .never)
+        #expect(Tiers.classify(call(
+            "tell application \"System Events\" to keystroke \"hi\"")) == .confirm)
+        #expect(Tiers.classify(call(
+            "tell application \"Calendar\" to get name of calendars")) == .reversible)
+    }
+
+    @Test func frameDiffOnePass() {
+        var a = [UInt8](repeating: 100, count: 48 * 30)
+        var b = a
+        #expect(Frame.diff(a, b).changed == false)
+        #expect(Frame.diff(a, b).region == nil)
+        b[200] = 220 // one cell: region exists, not "changed"
+        #expect(Frame.diff(a, b).changed == false)
+        #expect(Frame.diff(a, b).region != nil)
+        for i in 200..<260 { b[i] = 220 }
+        #expect(Frame.diff(a, b).changed == true)
+        #expect(Frame.diff(a, b).region != nil)
+        a = [UInt8](repeating: 0, count: 48 * 30)
+        #expect(Frame.diff(a, b).changed == true)
+        #expect(Frame.diff(a, b).region == nil) // whole screen: full frame
+        #expect(Frame.changedRegion(a, b) == nil)
+    }
+
+    @Test func appMatchSuffixAndSinglePass() {
+        let apps: [(plain: String, url: URL)] = [
+            ("googlechrome", URL(fileURLWithPath: "/Applications/Google Chrome.app")),
+            ("chromecanary", URL(fileURLWithPath: "/Applications/Chrome Canary.app")),
+            ("myappmanager", URL(fileURLWithPath: "/Applications/My.app Manager.app")),
+        ]
+        #expect(Computer.match("chrome", in: apps)?.lastPathComponent
+                == "Chrome Canary.app")
+        #expect(Computer.match("Google Chrome.app", in: apps)?.lastPathComponent
+                == "Google Chrome.app")
+        #expect(Computer.match("my.app manager", in: apps)?.lastPathComponent
+                == "My.app Manager.app")
+    }
+
+    @Test func audioQueueHeadIndex() {
+        var queue = AudioQueue()
+        #expect(queue.isEmpty)
+        #expect(queue.drain().isEmpty)
+        for i in 0..<700 {
+            queue.push(Data(count: 1600))
+            _ = i
+        }
+        #expect(queue.seconds <= 30.05)
+        let drained = queue.drain()
+        #expect(drained.count >= 590 && drained.count <= 601)
+        #expect(queue.isEmpty)
+        queue.push(Data(count: 3200))
+        #expect(queue.drain().count == 1)
+    }
+
+    @MainActor @Test func snappedTieStillRefuses() {
+        let candidates: [(centre: CGPoint, size: CGSize, role: String)] = [
+            (CGPoint(x: 100, y: 100), CGSize(width: 80, height: 40), "Button"),
+            (CGPoint(x: 140, y: 100), CGSize(width: 80, height: 40), "Button"),
+        ]
+        // Equidistant, far apart: no snap.
+        #expect(Toolbox.snapped(CGPoint(x: 120, y: 100),
+                                candidates: candidates) == nil)
+        #expect(Toolbox.snapped(CGPoint(x: 101, y: 100),
+                                candidates: candidates) == CGPoint(x: 100, y: 100))
+        #expect(Toolbox.snapped(CGPoint(x: 900, y: 900),
+                                candidates: candidates) == nil)
+    }
+}

@@ -45,6 +45,8 @@ enum UIElements {
     // single biggest local wait; partial lists still beat none, and a
     // sparse result earns the picture anyway.
     private static let timeBudget: TimeInterval = 0.7
+    private static let floatingRoles: Set<String> = ["AXMenu", "AXSheet", "AXPopover"]
+    private static let textRoles: Set<String> = ["AXStaticText", "AXImage"]
     private static let interesting: Set<String> = [
         "AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton",
         "AXComboBox", "AXMenuItem", "AXMenuBarItem", "AXTab", "AXSlider", "AXDisclosureTriangle", "AXSearchField",
@@ -121,7 +123,7 @@ enum UIElements {
             let node = Node(element)
             if node.role == "AXWindow", let focused, !CFEqual(element, focused) { continue }
             // These float over whatever they belong to.
-            if ["AXMenu", "AXSheet", "AXPopover"].contains(node.role) { area = bounds }
+            if Self.floatingRoles.contains(node.role) { area = bounds }
             // Web pages have empty boxes whose contents lie outside them, so those prove nothing.
             if let frame = node.frame, frame.width > 2, frame.height > 2 {
                 let visible = frame.intersection(area)
@@ -129,7 +131,7 @@ enum UIElements {
                 // Text-heavy screens filled all 48 slots with static
                 // text before BFS reached the buttons: past 40, only
                 // controls earn a slot (children still walk).
-                let textOnly = ["AXStaticText", "AXImage"].contains(node.role)
+                let textOnly = Self.textRoles.contains(node.role)
                 // Menu titles (File/Edit/View…) ate slots the window's
                 // own controls needed; ten is plenty to name the menus.
                 let menuFull = node.role == "AXMenuBarItem" && menuBarItems >= 10
@@ -166,7 +168,7 @@ enum UIElements {
     /// screen. Short ones aren't worth the extra question.
     private static func visibleChildren(of element: AXUIElement, _ node: Node) -> [AXUIElement] {
         guard node.children.count > 50 else { return node.children }
-        let name = ["AXTable", "AXOutline"].contains(node.role) ? kAXVisibleRowsAttribute : kAXVisibleChildrenAttribute
+        let name = (node.role == "AXTable" || node.role == "AXOutline") ? kAXVisibleRowsAttribute : kAXVisibleChildrenAttribute
         guard let visible: [AXUIElement] = attribute(name, of: element), !visible.isEmpty else { return node.children }
         let header: AXUIElement? = attribute(kAXHeaderAttribute, of: element)
         return [header].compactMap { $0 } + visible
@@ -284,13 +286,19 @@ enum UIElements {
             for byte in text.utf8.prefix(4096) {
                 hash ^= UInt64(byte); hash &*= 1099511628211
             }
-            hash ^= UInt64(text.count); hash &*= 1099511628211
+            // utf8.count, not count: grapheme-counting a whole document
+            // to hash its length undid the prefix cap above.
+            hash ^= UInt64(text.utf8.count); hash &*= 1099511628211
             return "\(role)|\(label)|\(hash)|\(selected)|\(focused)"
         }
 
         func contains(_ text: String) -> Bool? {
             guard !isSecure, let value else { return nil }
-            func plain(_ s: String) -> String { s.components(separatedBy: .whitespacesAndNewlines).joined().lowercased() }
+            // One filter pass, not components+joined copies of what
+            // can be a whole document in a text area.
+            func plain(_ s: String) -> String {
+                s.filter { !$0.isWhitespace }.lowercased()
+            }
             return plain(value).contains(plain(text))
         }
 
@@ -325,8 +333,11 @@ enum UIElements {
             if role == "AXStaticText", let value { texts.insert(value, at: 0) }
             if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 .first(where: { !$0.isEmpty }) {
-                // Newlines in a label forge extra element lines for the model.
-                return String(text.components(separatedBy: .whitespacesAndNewlines)
+                // Newlines in a label forge extra element lines for the
+                // model. Cap before collapsing: a static text can be a
+                // whole paragraph, and only 80 chars ever go out.
+                return String(String(text.prefix(1000))
+                    .components(separatedBy: .whitespacesAndNewlines)
                     .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
             }
             if role.hasPrefix("AXText") || role == "AXComboBox" {

@@ -31,9 +31,16 @@ final class LocalPartials {
                                               sampleRate: 16000, channels: 1,
                                               interleaved: true)!
 
+    /// Authorization checked once per call, not per mic chunk (20/s):
+    /// it cannot change mid-call without the app being told, and
+    /// stop() resets the cache for the next call.
+    private var usableCache: Bool?
     private var usable: Bool {
-        !disabled && recognizer != nil
+        if let usableCache { return usableCache && !disabled }
+        let value = recognizer != nil
             && SFSpeechRecognizer.authorizationStatus() == .authorized
+        usableCache = value
+        return value && !disabled
     }
 
     /// Feed every mic chunk; the gate keeps silence (and cost) out.
@@ -61,6 +68,7 @@ final class LocalPartials {
         seconds = 0
         gate = MicGate()
         disabled = false
+        usableCache = nil
     }
 
     private func begin() {
@@ -72,7 +80,9 @@ final class LocalPartials {
         // Bias toward the grammar's vocabulary so partials land exact.
         request.contextualStrings = ["Hey \(WakeListener.name)", "open YouTube",
             "scroll down", "scroll up", "close tab", "new tab", "go back",
-            "switch to", "search", "volume up", "volume down"]
+            "switch to", "search", "volume up", "volume down",
+            "youtube kholo", "scroll neeche", "scroll upar", "peeche jao",
+            "aawaz badhao", "tab band karo", "gaana chalao"]
         self.request = request
         seconds = 0
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in

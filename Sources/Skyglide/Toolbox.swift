@@ -190,12 +190,14 @@ final class Toolbox {
         return fold(key)
     }
 
+    private nonisolated static let textOnlyRoles: Set<String> = ["StaticText", "Image", "Text"]
+
     /// Labels safe to click by name alone: exactly one control carries each.
     nonisolated static func cacheable(_ elements: [ScreenElement]) -> [String: (x: Int, y: Int)] {
         var seen: [String: ScreenElement] = [:]
         var ambiguous: Set<String> = []
         func textOnly(_ e: ScreenElement) -> Bool {
-            ["StaticText", "Image", "Text"].contains(e.role)
+            textOnlyRoles.contains(e.role)
         }
         for element in elements where element.enabled {
             let label = cacheKey(element.label)
@@ -277,26 +279,24 @@ final class Toolbox {
     /// Replaces one app's cache with what is on screen now, unique labels
     /// only, and remembers the next likely control for parking.
     private func storeCache(app: String, window: String, refs: [ElementRef]) {
-        if window != cacheWindow {
-            // Window changed: centres from the old window are stale,
-            // except the predicted next window's (transition cache).
-            elementCache = elementCache.filter {
-                $0.value.window == window || $0.value.window == predictedWindow
-            }
-            cacheWindow = window
-        }
-        // Bound growth: entries nobody can use any more (freshness is
-        // 120 s) still cost every resolve/prefix scan.
-        // Freshness is 120 s in resolveCached; keeping other apps'
-        // entries to 600 s only taxed every prefix scan.
+        // One eviction pass, not two whole-cache filters per observe:
+        // this app's entries are replaced below, other apps' die at
+        // the 120 s freshness limit, and on a window change centres
+        // from the old window are stale (except the predicted next
+        // window's, transition cache).
         let now = Date()
-        elementCache = elementCache.filter {
-            $0.value.app != app && now.timeIntervalSince($0.value.at) < 120
+        let windowChanged = window != cacheWindow
+        elementCache = elementCache.filter { entry in
+            entry.value.app != app
+                && now.timeIntervalSince(entry.value.at) < 120
+                && (!windowChanged || entry.value.window == window
+                    || entry.value.window == predictedWindow)
         }
+        cacheWindow = window
         var seen: [String: ElementRef] = [:]
         var ambiguous: Set<String> = []
         func textOnly(_ e: ScreenElement) -> Bool {
-            ["StaticText", "Image", "Text"].contains(e.role)
+            Self.textOnlyRoles.contains(e.role)
         }
         for ref in refs where ref.element.enabled {
             let label = Self.cacheKey(ref.element.label)
@@ -382,29 +382,46 @@ final class Toolbox {
         }
         if let hit = elementCache["\(name)|\(query)"], fresh(hit) { return hit }
         guard allowPrefix, query.count >= 3 else { return nil }
-        let prefixHits = elementCache.filter {
-            $0.value.app == name && fresh($0.value)
-                && $0.key.hasPrefix("\(name)|\(query)")
+        // Prefix strings hoisted out of the scan: interpolating
+        // "app|query" (and dropFirst + " " per entry) inside the
+        // filter rebuilt them for every cached control, and sorting
+        // all hits to find the shortest was O(n log n) for a min.
+        let prefix = "\(name)|\(query)"
+        let appPrefix = "\(name)|"
+        var shortest: (key: String, value: Cached)?
+        var secondShortest = Int.max
+        var longest: (key: String, value: Cached)?
+        var secondLongest = -1
+        for (key, value) in elementCache where value.app == name && fresh(value) {
+            if key.hasPrefix(prefix) {
+                if shortest == nil || key.count < shortest!.key.count {
+                    secondShortest = shortest?.key.count ?? Int.max
+                    shortest = (key, value)
+                } else if key.count < secondShortest {
+                    secondShortest = key.count
+                }
+            }
+            // "click settings page" -> Settings: cached label is a
+            // whole-word prefix of the query.
+            if key.hasPrefix(appPrefix) {
+                let label = key.dropFirst(appPrefix.count)
+                if query.hasPrefix(label), query.dropFirst(label.count).first == " " {
+                    if longest == nil || key.count > longest!.key.count {
+                        secondLongest = longest?.key.count ?? -1
+                        longest = (key, value)
+                    } else if key.count > secondLongest {
+                        secondLongest = key.count
+                    }
+                }
+            }
         }
-        if prefixHits.count == 1 { return prefixHits.values.first }
         // "set" -> Settings + Settings Page: shortest label is the
         // control being named; a tie stays unresolved (pre-move only).
-        if prefixHits.count > 1 {
-            let byLength = prefixHits.sorted { $0.key.count < $1.key.count }
-            if byLength[0].key.count < byLength[1].key.count {
-                return byLength[0].value
-            }
+        if let shortest, shortest.key.count < secondShortest {
+            return shortest.value
         }
-        let contained = elementCache.filter {
-            $0.value.app == name && fresh($0.value)
-                && query.hasPrefix(String($0.key.dropFirst(name.count + 1)) + " ")
-        }
-        if contained.count == 1 { return contained.values.first }
-        if contained.count > 1 {
-            let byLength = contained.sorted { $0.key.count > $1.key.count }
-            if byLength[0].key.count > byLength[1].key.count {
-                return byLength[0].value
-            }
+        if let longest, longest.key.count > secondLongest {
+            return longest.value
         }
         return nil
     }
@@ -492,26 +509,39 @@ final class Toolbox {
     /// only when the guess is already close). Score is distance over
     /// radius, so a big neighbour cannot steal a point meant for a
     /// small control; two equally good pulls mean no snap at all.
+    private nonisolated static let noSnapRoles: Set<String> = ["Slider", "StaticText", "Text"]
+
     nonisolated static func snapped(
         _ point: CGPoint,
         candidates: [(centre: CGPoint, size: CGSize, role: String)]
     ) -> CGPoint? {
-        let scored = candidates.compactMap { candidate -> (CGPoint, Double)? in
-            guard !["Slider", "StaticText", "Text"].contains(candidate.role)
-            else { return nil }
+        // Best and second-best in one pass: sorting every candidate
+        // to read the first two was O(n log n) per click
+        // (bench/cont6-mac.js).
+        var best: (centre: CGPoint, score: Double)?
+        var second: (centre: CGPoint, score: Double)?
+        for candidate in candidates {
+            guard !noSnapRoles.contains(candidate.role) else { continue }
             let biggest = max(candidate.size.width, candidate.size.height)
             let radius = biggest > 0 ? min(64, max(20, 0.65 * biggest)) : 24
             let distance = hypot(candidate.centre.x - point.x,
                                  candidate.centre.y - point.y)
-            guard distance <= radius else { return nil }
-            return (candidate.centre, distance / radius)
-        }.sorted { $0.1 < $1.1 }
-        guard let best = scored.first else { return nil }
-        if scored.count > 1, scored[1].1 - best.1 < 0.12,
-           hypot(scored[1].0.x - best.0.x, scored[1].0.y - best.0.y) > 12 {
+            guard distance <= radius else { continue }
+            let score = distance / radius
+            if best == nil || score < best!.score {
+                second = best
+                best = (candidate.centre, score)
+            } else if second == nil || score < second!.score {
+                second = (candidate.centre, score)
+            }
+        }
+        guard let best else { return nil }
+        if let second, second.score - best.score < 0.12,
+           hypot(second.centre.x - best.centre.x,
+                 second.centre.y - best.centre.y) > 12 {
             return nil
         }
-        return best.0
+        return best.centre
     }
 
     // MARK: Declarations
@@ -907,14 +937,18 @@ final class Toolbox {
                 return "Clipboard has no text"
             }
             // A copied book went to the model whole; cap like read_file.
-            return t.count > 8000
-                ? String(t.prefix(8000)) + "\n[truncated, \(t.count) chars total]" : t
+            // prefix first: counting a book-length clipboard to learn
+            // it is over the cap was a full grapheme scan.
+            let head = t.prefix(8001)
+            return head.count > 8000
+                ? String(head.prefix(8000)) + "\n[truncated, first 8000 characters]" : t
         case "set_clipboard":
-            guard try text(args, "text").count <= 50000 else {
+            let clip = try text(args, "text")
+            guard clip.prefix(50001).count <= 50000 else {
                 return "error: set_clipboard text too long (max 50000 chars)"
             }
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(try text(args, "text"), forType: .string)
+            NSPasteboard.general.setString(clip, forType: .string)
             return "Copied"
         case "apple_script": return try await appleScript(try text(args, "script"))
         case "browser_open": return try await Browser.open(try text(args, "url"))
@@ -1104,7 +1138,9 @@ final class Toolbox {
                                          field: focus.field ?? "", lines: lines)
         let axChanged = signature != lastAXSignature
         lastAXSignature = signature
-        let sparse = elements.filter { $0.role != "MenuBarItem" }.count
+        // Counted once and topped up with OCR/Omni extras below,
+        // instead of filtering the whole list again for `rich`.
+        var sparse = elements.reduce(0) { $0 + ($1.role != "MenuBarItem" ? 1 : 0) }
         let wantsPicture = ["look_again", "save_screenshot", "highlight"].contains(call.name)
         let acting = ["click", "click_named", "click_mark", "double_click", "triple_click",
                       "right_click", "middle_click", "press_key", "hotkey",
@@ -1135,6 +1171,7 @@ final class Toolbox {
                         extra += await Task.detached { captured.readText() }.value
                     }
                     extra += await icons
+                    sparse += extra.reduce(0) { $0 + ($1.role != "MenuBarItem" ? 1 : 0) }
                     elements += extra
                     refs += extra.map { ElementRef(element: $0, ax: nil, signature: "") }
                 }
@@ -1145,7 +1182,7 @@ final class Toolbox {
                 }
             }
         }
-        let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 4
+        let rich = sparse >= 4
         // Verify-after-act: a click that changed nothing forces the picture so the
         // model sees the miss and retries differently, never blind.
         let missed = unchanged && acting
@@ -1181,19 +1218,22 @@ final class Toolbox {
                 frame = await Task.detached { picture.marked(marks) }.value
                 lastMarks = [:]
                 marksWindow = windowKey
-                var refsByElement: [ScreenElement: ElementRef] = [:]
-                for ref in refs where refsByElement[ref.element] == nil {
-                    refsByElement[ref.element] = ref
+                // Element -> (ref, line index) in one pass: firstIndex
+                // per mark was O(marks x elements) string compares.
+                var byElement: [ScreenElement: (ref: ElementRef, index: Int)] = [:]
+                for (index, ref) in refs.enumerated()
+                where byElement[ref.element] == nil {
+                    byElement[ref.element] = (ref, index)
                 }
                 for mark in marks {
                     let e = mark.element
-                    let ref = refsByElement[e]
+                    let found = byElement[e]
                     lastMarks[mark.number] = Cached(
                         x: e.x, y: e.y, width: e.width, height: e.height,
                         role: e.role, at: Date(), app: currentApp,
-                        window: windowKey, ax: ref?.ax,
-                        signature: ref?.signature ?? "", label: e.label)
-                    if let index = elements.firstIndex(of: e) {
+                        window: windowKey, ax: found?.ref.ax,
+                        signature: found?.ref.signature ?? "", label: e.label)
+                    if let index = found?.index, index < elementLines.count {
                         elementLines[index] = "[\(mark.number)] " + elementLines[index]
                     }
                 }
@@ -1367,6 +1407,11 @@ final class Toolbox {
             // the user's clipboard is restored afterwards.
             let saved = NSPasteboard.general.string(forType: .string)
             try await computer.press("cmd+a")
+            // Clear before copying: with an empty field cmd+c copies
+            // nothing, and the board still held the user's clipboard —
+            // which then became the "replaced text" undo would paste
+            // into the field.
+            NSPasteboard.general.clearContents()
             try await computer.press("cmd+c")
             try await computer.pause(0.04)
             capturedFieldText = NSPasteboard.general.string(forType: .string)
@@ -1427,10 +1472,8 @@ final class Toolbox {
         let chosen = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") ?? ""
         let path = (chosen as NSString).expandingTildeInPath
         let folder = URL(fileURLWithPath: path.hasPrefix("/") && FileManager.default.fileExists(atPath: path) ? path : NSHomeDirectory() + "/Desktop")
-        let time = DateFormatter()
-        time.locale = Locale(identifier: "en_US_POSIX")
-        time.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let file = folder.appendingPathComponent("Screenshot \(time.string(from: Date())).png")
+        let file = folder.appendingPathComponent(
+            "Screenshot \(Self.screenshotTime.string(from: Date())).png")
         try await Task.detached {
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file, options: .withoutOverwriting)
         }.value
@@ -1505,6 +1548,13 @@ final class Toolbox {
     }
 
     private static let scriptQueue = DispatchQueue(label: "skyglide.applescript")
+
+    private static let screenshotTime: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return formatter
+    }()
 
     private func highlight(_ args: [String: Any]) throws {
         let center = try place(args, "x", "y")

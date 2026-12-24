@@ -823,8 +823,8 @@ final class Agent: ObservableObject {
         }
         // The same picture again would only add tokens that every later turn pays for.
         let fingerprint = frame.fingerprint
-        guard Frame.changed(fingerprint, sentFingerprint) else { return }
-        let region = Frame.changedRegion(fingerprint, sentFingerprint)
+        let (changed, region) = Frame.diff(fingerprint, sentFingerprint)
+        guard changed else { return }
         sentFingerprint = fingerprint
         // Diff frames: when only part of the screen moved, send just that
         // crop (labelled with where it sits) instead of the whole picture.
@@ -861,15 +861,21 @@ final class Agent: ObservableObject {
         // Pre-move toward a named click target + AX prefetch, in
         // parallel with the model hearing the rest of the sentence.
         toolbox.notePartial(partial, busy: worker != nil || !queue.isEmpty || localBusy, cleaned: cleaned)
-        // Prune by age here too: local partials can fire searches
-        // before any server transcript resets the window, and stale
-        // keys then blocked the cap and grew without bound.
-        instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 }
-        for intent in Instant.parseIntents(partial, cleaned: cleaned) where instantFired[intent.key] == nil {
+        // Age-check the intent's own key (a stale entry must not block
+        // the same command a minute later) and prune the whole map
+        // only when it grows: filtering it on every partial was O(n)
+        // bookkeeping per transcript chunk.
+        if instantFired.count > 32 {
+            instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 }
+        }
+        let now = Date()
+        for intent in Instant.parseIntents(partial, cleaned: cleaned)
+        where instantFired[intent.key].map({ now.timeIntervalSince($0) > 20 }) ?? true {
             // A growing search query refires as it grows, but cap it.
             if intent.key.hasPrefix("search:"),
-               instantFired.keys.filter({ $0.hasPrefix("search:") }).count >= 3 { continue }
-            instantFired[intent.key] = Date()
+               instantFired.filter({ $0.key.hasPrefix("search:")
+                   && now.timeIntervalSince($0.value) <= 20 }).count >= 3 { continue }
+            instantFired[intent.key] = now
             instantCount += 1
             log.info("instant \(intent.key, privacy: .public)")
             if !taskRunning { taskRunning = true; usedHands = false; takeover.taskStarted(at: Self.now) }
@@ -1002,6 +1008,8 @@ final class Agent: ObservableObject {
         // still needs its WHEN_IDLE wake-up, so resend just that one.
         if wanted.isEmpty, let last = responses.last,
            !cancelledCalls.contains(last.id) { wanted = [last] }
+        // Subtract even when nothing is wanted: an all-cancelled batch
+        // used to leak its ids into the set for the rest of the call.
         cancelledCalls.subtract(ids)
         guard !wanted.isEmpty else { return }
         for i in wanted.indices {

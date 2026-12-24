@@ -118,17 +118,11 @@ enum History {
     static func record(_ name: String, _ args: [String: Any], result: String,
                        clipboard: String?, routineSteps: String?,
                        movedTo: String?, fieldText: String? = nil) {
-        // Failed/cancelled steps are not history (shared/history.js parity).
-        let r = result.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !skip.contains(name), r != "cancelled", r != "canceled",
-              !r.hasPrefix("error:"), !r.hasPrefix("failed:"),
-              !r.hasPrefix("failure:"), !r.hasPrefix("overlay gone"),
-              !r.hasPrefix("not found"),
-              !r.hasPrefix("ambiguous"), !r.hasPrefix("no field"),
-              !r.hasPrefix("partial:"), !r.hasPrefix("no fresh"),
-              !r.hasPrefix("nothing matching"),
-              !r.hasPrefix("no routine named"),
-              !r.hasPrefix("cannot read") else { return }
+        // Failed/cancelled steps are not history (shared/history.js
+        // parity). Skip first, then the one shared classifier: this
+        // copy lowercased the whole result (8000 chars for read_file,
+        // a skipped tool) before even checking the skip set.
+        guard !skip.contains(name), !ToolResult.failed(result) else { return }
         var entry = Entry(at: isoFormatter.string(from: Date()),
                           tool: name, summary: summarize(name, args))
         switch name {

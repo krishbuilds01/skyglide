@@ -103,15 +103,18 @@ final class WakeListener {
         lastFailure = ProcessInfo.processInfo.systemUptime
     }
 
+    // "Play" is what the recognizer makes of "hey" in some American voices.
+    private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play"]
+    /// Spelled another way, it has to come right after a greeting.
+    private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde"]
+
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in text: String) -> [String]? {
-        // "Play" is what the recognizer makes of "hey" in some American voices.
-        let greetings: Set = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play"]
+        // Sets built once: this runs per transcription alternative,
+        // per partial, while the wake word listens.
         let words = text.lowercased().replacingOccurrences(of: "sky glide", with: "skyglide").split { !$0.isLetter }.map(String.init)
-        // Spelled another way, it has to come right after a greeting.
-        let soundsLike: Set = [name.lowercased(), "skyglides", "skyglyde"]
         guard let call = words.indices.first(where: {
-            $0 == 0 ? words[$0] == name.lowercased() : soundsLike.contains(words[$0]) && greetings.contains(words[$0 - 1])
+            $0 == 0 ? words[$0] == "skyglide" : soundsLike.contains(words[$0]) && greetings.contains(words[$0 - 1])
         }) else { return nil }
         // Calling twice is still only calling.
         return words[(call + 1)...].filter { !soundsLike.contains($0) && !greetings.contains($0) }

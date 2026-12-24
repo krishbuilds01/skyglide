@@ -138,11 +138,29 @@ enum Instant {
         "mute karo": ("system_key", ["key": "mute"]),
         "neeche karo": ("scroll", ["direction": "down"]),
         "upar karo": ("scroll", ["direction": "up"]),
+        "tab band karo": ("hotkey", ["keys": "cmd+w"]),
+        "naya tab": ("hotkey", ["keys": "cmd+t"]),
+        "naya tab kholo": ("hotkey", ["keys": "cmd+t"]),
+        "refresh karo": ("hotkey", ["keys": "cmd+r"]),
+        "wapas jao": ("go_back", [:]),
+        "gaana chalao": ("system_key", ["key": "play_pause"]),
+        "gaana band karo": ("system_key", ["key": "play_pause"]),
+        "agla gaana": ("system_key", ["key": "next_track"]),
+        "pichla gaana": ("system_key", ["key": "previous_track"]),
+        "screenshot lo": ("save_screenshot", [:]),
+        "desktop dikhao": ("show_desktop", [:]),
+        "full screen karo": ("hotkey", ["keys": "ctrl+cmd+f"]),
     ]
 
     private static let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
                    "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope",
                    "mat", "nahi", "na"]
+    /// "word " forms built once, not interpolated per segment check.
+    private static let blockedPrefixes = blocked.map { $0 + " " }
+
+    private static func isBlocked(_ seg: String) -> Bool {
+        blocked.contains(seg) || blockedPrefixes.contains(where: seg.hasPrefix)
+    }
     private static let commandStarts: Set<String> = ["open", "launch", "start", "go",
         "goto", "visit", "search", "google", "play", "scroll", "click",
         "tap", "press", "close", "refresh", "reload", "switch", "zoom",
@@ -170,11 +188,32 @@ enum Instant {
         pattern: "\\s+(?:and then|then|and)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
 
     static func clean(_ text: String) -> String {
+        // Already-clean partials (lowercase, single spaces, no trailing
+        // punctuation) are the common case on the partial hot path:
+        // one utf8 scan instead of lowercased + two replacements +
+        // split/join (bench/cont6-mac.js).
+        if isAlreadyClean(text) { return text }
         var s = text.lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'")
             .replacingOccurrences(of: "\u{2018}", with: "'")
         while let last = s.last, ".!?,;:".contains(last) { s.removeLast() }
         return s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    private static func isAlreadyClean(_ text: String) -> Bool {
+        var previousWasSpace = true // also rejects a leading space
+        for byte in text.utf8 {
+            switch byte {
+            case 32: // space
+                if previousWasSpace { return false }
+                previousWasSpace = true
+            case 97...122, 48...57, 39: // a-z 0-9 '
+                previousWasSpace = false
+            default:
+                return false
+            }
+        }
+        return !previousWasSpace // empty or trailing space is not clean
     }
 
     private static func nav(_ url: String, _ label: String) -> Intent {
@@ -204,14 +243,9 @@ enum Instant {
     /// partial hot path (bench/cont5-mac.js).
     static func segmentIntent(cleaned raw: String, complete: Bool, opened: String = "") -> Intent? {
         var seg = stripPrefixes(raw)
-        guard !seg.isEmpty, !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") })
-        else { return nil }
-        // "youtube kholo" / "chrome khol do": verb last, same targets.
-        for suffix in [" khol do", " kholo", " khol"] where seg.hasSuffix(suffix) {
-            return segmentIntent(cleaned: "open " + String(seg.dropLast(suffix.count)),
-                                 complete: complete, opened: opened)
-        }
-
+        guard !seg.isEmpty, !isBlocked(seg) else { return nil }
+        // Exact commands first: "naya tab kholo" is a command, not an
+        // open target named "naya tab".
         if let (tool, args) = commands[seg] {
             // times/amount ride in the key: "volume up a lot" after a
             // plain "volume up" is a second action, not a dupe.
@@ -219,6 +253,11 @@ enum Instant {
                 + ":" + (args["times"] ?? args["amount"] ?? "")
             return Intent(tool: tool, args: args,
                           key: "cmd:\(tool):\(mark)", label: seg)
+        }
+        // "youtube kholo" / "chrome khol do": verb last, same targets.
+        for suffix in [" khol do", " kholo", " khol"] where seg.hasSuffix(suffix) {
+            return segmentIntent(cleaned: "open " + String(seg.dropLast(suffix.count)),
+                                 complete: complete, opened: opened)
         }
         // "switch to chrome" / "switch to youtube": same targets as open.
         if seg.hasPrefix("switch to ") {
@@ -278,14 +317,23 @@ enum Instant {
         let cleaned = preCleaned ?? clean(text)
         var parts: [String] = []
         let rest = cleaned
-        // Split before go/search/play verbs and on conjunctions.
-        var last = rest.startIndex
-        for match in boundary.matches(in: rest, range: NSRange(rest.startIndex..., in: rest)) {
-            guard let range = Range(match.range, in: rest) else { continue }
-            parts.append(String(rest[last..<range.lowerBound]))
-            last = range.upperBound
+        // Most partials are one segment: only pay the boundary regex
+        // when a separator or a second verb can actually be present.
+        let maySplit = rest.contains(" and ") || rest.contains(" then ")
+            || rest.contains(",") || rest.contains(" go ")
+            || rest.contains(" search ") || rest.contains(" play ")
+        if !maySplit {
+            parts = [rest]
+        } else {
+            // Split before go/search/play verbs and on conjunctions.
+            var last = rest.startIndex
+            for match in boundary.matches(in: rest, range: NSRange(rest.startIndex..., in: rest)) {
+                guard let range = Range(match.range, in: rest) else { continue }
+                parts.append(String(rest[last..<range.lowerBound]))
+                last = range.upperBound
+            }
+            parts.append(String(rest[last...]))
         }
-        parts.append(String(rest[last...]))
         parts = parts.filter { !$0.isEmpty }
         // "search fish and chips" is one query, not a search for fish
         // plus a stray word: rejoin a search/play segment with a
@@ -344,7 +392,7 @@ enum Instant {
     /// not clearly naming a control.
     static func clickCandidate(_ partial: String, cleaned preCleaned: String? = nil) -> String? {
         var seg = stripPrefixes(preCleaned ?? clean(partial))
-        guard !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") }) else { return nil }
+        guard !isBlocked(seg) else { return nil }
         // Last click segment wins: "open chrome and click sign in".
         // (Not a plain " and " split: "click save and close" is one
         // label, not two commands.)
@@ -395,24 +443,28 @@ enum Instant {
     /// Model tool call that repeats a fast-path fire within the window:
     /// answer it without doing it again. fired = key -> fire time.
     static func isDupe(_ call: ToolCall, fired: [String: Date], now: Date = Date()) -> Bool {
+        // Call-side values once, not re-cleaned/re-parsed per fired key.
+        let mark = (call.args["keys"] ?? call.args["key"]
+            ?? call.args["direction"]) as? String ?? ""
+        let extra = (call.args["times"] as? String)
+            ?? (call.args["amount"] as? String)
+            ?? (call.args["times"] as? NSNumber)?.stringValue
+            ?? (call.args["amount"] as? NSNumber)?.stringValue ?? ""
+        let cmdKey = "cmd:\(call.name):\(clean(mark)):\(extra)"
+        let appKey = "open_app:\(clean(call.args["name"] as? String ?? ""))"
+        let rawURL = call.args["url"] as? String ?? ""
+        let url = rawURL.hasSuffix("/") ? String(rawURL.dropLast()) : rawURL
+        let parsedURL = URL(string: url)
         for (key, at) in fired where now.timeIntervalSince(at) <= 20 {
             // Reversible command fired instantly; the model repeating the
             // same tool+arg (hotkey cmd+w, scroll down, go_back) is a dupe.
             if key.hasPrefix("cmd:") {
-                let mark = (call.args["keys"] ?? call.args["key"]
-                    ?? call.args["direction"]) as? String ?? ""
-                let extra = (call.args["times"] as? String)
-                    ?? (call.args["amount"] as? String)
-                    ?? (call.args["times"] as? NSNumber)?.stringValue
-                    ?? (call.args["amount"] as? NSNumber)?.stringValue ?? ""
-                if key == "cmd:\(call.name):\(clean(mark)):\(extra)" { return true }
+                if key == cmdKey { return true }
                 continue
             }
-            if call.name == "open_app",
-               key == "open_app:\(clean(call.args["name"] as? String ?? ""))" { return true }
+            if call.name == "open_app", key == appKey { return true }
             guard call.name == "browser_open" || call.name == "navigate",
-                  let raw = call.args["url"] as? String else { continue }
-            let url = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+                  call.args["url"] as? String != nil else { continue }
             if key == "nav:\(url)" { return true }
             if key.hasPrefix("search:") {
                 let query = key.split(separator: ":").dropFirst(2).joined(separator: ":")
@@ -425,7 +477,7 @@ enum Instant {
             // (/feed, /home) is a repeat, a deep link (/watch?v=…) is
             // the actual destination and must still run.
             if key.hasPrefix("nav:"),
-               let parsed = URL(string: url), let host = parsed.host,
+               let parsed = parsedURL, let host = parsed.host,
                host == URL(string: String(key.dropFirst(4)))?.host,
                ["", "/", "/feed", "/home", "/index.html"].contains(parsed.path) {
                 return true

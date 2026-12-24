@@ -3,13 +3,21 @@ import Foundation
 /// Direct file work, so "sort my Downloads" doesn't mean clicking through Finder.
 enum Files {
     private static let fm = FileManager.default
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static let homePrefixes = ["$HOME", "${HOME}", "%USERPROFILE%", "%HOME%"]
 
     static func url(_ path: String) -> URL {
         // "$HOME/Downloads" / "%USERPROFILE%\Downloads" is how shells and
         // the model write home (shared/files.js expand parity).
         var path = path
-        for prefix in ["$HOME", "${HOME}", "%USERPROFILE%", "%HOME%"] {
-            if path.lowercased().hasPrefix(prefix.lowercased()) {
+        let lowered = path.lowercased()
+        for prefix in homePrefixes {
+            if lowered.hasPrefix(prefix.lowercased()) {
                 let rest = String(path.dropFirst(prefix.count))
                 if rest.isEmpty || rest.hasPrefix("/") || rest.hasPrefix("\\") {
                     path = "~" + rest.replacingOccurrences(of: "\\", with: "/")
@@ -35,8 +43,7 @@ enum Files {
             throw ActionError("\(dir.path) is a file, not a folder — read_file it")
         }
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
-        let iso = DateFormatter() // one formatter, not one per row; local date, not UTC
-        iso.dateFormat = "yyyy-MM-dd"
+        let iso = Self.dayFormatter // built once; local date, not UTC
         let rows = items.map { item -> (dir: Bool, key: String, line: String) in
             let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let kind = v?.isDirectory == true ? "folder" : "\(v?.fileSize ?? 0) bytes"
@@ -103,12 +110,13 @@ enum Files {
             ? try? NSRegularExpression(pattern: "^" + Self.globSource(
                 needle) + "$")
             : nil
-        func globHit(_ text: String) -> Bool {
+        func globHit(_ folded: String) -> Bool {
             guard let glob else { return false }
-            let text = fold(text)
-            return glob.firstMatch(in: text,
-                range: NSRange(text.startIndex..., in: text)) != nil
+            return glob.firstMatch(in: folded,
+                range: NSRange(folded.startIndex..., in: folded)) != nil
         }
+        let needleHasSlash = needle.contains("/")
+        let rootInLibrary = root.path.contains("/Library")
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).
             seen += 1
@@ -124,8 +132,7 @@ enum Files {
             }
             // Skip ~/Library on a home scan (huge), but not when the
             // user asked to search inside Library itself.
-            if item.path.contains("/Library/"),
-               !root.path.contains("/Library") {
+            if !rootInLibrary, item.path.contains("/Library/") {
                 walk.skipDescendants(); continue
             }
             // "sub/report" is a path fragment: match the path RELATIVE
@@ -134,16 +141,20 @@ enum Files {
             let rel = item.path.hasPrefix(root.path + "/")
                 ? String(item.path.dropFirst(root.path.count + 1))
                 : item.lastPathComponent
+            // Folded once per item: folding is the expensive part of
+            // the walk and ran up to four times per file.
+            let foldedName = fold(item.lastPathComponent)
+            let foldedRel = needleHasSlash ? fold(rel) : ""
             // A file literally named "data[1].csv": the bracket glob
             // matched "data1" instead. Literal wins below (JS parity).
-            if glob != nil, fold(item.lastPathComponent).contains(needle)
-                || (needle.contains("/") && fold(rel).contains(needle)) {
+            if glob != nil, foldedName.contains(needle)
+                || (needleHasSlash && foldedRel.contains(needle)) {
                 literalHits.append(item.path)
-            } else if (glob != nil ? globHit(item.lastPathComponent)
-                : fold(item.lastPathComponent).contains(needle)) ||
-                (needle.contains("/") &&
-                 (glob != nil ? globHit(rel)
-                  : fold(rel).contains(needle))) {
+            } else if (glob != nil ? globHit(foldedName)
+                : foldedName.contains(needle)) ||
+                (needleHasSlash &&
+                 (glob != nil ? globHit(foldedRel)
+                  : foldedRel.contains(needle))) {
                 hits.append(item.path)
             }
             if hits.count >= 50 || literalHits.count >= 50 { break }

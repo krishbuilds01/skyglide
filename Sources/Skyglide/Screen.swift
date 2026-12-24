@@ -46,21 +46,32 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
     /// The changed region between two fingerprints, normalized 0...1, padded.
     /// Nil when most of the screen changed (send the whole frame then).
     static func changedRegion(_ a: [UInt8], _ b: [UInt8]) -> CGRect? {
-        guard a.count == b.count, a.count == 48 * 30 else { return nil }
+        diff(a, b).region
+    }
+
+    /// Changed-or-not and the changed region in one scan: the frame
+    /// stream asked both questions back to back and paid two passes
+    /// over the fingerprint per diff frame (bench/cont6-mac.js).
+    static func diff(_ a: [UInt8], _ b: [UInt8])
+        -> (changed: Bool, region: CGRect?) {
+        guard a.count == b.count else { return (true, nil) }
+        guard a.count == 48 * 30 else { return (changed(a, b), nil) }
+        var moved = 0
         var minX = 48, minY = 30, maxX = -1, maxY = -1
         for y in 0..<30 { for x in 0..<48 {
             if abs(Int(a[y * 48 + x]) - Int(b[y * 48 + x])) > 10 {
+                moved += 1
                 minX = min(minX, x); maxX = max(maxX, x)
                 minY = min(minY, y); maxY = max(maxY, y)
             }
         } }
-        guard maxX >= 0 else { return nil }
+        guard maxX >= 0 else { return (false, nil) }
         let pad = 3
         let x0 = max(0, minX - pad), y0 = max(0, minY - pad)
         let x1 = min(47, maxX + pad), y1 = min(29, maxY + pad)
         let rect = CGRect(x: Double(x0) / 48, y: Double(y0) / 30,
                           width: Double(x1 - x0 + 1) / 48, height: Double(y1 - y0 + 1) / 30)
-        return rect.width * rect.height < 0.6 ? rect : nil
+        return (moved >= 4, rect.width * rect.height < 0.6 ? rect : nil)
     }
 
     /// This frame cropped to a normalized region, as JPEG.
@@ -190,7 +201,9 @@ enum Screen {
     @MainActor private static var inFlight: [String: Task<CGImage, Error>] = [:]
 
     @MainActor private static func picture(of display: CGDirectDisplayID, area: CGRect? = nil, maxSide: CGFloat, showsCursor: Bool) async throws -> CGImage {
-        let key = "\(display)|\(area?.debugDescription ?? "full")|\(maxSide)|\(showsCursor)"
+        // Cheap integer key: debugDescription of the rect per capture
+        // built a formatted string just to look up a dictionary.
+        let key = "\(display)|\(Int(area?.minX ?? -1)),\(Int(area?.minY ?? -1)),\(Int(area?.width ?? -1))x\(Int(area?.height ?? -1))|\(Int(maxSide.isFinite ? maxSide : -1))|\(showsCursor)"
         if let running = inFlight[key] { return try await running.value }
         let task = Task { // inherits MainActor isolation
             try await takePicture(of: display, area: area, maxSide: maxSide, showsCursor: showsCursor)
