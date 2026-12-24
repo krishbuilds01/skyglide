@@ -8,7 +8,7 @@
 
 Say **"Hey Skyglide"**, tell your computer what to do, and this open-source voice AI
 agent clicks, types, scrolls, drags and opens apps for you — in real time,
-for ₹0.
+for $0.
 
 [![Download Mac + Windows](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20Mac%20%2B%20Windows&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#requirements)
