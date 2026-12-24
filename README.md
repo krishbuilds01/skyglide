@@ -11,20 +11,32 @@ teaches you — while you never touch the mouse.
 No subscription. No credit card. No weekly hour limit. Just a free Gemini
 API key.
 
-<a href="https://github.com/krishbuilds01/skyglide/releases/latest"><img src="https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20free&logo=apple&style=flat-square" height="18" alt="Download"></a>
-<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="18" alt="macOS 14+"></a>
-<a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="18" alt="Windows 10/11"></a>
-<a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="18" alt="Linux"></a>
-<a href="#is-it-really-free"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="18" alt="Gemini Live free tier"></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="18" alt="License: MIT"></a>
-<a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="18" alt="Repo visits"></a>
-<a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="18" alt="Downloads"></a>
+<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="16" alt="macOS 14+"></a> <a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="16" alt="Windows 10/11"></a> <a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="16" alt="Linux"></a> <a href="#is-it-really-free"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="16" alt="Gemini Live free tier"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="16" alt="License: MIT"></a> <a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="16" alt="Repo visits"></a> <a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="16" alt="Downloads"></a>
 
 > "Hey Skyglide, open YouTube and play some lofi."
 > "Hey Skyglide, split Chrome into 4."
 > "Hey Skyglide, show me where the export button is — don't click, teach me."
 
 </div>
+
+## Type or speak
+
+![The Skyglide type box: type a task, or just talk](docs/type-or-speak.png)
+
+Two ways to give Skyglide a task, whichever suits the moment:
+
+- **Speak** — hit **Connect** and talk, or turn on the **"Hey Skyglide"**
+  wake word (Mac/Windows, opt-in) and just say it hands-free. The mic is
+  off while disconnected unless the wake word is on.
+- **Type** — press **`Option+Shift+Space`** on Mac or
+  **`Alt+Shift+Space`** on Windows/Linux and a floating type box appears
+  over whatever you're doing. Type the task, hit Return, done. Handy in a
+  quiet room, for exact text (names, URLs, code), or with the local LLM
+  brain, which is typed-only.
+
+Either way it's the same agent: **Esc** stops it instantly, and sending,
+paying or deleting still waits for your Approve tap.
+
 
 ## Why Skyglide?
 
@@ -230,24 +242,6 @@ Linux needs `xdotool` plus a screenshot tool (`grim` on Wayland, `scrot`
 on X11, or ffmpeg). Mac needs Accessibility + Screen Recording permission
 for the app running the server. ⚠️ Whoever can call these tools can click
 and type as you — only connect clients you trust.
-
-## Type or speak
-
-![The Skyglide type box: type a task, or just talk](docs/type-or-speak.png)
-
-Two ways to give Skyglide a task, whichever suits the moment:
-
-- **Speak** — hit **Connect** and talk, or turn on the **"Hey Skyglide"**
-  wake word (Mac/Windows, opt-in) and just say it hands-free. The mic is
-  off while disconnected unless the wake word is on.
-- **Type** — press **`Option+Shift+Space`** on Mac or
-  **`Alt+Shift+Space`** on Windows/Linux and a floating type box appears
-  over whatever you're doing. Type the task, hit Return, done. Handy in a
-  quiet room, for exact text (names, URLs, code), or with the local LLM
-  brain, which is typed-only.
-
-Either way it's the same agent: **Esc** stops it instantly, and sending,
-paying or deleting still waits for your Approve tap.
 
 ## Say this
 
