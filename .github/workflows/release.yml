@@ -77,3 +77,24 @@ jobs:
         run: |
           version=$(grep -o '<string>[0-9.]*</string>' scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
           ls -la windows/dist/ && gh release upload "v$version" windows/dist/*.exe --clobber
+
+  linux:
+    needs: dmg
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Build Linux AppImage and deb
+        working-directory: linux
+        run: |
+          npm install
+          npm version $(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g') --no-git-tag-version --allow-same-version
+          npx electron-builder --linux AppImage deb --x64
+          ls -la dist/
+      - name: Attach Linux builds to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -o '<string>[0-9.]*</string>' scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
+          ls -la linux/dist/ && gh release upload "v$version" linux/dist/*.AppImage linux/dist/*.deb --clobber
