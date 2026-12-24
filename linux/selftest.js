@@ -193,6 +193,18 @@ async function main() {
     check('version reported', /^\d+\.\d+\.\d+$/.test(ver), ver);
     check('fresh key field is empty', await ev("document.getElementById('key').value") === '',
       JSON.stringify(await ev("document.getElementById('key').value")));
+    // Connect must actually start connecting: userStopped starts true and
+    // the gen guard used to return before the socket was ever created.
+    await ev("document.getElementById('key').value='test-key';document.getElementById('connect').click()");
+    let connStatus = '';
+    for (let i = 0; i < 25; i++) {
+      connStatus = await ev("document.getElementById('status')?.textContent || ''");
+      if (/Connecting|Connection failed|Reconnecting|check key/.test(connStatus)) break;
+      await sleep(200);
+    }
+    check('Connect starts connecting (not dead on userStopped)',
+      /Connecting|Connection failed|Reconnecting|check key/.test(connStatus), connStatus);
+    await ev("disconnect();document.getElementById('key').value='';require('electron').ipcRenderer.invoke('key-set','')");
 
     // Anonymous counter: off by default, exact detail text, no ping and no
     // install ID until the user turns it on; ID deleted on turn-off.

@@ -476,6 +476,8 @@ import Testing
         #expect(Browser.webURL("example.com:8080/x") == "https://example.com:8080/x")
         #expect(Browser.webURL("https://user:pass@example.com/") == nil)
         #expect(Browser.webURL("//example.com/a") == "https://example.com/a")
+        #expect(Browser.webURL("0177.0.0.1:9222") == "http://0177.0.0.1:9222")
+        #expect(Browser.webURL("127.1:3000") == "http://127.1:3000")
     }
 
     @Test func pageReadySameURLAndTextless() {

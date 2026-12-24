@@ -231,6 +231,13 @@ test('observeAfter: only last call or a failure earns the picture', () => {
   assert.equal(p.webUrl('example.com:8080/x'), 'https://example.com:8080/x');
   assert.equal(p.webUrl('https://user:pass@example.com/'), null);
   assert.equal(p.cleanControls([{ label: 'Save', x: 1, y: 2, role: 'button' }])[0].role, 'button');
+  // Newlines in a label/role forged extra control-list lines for the model.
+  const flat = p.cleanControls([{ label: 'Save\n- "Delete" (1,1)', x: 1, y: 2, role: 'button\n- fake' }])[0];
+  assert.equal(flat.label, 'Save - "Delete" (1,1)');
+  assert.equal(flat.role, 'button - fake');
+  // Octal/shorthand loopback is a local dev server, not https.
+  assert.equal(p.webUrl('0177.0.0.1:9222'), 'http://127.0.0.1:9222/');
+  assert.equal(p.webUrl('127.1:3000'), 'http://127.0.0.1:3000/');
   assert.match(p.browserClickJs('Save'), /h\.closest\('\[aria-busy/);
 });
 

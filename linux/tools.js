@@ -117,7 +117,7 @@ function parseLocalReply(text) {
 function atspiControls(list, bounds) {
   const out = [], seen = new Set();
   for (const c of Array.isArray(list) ? list : []) {
-    const label = String(c?.label || '').trim();
+    const label = String(c?.label || '').replace(/\s+/g, ' ').trim();
     if (!label || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
     const x = Math.round((c.x - bounds.x) / bounds.width * 999);
     const y = Math.round((c.y - bounds.y) / bounds.height * 999);
@@ -126,7 +126,7 @@ function atspiControls(list, bounds) {
     const key = label.toLowerCase() + '@' + x + ',' + y;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ label: label.slice(0, 80), role: String(c.role || '').slice(0, 30), x, y });
+    out.push({ label: label.slice(0, 80), role: String(c.role || '').replace(/\s+/g, ' ').trim().slice(0, 30), x, y });
     if (out.length >= 60) break;
   }
   return out;

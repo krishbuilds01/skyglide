@@ -154,7 +154,9 @@ enum UIElements {
             // Field contents can be private; only plain on-screen text is read back.
             if role == "AXStaticText", let text = value { texts.insert(text, at: 0) }
             if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
-                label = String(text.prefix(60))
+                // Newlines in a label forge extra element lines for the model.
+                label = String(text.components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(60))
             } else if role.hasPrefix("AXText") || role == "AXComboBox" {
                 label = isSecure ? "password field" : "unlabeled field"
             }

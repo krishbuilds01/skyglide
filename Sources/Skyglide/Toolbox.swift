@@ -341,7 +341,13 @@ final class Toolbox {
         case "make_folder": return try Files.makeFolder(try text(args, "path"))
         case "trash_file": return try Files.trash(try text(args, "path"))
         case "read_file": return try Files.read(try text(args, "path"))
-        case "get_clipboard": return NSPasteboard.general.string(forType: .string) ?? "Clipboard has no text"
+        case "get_clipboard":
+            guard let t = NSPasteboard.general.string(forType: .string), !t.isEmpty else {
+                return "Clipboard has no text"
+            }
+            // A copied book went to the model whole; cap like read_file.
+            return t.count > 8000
+                ? String(t.prefix(8000)) + "\n[truncated, \(t.count) chars total]" : t
         case "set_clipboard":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(try text(args, "text"), forType: .string)

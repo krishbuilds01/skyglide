@@ -60,12 +60,14 @@ function cleanControls(list, cap = 80) {
   if (!(cap > 0)) return [];
   const out = [], byLabel = new Map(); // dedupe checks only same-label bucket
   for (const c of list || []) {
-    const label = String(c?.label ?? '').trim().slice(0, 80);
+    // A label with newlines forged extra lines in the controls list the
+    // model reads (fake "- \"Delete\" (1,1)"); flatten whitespace.
+    const label = String(c?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const x = Math.round(c?.x), y = Math.round(c?.y);
     if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
     const key = norm(label), bucket = byLabel.get(key) || [];
     if (bucket.some((o) => Math.hypot(o.x - x, o.y - y) < 14)) continue;
-    const entry = { label, x, y, ...(c.role ? { role: String(c.role).slice(0, 30) } : {}),
+    const entry = { label, x, y, ...(c.role ? { role: String(c.role).replace(/\s+/g, ' ').trim().slice(0, 30) } : {}),
       ...(c.at ? { at: c.at } : {}) };
     bucket.push(entry); byLabel.set(key, bucket); out.push(entry);
   }
@@ -277,7 +279,7 @@ function webUrl(text) {
   // https://localhost:3000 just fails TLS against the dev server.
   // LAN addresses and mDNS names are plain http too (router/NAS/dev box):
   // https://192.168.1.1 just fails TLS like localhost did.
-  const local = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[::1\]|[a-z0-9-]+\.local)([:\/?#]|$)/i.test(bare);
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|127\.\d+|0x7f[0-9a-f]*|0177\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[(::1|0:0:0:0:0:0:0:1)\]|[a-z0-9-]+\.local)([:\/?#]|$)/i.test(bare);
   const full = hasScheme ? t : (local ? 'http://' : 'https://') + bare;
   try {
     const u = new URL(full);
@@ -462,7 +464,7 @@ function browserTypeJs(field, text) {
   return `(()=>{${NORM_JS}${COLLECT_JS}
   const w=norm(${JSON.stringify(String(field ?? ''))});
   const text=${JSON.stringify(String(text ?? ''))};
-  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
+  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset|color|range)$/.test(e.type||'')
     ||e.isContentEditable)&&!e.disabled&&!e.readOnly;
   const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'
@@ -565,7 +567,7 @@ function browserTypeJs(field, text) {
   const hint={date:'YYYY-MM-DD',time:'HH:MM (24h)',month:'YYYY-MM',
     week:'YYYY-Www','datetime-local':'YYYY-MM-DDTHH:MM',number:'a number',
     color:'#rrggbb'}[f.type];
-  return got===text?'typed: '+got.slice(0,120)
+  return (got===text||(f.isContentEditable&&got.trim()===text.trim()))?'typed: '+got.trim().slice(0,120)
     :'error: field now holds "'+got.slice(0,80)+'", not the text sent'+
       (hint?' — this '+f.type+' field needs '+hint:'');})()`;
 }

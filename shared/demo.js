@@ -26,10 +26,19 @@ async function runDemo(exec, sleep, onSay, shouldStop) {
   for (const step of STEPS) {
     if (shouldStop && shouldStop()) return `demo stopped after ${ran} steps`;
     if (step.say && onSay) onSay(step.say);
-    const result = await exec(step.tool, step.args);
-    if (String(result).startsWith('error:')) return 'error: demo step failed: ' + result;
+    let result;
+    try { result = await exec(step.tool, step.args); }
+    catch (e) { result = 'error: ' + (e && e.message || e); }
+    if (String(result).startsWith('error:')) {
+      try { await exec('clear_annotations', {}); } catch {}
+      return 'error: demo step failed: ' + result;
+    }
     ran++;
     if (step.wait) await sleep(step.wait);
+    if (shouldStop && shouldStop()) {
+      try { await exec('clear_annotations', {}); } catch {}
+      return `demo stopped after ${ran} steps`;
+    }
   }
   return 'demo complete';
 }

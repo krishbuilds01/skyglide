@@ -43,10 +43,21 @@ test('demo stops early and surfaces step errors', async () => {
   assert.match(stopped, /demo stopped after 2 steps/);
   const failed = await runDemo(async () => 'error: overlay gone', async () => {});
   assert.match(failed, /^error: demo step failed/);
+  // A throwing executor is an honest error + annotations cleared, not a crash.
+  const calls = [];
+  const threw = await runDemo(async (name) => {
+    calls.push(name);
+    if (name === 'write') throw new Error('overlay died');
+    return 'ok';
+  }, async () => {});
+  assert.match(threw, /^error: demo step failed: error: overlay died/);
+  assert.equal(calls[calls.length - 1], 'clear_annotations');
 });
 
 test('toPixels clamps inside the image', () => {
   const { toPixels } = require('./region');
   const r = toPixels({ x: 999, y: 999, w: 40, h: 40 }, 1280, 800);
   assert.ok(r.x < 1280 && r.y < 800 && r.width >= 1 && r.height >= 1);
+  const nan = toPixels({ x: NaN, y: NaN, w: NaN, h: NaN }, 1280, 800);
+  assert.ok([nan.x, nan.y, nan.width, nan.height].every(Number.isFinite));
 });

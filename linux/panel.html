@@ -185,7 +185,7 @@ async function fetchPreviewOnce(name){
  const saved=localStorage['preview_'+name];
  if(saved)return saved;
  const key=$('key').value.trim();if(!key)throw new Error('no key');
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+key,
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+encodeURIComponent(key),
   {method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify({
    contents:[{parts:[{text:"Hi, I'm Skyglide."}]}],
    generationConfig:{responseModalities:['AUDIO'],
@@ -346,24 +346,25 @@ function setStatus(t,on){$('status').textContent=t;$('dot').className='dot'+(on?
 $('connect').onclick=()=>{if(connected)disconnect();else connect();};
 async function connect(){
  if(connected||connecting)return;
- connecting=true;
+ userStopped=false;connecting=true;
  try{await connectOnce();}finally{connecting=false;}
 }
 async function connectOnce(){
  const gen=batchGen;
  if(!$('key').value.trim())await keyReady;
- if(gen!==batchGen||userStopped)return; // cancelled while waiting for the key
- const key=$('key').value.trim();if(!key)return setStatus('Add your Gemini key');
+ if(gen!==batchGen)return; // disconnect while waiting for the key cancels
+ const key=$('key').value.trim();if(!key){pendingText=null;return setStatus('Add your Gemini key');}
  ipcRenderer.invoke('key-set',key);userStopped=false;setStatus('Connecting…');
- ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+key);
- ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/gemini-4-live',
+ ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(key));
+ const mine=ws;
+ ws.onopen=()=>{if(ws!==mine)return;mine.send(JSON.stringify({setup:{model:'models/gemini-4-live',
   generationConfig:{responseModalities:['AUDIO'],mediaResolution:'MEDIA_RESOLUTION_HIGH',
    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:localStorage.voiceName||'Charon'}}}},
   outputAudioTranscription:{},systemInstruction:{parts:[{text:PROMPT}]},tools:[{functionDeclarations:decl}],
   sessionResumption:resumeHandle?{handle:resumeHandle}:{},
   realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',silenceDurationMs:500}},
-  contextWindowCompression:{triggerTokens:'16000',slidingWindow:{targetTokens:'12000'}}}}));
- ws.onmessage=async(e)=>{const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());
+  contextWindowCompression:{triggerTokens:'16000',slidingWindow:{targetTokens:'12000'}}}}));};
+ ws.onmessage=async(e)=>{if(ws!==mine)return;const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());
   if(m.setupComplete){connected=true;connecting=false;setStatus('Connected',true);ipcRenderer.send('state',true);startMic();if(pendingText){sendText(pendingText);pendingText=null;}}
   if(m.sessionResumptionUpdate?.newHandle)resumeHandle=m.sessionResumptionUpdate.newHandle;
   const parts=m.serverContent?.modelTurn?.parts||[];
@@ -372,7 +373,7 @@ async function connectOnce(){
   if(said&&$('screen').checked)ipcRenderer.send('caption',said);
   if(m.toolCall)runBatch(m.toolCall.functionCalls);};
  // Gemini ends sessions routinely (~10 min); resume instead of dying mid-task.
- ws.onclose=()=>{const was=connected;connected=false;ipcRenderer.send('state',false);
+ ws.onclose=()=>{if(ws!==mine)return;const was=connected;connected=false;ipcRenderer.send('state',false);
   stopMic();
   if(userStopped)return setStatus($('wake').checked?'Listening for “Hey Skyglide”':'Disconnected — mic off');
   reconnects=reconnects.filter(t=>Date.now()-t<60000);reconnects.push(Date.now());
@@ -422,7 +423,7 @@ async function runBatchInner(calls,gen){
 function stopMic(){stream?.getTracks().forEach(t=>t.stop());stream=null;
  micSrc?.disconnect();micProc?.disconnect();micSrc=micProc=null;audioCtx?.suspend();}
 function stopPlayback(){try{playCtx?.close();}catch{}playCtx=null;nextPlay=0;}
-function disconnect(){batchGen++;userStopped=true;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
+function disconnect(){batchGen++;userStopped=true;pendingText=null;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
  stopMic();stopPlayback();ws?.close();
  setStatus($('wake').checked?'Listening for “Hey Skyglide”':'Disconnected — mic off');}
 async function startMic(){
@@ -460,7 +461,7 @@ async function startMic(){
   preRoll=null;sendChunk(f);};
  src.connect(proc);proc.connect(audioCtx.destination);
 }
-function play(b64){playCtx=playCtx||new AudioContext({sampleRate:24000});
+function play(b64){playCtx=playCtx||new AudioContext({sampleRate:24000});playCtx.resume?.();
  const bin=atob(b64),pcm=new Int16Array(bin.length/2);
  for(let i=0;i<pcm.length;i++)pcm[i]=bin.charCodeAt(i*2)|(bin.charCodeAt(i*2+1)<<8);
  const buf=playCtx.createBuffer(1,pcm.length,24000),ch=buf.getChannelData(0);
@@ -500,7 +501,7 @@ let localBusy=false,localStop=false,localAbort=null;
 // Ollama speaks /api/chat; everything else is OpenAI-compatible. A custom
 // Ollama port works by ending the URL in /api.
 async function localChat(messages,shot){
- const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'');
+ const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'').replace(/\/v1$/,'');
  const model=$('localModel').value.trim()||'qwen2.5vl';
  if(isOllama(base)){
   const msgs=messages.map((m,i)=>i===messages.length-1&&shot?{...m,images:[shot]}:m);
@@ -579,7 +580,7 @@ $('connect').onclick=async()=>{
   if(localBusy){stopLocal();return;} // abort the fetch too, like Esc
   setStatus('Checking local server…');
   try{
-   const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'');
+   const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'').replace(/\/v1$/,'');
    const r=await fetch(isOllama(base)?base.replace(/\/api$/,'')+'/api/tags':base+'/v1/models',{signal:AbortSignal.timeout(5000)});
    setStatus(r.ok?'Local ready — Alt+Shift+Space, type a task':'Local server answered '+r.status,r.ok);
   }catch{setStatus('No local server — start Ollama first');}
@@ -625,7 +626,7 @@ paintSpeech();
 async function speakLocal(text){
  if(!$('localSpeech').checked||!$('voice').checked||!speech||!text)return;
  const wav=await speech.speak(text);if(!wav)return;
- try{playCtx=playCtx||new AudioContext({sampleRate:24000});
+ try{playCtx=playCtx||new AudioContext({sampleRate:24000});playCtx.resume?.();
   const bin=atob(wav),bytes=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
   const buf=await playCtx.decodeAudioData(bytes.buffer);
@@ -661,6 +662,7 @@ $('dictate').onclick=async()=>{
   const wav=speechMod.encodeWav(all,16000);let bin='';
   for(let i=0;i<wav.length;i+=8192)bin+=String.fromCharCode(...wav.subarray(i,i+8192));
   const text=await speech.transcribe(btoa(bin));
+  if(dGen!==dictateGen)return setStatus('Stopped — mic off');
   if(!text)return setStatus('No local speech server on :8010 — see docs/local-speech.md');
   setStatus('Heard: '+text.slice(0,60),true);
   const p=$('provider').value;

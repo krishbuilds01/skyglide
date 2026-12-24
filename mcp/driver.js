@@ -143,8 +143,9 @@ function linuxDriver() {
     },
     async hotkey(keys) {
       const combo = keyCombo(keys);
-      const names = String(keys || '').toLowerCase().split('+')
-        .map((k) => k.trim()).filter(Boolean);
+      const raw = String(keys || '').trim().toLowerCase();
+      const names = raw.split('+').map((k) => k.trim()).filter(Boolean);
+      if (raw === '+' || raw.endsWith('++')) names.push('plus');
       if (!combo || names.every((k) => ['ctrl','control','alt','shift','win',
           'cmd','super','meta','command','option','opt'].includes(k)))
         throw new Error('unknown key in "' + keys + '"');
@@ -230,8 +231,9 @@ function macDriver() {
       return 'scrolled ' + direction;
     },
     async hotkey(keys) {
-      const names = String(keys || '').toLowerCase().split('+')
-        .map((k) => k.trim()).filter(Boolean);
+      const raw = String(keys || '').trim().toLowerCase();
+      const names = raw.split('+').map((k) => k.trim()).filter(Boolean);
+      if (raw === '+' || raw.endsWith('++')) names.push('plus');
       const mods = { cmd: 'command down', command: 'command down',
         meta: 'command down', super: 'command down', win: 'command down',
         ctrl: 'control down', control: 'control down',
@@ -243,7 +245,7 @@ function macDriver() {
         page_up: 116, page_down: 121, arrow_up: 126, arrow_down: 125,
         arrow_left: 123, arrow_right: 124, minus: 27, equal: 24, equals: 24,
         comma: 43, period: 47, slash: 44, semicolon: 41, apostrophe: 39,
-        grave: 50, backslash: 42, bracketleft: 33, bracketright: 30,
+        grave: 50, backslash: 42, bracketleft: 33, bracketright: 30, plus: 24,
         '-': 27, '=': 24, ',': 43, '.': 47, '/': 44, ';': 41, "'": 39,
         '`': 50, '\\': 42, '[': 33, ']': 30 };
       for (let i = 1; i <= 12; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111][i - 1];
@@ -336,8 +338,9 @@ function windowsDriver() {
     async hotkey(keys) {
       // SendKeys syntax: ^ ctrl, % alt, + shift, {ENTER} etc. Key names
       // are validated against a fixed map, never interpolated raw.
-      const names = String(keys || '').toLowerCase().split('+')
-        .map((k) => k.trim()).filter(Boolean);
+      const raw = String(keys || '').trim().toLowerCase();
+      const names = raw.split('+').map((k) => k.trim()).filter(Boolean);
+      if (raw === '+' || raw.endsWith('++')) names.push('plus');
       const mods = { ctrl: '^', control: '^', alt: '%', option: '%',
         opt: '%', shift: '+' };
       const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}',
@@ -349,7 +352,7 @@ function windowsDriver() {
         arrow_left: '{LEFT}', arrow_right: '{RIGHT}',
         minus: '-', equal: '=', equals: '=', comma: ',', period: '.',
         slash: '/', semicolon: ';', apostrophe: "'", grave: '`',
-        backslash: '\\', bracketleft: '{[}', bracketright: '{]}',
+        backslash: '\\', bracketleft: '{[}', bracketright: '{]}', plus: '{+}',
         '-': '-', '=': '=', ',': ',', '.': '.', '/': '/', ';': ';',
         "'": "'", '`': '`', '\\': '\\', '[': '{[}', ']': '{]}' };
       for (let i = 1; i <= 12; i++) special['f' + i] = '{F' + i + '}';

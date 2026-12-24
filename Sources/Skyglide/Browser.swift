@@ -127,7 +127,7 @@ enum Browser {
         let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
         // A local dev server is http: https://localhost:3000 fails TLS.
         // LAN/mDNS hosts too (router/NAS), shared/perf.js parity.
-        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+|0\\.0\\.0\\.0|\\[::1\\]|[a-z0-9-]+\\.local)([:/?#]|$)",
+        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|127\\.\\d+|0x7f[0-9a-f]*|0177\\.\\d+\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+|0\\.0\\.0\\.0|\\[(::1|0:0:0:0:0:0:0:1)\\]|[a-z0-9-]+\\.local)([:/?#]|$)",
                                options: [.regularExpression, .caseInsensitive]) != nil
         let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
             ? trimmed : (local ? "http://" : "https://") + bare
@@ -334,7 +334,7 @@ enum Browser {
 (()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label ?? "")));
   const text=\#(quoted(text));
-  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
+  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset|color|range)$/.test(e.type||'')
     ||e.isContentEditable)&&!e.disabled&&!e.readOnly;
   const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
@@ -429,7 +429,7 @@ enum Browser {
   const hint={date:'YYYY-MM-DD',time:'HH:MM (24h)',month:'YYYY-MM',
     week:'YYYY-Www','datetime-local':'YYYY-MM-DDTHH:MM',number:'a number',
     color:'#rrggbb'}[f.type];
-  return got===text?'typed: '+got.slice(0,120)
+  return (got===text||(f.isContentEditable&&got.trim()===text.trim()))?'typed: '+got.trim().slice(0,120)
     :'error: field now holds "'+got.slice(0,80)+'", not the text sent'+
       (hint?' — this '+f.type+' field needs '+hint:'');})()
 """#)

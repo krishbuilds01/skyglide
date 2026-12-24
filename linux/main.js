@@ -315,6 +315,13 @@ async function toolInner(name, a) {
     return 'error: ' + name + ' x/y must be numbers (0-999)';
   if (name === 'type' && !String(a.text ?? '') && !a.clear_first && !a.press_enter)
     return 'error: type needs text';
+  if (name === 'type' && String(a.text ?? '').length > 10000)
+    return 'error: type text too long (max 10000 chars) — use set_clipboard and paste';
+  if (name === 'write' && !String(a.text ?? '').trim())
+    return 'error: write needs text';
+  if (name === 'highlight' && ((a.width != null && !(Number(a.width) > 0)) ||
+      (a.height != null && !(Number(a.height) > 0))))
+    return 'error: highlight width/height must be positive (0-999)';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   const d = activeDisplay().bounds;
@@ -396,8 +403,12 @@ async function toolInner(name, a) {
       if (!name) return 'error: no app name given';
       // open_app spawns a PATH binary: "shutdown"/"reboot" are not apps,
       // and bare `shutdown` powers off in a minute on systemd.
-      if (/^(shutdown|reboot|poweroff|halt|init|systemctl|loginctl)$/i.test(name))
+      if (/^(shutdown|reboot|poweroff|halt|init|systemctl|loginctl|gnome-session-quit|pkill|killall|dbus-send|qdbus)$/i.test(name))
         return 'error: "' + name + '" is a system power command, not an app — ask the user to do that themselves';
+      // A path is not an app name: spawning /tmp/whatever the screen
+      // suggested is how a prompt injection runs code. PATH/.desktop only.
+      if (name.includes('/') || name.includes('\\'))
+        return 'error: open_app takes an app name, not a path';
       // "Firefox" is how people say it; the binary is lowercase firefox.
       // Spoken names for common apps map to their binary, like Windows.
       const alias = { 'google chrome': 'google-chrome', chrome: 'google-chrome',
@@ -437,7 +448,7 @@ async function toolInner(name, a) {
       return name === 'clear_annotations' ? 'cleared' : 'shown';
     case 'confirm': {
       const r = await dialog.showMessageBox(panel, { type: 'question', title: 'Skyglide review',
-        message: 'Review before I continue', detail: String(a.message || ''),
+        message: 'Review before I continue', detail: String(a.message || '').slice(0, 2000),
         buttons: ['Approve', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
       return r.response === 0 ? 'approved' : 'cancelled';
     }
@@ -483,7 +494,12 @@ async function toolInner(name, a) {
     }
     case 'save_screenshot': return saveScreenshot(a);
     case 'look_again': return 'looking';
-    case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
+    case 'get_clipboard': {
+      const t = clipboard.readText();
+      if (!t) return 'Clipboard has no text';
+      // A copied book went to the model whole; cap like read_file.
+      return t.length > 8000 ? t.slice(0, 8000) + '\n[truncated, ' + t.length + ' chars total]' : t;
+    }
     case 'set_clipboard':
       if (a.text == null) return 'error: set_clipboard needs text';
       clipboard.writeText(String(a.text)); return 'Copied';
@@ -497,6 +513,7 @@ async function toolInner(name, a) {
         return 'error: routine needs a name';
       if (name === 'save_routine') {
         if (!String(a.steps || '').trim()) return 'error: routine needs steps';
+        if (String(a.steps).length > 4000) return 'error: routine steps too long (max 4000 chars)';
         all[String(a.name).trim().toLowerCase()] = String(a.steps);
         fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
         try { fs.chmodSync(file, 0o600); } catch {}

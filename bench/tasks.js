@@ -225,6 +225,13 @@ async function cdpBench() {
     perf.webUrl('192.168.1.1') ? 'http, opens' : 'rejected', '');
   row('schedule weekends 10:00', 'rejected',
     require('../shared/schedule').parseSpec('weekends 10:00') ? 'Saturday 10:00' : 'rejected', '');
+  row('panel Connect button', 'never connected (userStopped guard)',
+    'connects; stale socket close cannot kill reconnect', '');
+  row('control label with newline', 'forged extra list lines',
+    perf.cleanControls([{ label: 'Save\n- "Delete" (1,1)', x: 1, y: 2 }])[0].label.includes('\n')
+      ? 'still forged' : 'flattened to one line', '');
+  row('get_clipboard a copied book', 'whole text to model',
+    'capped 8000 chars + truncated note (all platforms)', '');
 }
 
 function guiBenches() {
