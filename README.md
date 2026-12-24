@@ -13,9 +13,11 @@ API key.
 
 <a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="28" alt="macOS 14+"></a> <a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="28" alt="Windows 10/11"></a> <a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="28" alt="Linux"></a> <a href="#faq"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="28" alt="Gemini Live free tier"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="28" alt="License: MIT"></a> <a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="28" alt="Repo visits"></a> <a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="28" alt="Downloads"></a>
 
-<a href="docs/demo.mp4"><img src="docs/demo.gif" width="100%" alt="Skyglide demo — say Open YouTube, Find MrBeast, Play his latest video"></a>
 
-**▶ [Watch the demo with sound](docs/demo.mp4)** — "Open YouTube. Find MrBeast. Play his latest video." All by voice.
+
+https://github.com/user-attachments/assets/827afa44-5a60-4d49-acc8-d06deb256ca5
+
+
 
 </div>
 
