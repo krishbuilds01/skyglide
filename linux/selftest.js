@@ -113,6 +113,7 @@ async function main() {
     await sleep(700);
   }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-selftest-'));
+  fs.mkdirSync(path.join(home, 'Downloads')); // headless Chrome won't create it
   const chrome = findChrome();
   let pathEnv = process.env.PATH;
   if (chrome && !chrome.system) { // shim cached Chromium as google-chrome
@@ -166,10 +167,18 @@ async function main() {
         await sleep(200);
       }
     });
+    // Fresh profile has no key: panel says so (mic still off). Poll: the
+    // key-get reply lands async and rewrites the static status line.
+    let startStatus = '';
+    for (let i = 0; i < 25; i++) {
+      startStatus = await ev("document.getElementById('status')?.textContent || ''");
+      if (/mic off|Add your Gemini key/.test(startStatus)) break;
+      await sleep(200);
+    }
     check('status starts disconnected, mic off',
-      (await ev("document.getElementById('status').textContent")).includes('mic off'));
-    check('version shown', /^v\d/.test(await ev("document.getElementById('ver').textContent")),
-      await ev("document.getElementById('ver').textContent"));
+      /mic off|Add your Gemini key/.test(startStatus), startStatus);
+    const ver = await ev("require('electron').ipcRenderer.invoke('version')");
+    check('version reported', /^\d+\.\d+\.\d+$/.test(ver), ver);
     check('fresh key field is empty', await ev("document.getElementById('key').value") === '',
       JSON.stringify(await ev("document.getElementById('key').value")));
 
@@ -290,7 +299,8 @@ async function main() {
       cap.shot ? Math.round(cap.shot.length * 3 / 4) + ' bytes' : 'none');
     const cap2 = await timed('observe again (diff path)',
       () => ev("require('electron').ipcRenderer.invoke('observe',{})"));
-    check('second observe ok', !!cap2.shot);
+    check('second observe ok', !!cap2.shot || /unchanged|Controls/.test(cap2.text || ''),
+      cap2.shot ? 'shot' : (cap2.text || '').slice(0, 60));
 
     // Real xdotool input into the panel: click the key field, type, hotkey.
     const ptFor = async (id) => ev(`(()=>{const r=document.getElementById('${id}').getBoundingClientRect();
@@ -298,6 +308,7 @@ async function main() {
               y:Math.round((screenY+r.top+r.height/2)/800*999),
               l:Math.round((screenX+r.left+6)/1280*999),
               r:Math.round((screenX+r.right-6)/1280*999)};})()`);
+    await ev("document.getElementById('keyRow').click()"); await sleep(300); // key field lives in a drawer now
     const pt = await ptFor('key');
     await timed('tool click', () => inv('click', pt));
     await sleep(200);
@@ -332,20 +343,33 @@ async function main() {
     check('hotkey ctrl+shift+t ok', (await inv('hotkey', { keys: 'ctrl+shift+t' })) === 'pressed');
     const bad = await inv('hotkey', { keys: 'banana' });
     check('unknown key errors honestly', String(bad).startsWith('error:'), bad);
+    // Mac-parity tools: honest errors, screenshot file really lands.
+    check('system_key bad key errors',
+      String(await inv('system_key', { key: 'banana' })).startsWith('error:'));
+    const shotFile = await inv('save_screenshot', { left: 0, top: 0, right: 500, bottom: 500 });
+    check('save_screenshot writes PNG', String(shotFile).startsWith('Saved screenshot to ')
+      && fs.existsSync(String(shotFile).slice('Saved screenshot to '.length)), shotFile);
+    for (const [n, a] of [['go_back', {}], ['key_down', { key: 'shift' }],
+        ['key_up', { key: 'shift' }], ['mouse_down', {}], ['mouse_up', {}]])
+      check(n + ' known tool', !String(await inv(n, a)).startsWith('error: unknown tool'));
     // Scroll really scrolls: make the panel tall, wheel over it, read scrollY.
-    await ev("document.body.style.minHeight='3000px';scrollTo(0,0)");
+    await ev("const p=document.querySelector('.panel');p.style.height='300px';p.insertAdjacentHTML('beforeend','<div style=height:2000px></div>');p.scrollTop=0");
+    const panelPt = await ev(`(()=>{const r=document.querySelector('.panel').getBoundingClientRect();
+      return {x:Math.round((screenX+r.left+r.width/2)/1280*999),
+              y:Math.round((screenY+r.top+80)/800*999)};})()`);
     const scroll = await timed('tool scroll', () =>
-      inv('scroll', { x: pt.x, y: 500, direction: 'down', amount: 500 }));
+      inv('scroll', { x: panelPt.x, y: panelPt.y, direction: 'down', amount: 500 }));
     await sleep(300);
-    const scrollY = await ev('window.scrollY');
+    const scrollY = await ev("document.querySelector('.panel').scrollTop");
     check('scroll tool scrolls panel', scroll === 'scrolled' && scrollY > 0, 'scrollY=' + scrollY);
-    await ev("document.body.style.minHeight='';scrollTo(0,0)");
+    await ev("location.reload()"); await sleep(1000);
 
     // Voice preview must stay clickable with no cache (it fetches on click).
     await ev("document.getElementById('key').value='';localStorage.clear();location.reload()");
     await sleep(1200);
+    await ev("document.getElementById('voiceHead').click()"); await sleep(200);
     check('preview button enabled without cache',
-      await ev("!document.getElementById('preview').disabled"));
+      await ev("!!document.querySelector('.prev') && !document.querySelector('.prev').disabled"));
 
     // Local LLM hybrid path against the mock Ollama: typed command runs a
     // tool, then the done status must survive (not be overwritten).

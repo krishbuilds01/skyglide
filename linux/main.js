@@ -5,7 +5,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, global
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions, atspiControls,
-  isWayland, ydMove, ydClickSeq, ydKeyArgs, ydScrollSeq } = require('./tools');
+  isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
 // Shared modules live in ../shared in the repo and ./shared inside
 // the packaged app (electron-builder files mapping); try both.
 const sharedRequire = (name) => {
@@ -222,6 +222,52 @@ async function tool(name, a) {
   return result;
 }
 
+// save_screenshot, like Mac: full-res PNG in Pictures, optional 0-999 crop,
+// never overwrites. Returns the path so the model can tell the user.
+async function saveScreenshot(a) {
+  const display = activeDisplay();
+  const sources = await desktopCapturer.getSources({ types: ['screen'],
+    thumbnailSize: { width: display.size.width, height: display.size.height } });
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+  if (!source) return 'error: no screen to capture';
+  let img = source.thumbnail;
+  if (['left', 'top', 'right', 'bottom'].some((k) => a[k] != null)) {
+    const size = img.getSize(), cl = (v) => Math.min(999, Math.max(0, Number(v) || 0)) / 999;
+    const x = Math.round(cl(a.left) * size.width), y = Math.round(cl(a.top) * size.height);
+    const w = Math.round(cl(a.right ?? 999) * size.width) - x;
+    const h = Math.round(cl(a.bottom ?? 999) * size.height) - y;
+    if (w < 8 || h < 8) return 'error: that area is empty — give left, top, right, bottom';
+    img = img.crop({ x, y, width: w, height: h });
+  }
+  let folder;
+  try { folder = app.getPath('pictures'); } catch { folder = app.getPath('home'); }
+  const t = new Date(), p2 = (n) => String(n).padStart(2, '0');
+  const base = `Screenshot ${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} at ${p2(t.getHours())}.${p2(t.getMinutes())}.${p2(t.getSeconds())}`;
+  fs.mkdirSync(folder, { recursive: true }); // fresh profile may have no Pictures yet
+  let file = path.join(folder, base + '.png');
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(folder, `${base} (${i}).png`);
+  fs.writeFileSync(file, img.toPNG());
+  return 'Saved screenshot to ' + file;
+}
+// Held key/mouse must never stick: Esc, disconnect and quit all release.
+let heldKeys = new Set(), heldMouse = false;
+
+async function releaseHeld() {
+  const keys = [...heldKeys]; heldKeys.clear();
+  const mouse = heldMouse; heldMouse = false;
+  try {
+    if (WAYLAND) {
+      const seq = keys.map((k) => ydHoldArgs(k, false)).filter(Boolean);
+      if (mouse) seq.push(['click', '0x80']);
+      if (seq.length) await ydSeq(seq);
+    } else {
+      const args = [];
+      for (const k of keys) { const c = keyCombo(k); if (c) args.push('keyup', c); }
+      if (mouse) args.push('mouseup', '1');
+      if (args.length) await xdo(args);
+    }
+  } catch {}
+}
 async function toolInner(name, a) {
   // Missing coords used to click the top-left corner and report success.
   const needXY = ['click','double_click','triple_click','right_click','middle_click','move','drag_and_drop','highlight','write'];
@@ -229,7 +275,7 @@ async function toolInner(name, a) {
     return 'error: ' + name + ' needs x and y (0-999) — look_again first';
   if (name === 'drag_and_drop' && (!Number.isFinite(a.destination_x) || !Number.isFinite(a.destination_y)))
     return 'error: drag_and_drop needs destination_x and destination_y';
-  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
+  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   const d = activeDisplay().bounds;
   const X = (v) => toPx(v, d.x, d.width), Y = (v) => toPx(v, d.y, d.height);
@@ -338,6 +384,47 @@ async function toolInner(name, a) {
         buttons: ['Approve', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
       return r.response === 0 ? 'approved' : 'cancelled';
     }
+    case 'go_back': case 'go_forward': {
+      const combo = name === 'go_back' ? 'alt+left' : 'alt+right';
+      return ok(WAYLAND ? await ydSeq([ydKeyArgs(combo)])
+        : await xdo(['key', keyCombo(combo)]), name === 'go_back' ? 'went back' : 'went forward');
+    }
+    case 'show_desktop':
+      return ok(WAYLAND ? await ydSeq([ydKeyArgs('super+d')])
+        : await xdo(['key', 'super+d']), 'desktop showing');
+    case 'system_key': {
+      const key = String(a.key || '');
+      if (!['volume_up','volume_down','mute','play_pause','next_track','previous_track','brightness_up','brightness_down'].includes(key))
+        return 'error: unknown system key "' + a.key + '"';
+      const times = Math.min(16, Math.max(1, a.times || 1));
+      return ok(WAYLAND ? await ydSeq(Array.from({ length: times }, () => ydKeyArgs(key)))
+        : await xdo(['key', '--repeat', String(times), '--delay', '30', keyCombo(key)]),
+        'pressed ' + key);
+    }
+    case 'key_down': case 'key_up': {
+      const down = name === 'key_down';
+      if (!keyCombo(a.key) || !ydHoldArgs(a.key, down))
+        return 'error: unknown key "' + a.key + '"';
+      if (down) heldKeys.add(String(a.key).toLowerCase());
+      else heldKeys.delete(String(a.key).toLowerCase());
+      return ok(WAYLAND ? await ydSeq([ydHoldArgs(a.key, down)])
+        : await xdo([down ? 'keydown' : 'keyup', keyCombo(a.key)]),
+        down ? 'holding ' + a.key : 'released ' + a.key);
+    }
+    case 'mouse_down': case 'mouse_up': {
+      const down = name === 'mouse_down'; heldMouse = down;
+      if (WAYLAND) {
+        const seq = [];
+        if (a.x != null && a.y != null) seq.push(ydMove(X(a.x), Y(a.y)));
+        seq.push(['click', down ? '0x40' : '0x80']);
+        return ok(await ydSeq(seq), down ? 'mouse held' : 'mouse released');
+      }
+      const args = [];
+      if (a.x != null && a.y != null) args.push('mousemove', String(X(a.x)), String(Y(a.y)));
+      args.push(down ? 'mousedown' : 'mouseup', '1');
+      return ok(await xdo(args), down ? 'mouse held' : 'mouse released');
+    }
+    case 'save_screenshot': return saveScreenshot(a);
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
     case 'set_clipboard': clipboard.writeText(String(a.text ?? '')); return 'Copied';
@@ -593,7 +680,8 @@ async function observe(opts = {}) {
     } catch {}
     // Fall through to a normal observation rather than failing the task.
   }
-  const pic = await screenshot(!!opts.force);
+  const [pic, atspi] = await Promise.all([
+    screenshot(!!opts.force || !!opts.shot), atspiElements()]);
   if (pic?.unchanged) {
     const clickish = ['click','double_click','right_click','click_named',
       'press_key','hotkey','type','scroll'].includes(opts.acted);
@@ -602,8 +690,8 @@ async function observe(opts = {}) {
       : 'Screen unchanged since the last picture.' };
   }
   let text = pic?.note || '';
-  const [controls, icons] = await Promise.all([
-    atspiElements(), omniElements(pic?.shot).then((i) => perf.cleanControls(i))]);
+  const icons = perf.cleanControls(await omniElements(pic?.shot));
+  const controls = atspi;
   const named = [...controls, ...icons];
   if (named.length) {
     controlCache = new Map(named.map((c, i) =>
@@ -612,6 +700,10 @@ async function observe(opts = {}) {
       named.map((c) => '- ' + (c.role ? c.role + ' ' : '') + '"' + c.label +
         '" (' + c.x + ',' + c.y + ')').join('\n');
   }
+  // Rich exact controls: skip the picture (faster turn, like Windows/Mac).
+  // Local vision model passes shot:true and always gets it.
+  if (!opts.force && !opts.shot && named.length >= 6)
+    return { text: text + '\n(look_again for the picture)', shot: null };
   return { text, shot: pic?.shot || null };
 }
 ipcMain.handle('observe', async (_, opts) => {
@@ -701,7 +793,7 @@ ipcMain.on('state', (_, isConnected) => {
       });
     if (!connected) globalShortcut.unregister('Escape');
   } catch {}
-  if (connected) stopWake(); else startWake(); // mic is Gemini's while connected
+  if (connected) stopWake(); else { startWake(); releaseHeld(); } // mic is Gemini's while connected
   if (overlay && !overlay.isDestroyed()) {
     if (connected) overlay.showInactive();
     overlay.webContents.send('stop-show', connected);
@@ -711,8 +803,9 @@ ipcMain.on('state', (_, isConnected) => {
 ipcMain.on('overlay-clickable', (_, on) => {
   if (overlay && !overlay.isDestroyed()) overlay.setIgnoreMouseEvents(!on, { forward: true });
 });
+ipcMain.on('release-held', () => releaseHeld());
 ipcMain.on('stop', () => { if (panel && !panel.isDestroyed()) panel.webContents.send('stop'); });
-ipcMain.on('quit', () => { app.quitting = true; app.quit(); });
+ipcMain.on('quit', async () => { await releaseHeld(); app.quitting = true; app.quit(); });
 ipcMain.on('type-box', () => toggleBar());
 
 if (!app.requestSingleInstanceLock()) app.quit();

@@ -53,7 +53,7 @@ more hardware, with more features.
 ## Features
 
 - Voice + screen-text toggles, 6 voices with preview, cursor colours
-- Click, type, scroll, drag, open apps, browser control, split-screen tiling
+- Click, type, scroll, drag, open apps, browser, tiling, volume, screenshot file
 - Routines remembered by meaning, scheduled routines, history + undo
 - Speed modes Balanced / Fast, Esc / Stop button / grab mouse to stop
 - Local LLM typed mode (Ollama, offline) on Mac, Windows + Linux

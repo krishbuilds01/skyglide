@@ -293,6 +293,12 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['scroll','Scroll the area under x,y; amount in points, 500 is half a screen',['x','y','direction','amount']],
 ['open_app','Open app by name',['name']],
 ['tile_windows','Tile app windows: quadrants (top-left, top-right, bottom-left, bottom-right), halves, left/right/top/bottom/corners/full. Split screen requests use this; never say tiling is impossible',['layout','app']],['navigate','Open URL in the default browser',['url']],
+['go_back','Back, in a browser or file manager',[]],['go_forward','Forward, in a browser or file manager',[]],
+['show_desktop','Show the desktop, closes nothing',[]],
+['system_key','Volume, mute, playback, brightness: volume_up, volume_down, mute, play_pause, next_track, previous_track, brightness_up, brightness_down',['key','times']],
+['key_down','Hold a key until key_up, e.g. shift for multi-select',['key']],['key_up','Release a held key',['key']],
+['mouse_down','Press and hold the left button, x,y optional',['x','y']],['mouse_up','Release the left button, x,y optional',['x','y']],
+['save_screenshot','Save a screenshot file for the user, optional crop edges left,top,right,bottom 0-999',['left','top','right','bottom']],
 ['look_again','See the screen again without acting',[]],
 ['list_displays','List the monitors and which one Skyglide is looking at',[]],['look_display','Look at monitor N (from list_displays); screenshots and clicks refer to it until look_display 0 follows the cursor again',['index']],
 ['write','Canvas annotation: text anywhere on screen, independent of cursor, many at once (batch several). Optional color black/red/blue/green/yellow/white, size small/normal/big, seconds',['text','x','y','color','size','seconds']],
@@ -317,12 +323,12 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['make_folder','Create a folder',['path']],
 ['trash_file','Move a file to Trash (recoverable). Always ask the user first',['path']],
 ['read_file','Read a text file (first 8000 characters)',['path']]];
-const OPTIONAL=['width','height','w','h','count','path','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label'];
+const OPTIONAL=['width','height','w','h','count','path','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label','left','top','right','bottom'];
 const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['clear_first','press_enter'].includes(p)?'BOOLEAN':
-  ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y','index'].includes(p)?'NUMBER':'STRING'}])),
+  ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y','index','left','top','right','bottom'].includes(p)?'NUMBER':'STRING'}])),
  // x,y are optional only for type/scroll; everywhere else they are the point.
- required:props.filter(p=>!OPTIONAL.includes(p)||(name!=='type'&&name!=='scroll'&&['x','y'].includes(p)))}}));
+ required:props.filter(p=>!OPTIONAL.includes(p)||(!['type','scroll','mouse_down','mouse_up'].includes(name)&&['x','y'].includes(p)))}}));
 const PROMPT=`You are Skyglide, a voice agent controlling this Linux PC. Coordinates run 0-999 across the screen from the top left. Speak as little as possible: "Done." "Opening YouTube." Under 6 words to confirm, no explanations unless asked. Respond in the language the user speaks.
 Plan silently, then send every predictable step together in ONE batch (open app, click field, type, enter); after the batch you get the exact controls list, or one screenshot when controls are sparse. Click listed controls with click_named by exact label; call look_again for the picture before clicking icon-only buttons (like, follow, play). Verify from the controls or screenshot that it actually worked; a tool result only means the click was sent. Never repeat a failed action the same way — change target or method. An "error:" result means that step did not happen.
 Split screen IS supported: tile_windows quadrants puts an app's 4 windows top-left, top-right, bottom-left, bottom-right. "Split Chrome into 4": tile_windows layout quadrants app chrome; if more windows are needed, open them (ctrl+n; for tabs copy each tab address ctrl+l ctrl+c, ctrl+n, ctrl+v enter) and tile again. Never say you cannot split or arrange windows. Never refuse a task as impossible without trying two different methods first.
@@ -343,7 +349,9 @@ async function connect(){
  try{await connectOnce();}finally{connecting=false;}
 }
 async function connectOnce(){
+ const gen=batchGen;
  if(!$('key').value.trim())await keyReady;
+ if(gen!==batchGen||userStopped)return; // cancelled while waiting for the key
  const key=$('key').value.trim();if(!key)return setStatus('Add your Gemini key');
  ipcRenderer.invoke('key-set',key);userStopped=false;setStatus('Connecting…');
  ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+key);
@@ -374,7 +382,7 @@ async function connectOnce(){
 }
 // Run the whole batch, then observe once: controls list when rich, else one
 // screenshot. A picture per step was most of the wait, like on Mac.
-const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file'];
+const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','save_screenshot','key_down','key_up','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file'];
 const perf=(()=>{try{return require('./shared/perf');}catch{try{return require('../shared/perf');}catch{return null;}}})();
 const SETTLE={open_app:320,navigate:320,scroll:70,wait:0}; // fallback if perf missing
 let batchGen=0,batchRunning=0;
@@ -402,7 +410,7 @@ async function runBatchInner(calls){
 function stopMic(){stream?.getTracks().forEach(t=>t.stop());stream=null;
  micSrc?.disconnect();micProc?.disconnect();micSrc=micProc=null;audioCtx?.suspend();}
 function stopPlayback(){try{playCtx?.close();}catch{}playCtx=null;nextPlay=0;}
-function disconnect(){batchGen++;userStopped=true;resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
+function disconnect(){batchGen++;userStopped=true;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
  stopMic();stopPlayback();ws?.close();
  setStatus($('wake').checked?'Listening for “Hey Skyglide”':'Disconnected — mic off');}
 async function startMic(){
@@ -413,6 +421,7 @@ async function startMic(){
  if(gen!==batchGen||!connected){stream?.getTracks().forEach(t=>t.stop());stream=null;return;}
  audioCtx=audioCtx||new AudioContext({sampleRate:16000});
  await audioCtx.resume();
+ if(gen!==batchGen||!connected){stream?.getTracks().forEach(t=>t.stop());stream=null;audioCtx.suspend();return;}
  const src=micSrc=audioCtx.createMediaStreamSource(stream);
  const proc=micProc=audioCtx.createScriptProcessor(4096,1,1);
  let lastSound=0;
@@ -502,7 +511,7 @@ async function runLocal(task){
  let retried=false;
  try{
   for(let step=0;step<12&&!localStop;step++){
-   const obs=await ipcRenderer.invoke('observe',{});
+   const obs=await ipcRenderer.invoke('observe',{shot:true}); // local vision model: never controls-only
    if(obs.text)messages.push({role:'user',content:obs.text});
    if(messages.length>12)messages.splice(2,messages.length-10);
    const reply=parseLocalReply(await localChat(messages,obs.shot));
@@ -559,9 +568,9 @@ function stopLocal(){localStop=true;localAbort?.abort();stopPlayback();}
 const escMod=(()=>{try{return require('./shared/escape');}catch{try{return require('../shared/escape');}catch{return null;}}})();
 const escKey=escMod?escMod.createEscape():null;
 function escapePressed(){
- const busy=batchRunning>0||localBusy||(playCtx&&nextPlay>playCtx.currentTime);
- const act=escKey?escKey.press(Date.now()/1000,busy,connected||connecting||localBusy):'ignore';
- if(act==='stop'){batchGen++;stopPlayback();if(localBusy)stopLocal();
+ const busy=batchRunning>0||localBusy||dictating||(playCtx&&nextPlay>playCtx.currentTime);
+ const act=escKey?escKey.press(Date.now()/1000,busy,connected||connecting||localBusy||!!dictating):'ignore';
+ if(act==='stop'){batchGen++;stopPlayback();ipcRenderer.send('release-held');if(localBusy)stopLocal();if(dictating)dictating.cancel();
   setStatus(connected?'Stopped — Esc again to disconnect':'Stopped',connected);}
  else if(act==='disconnect'){if(localBusy)stopLocal();disconnect();}
 }
@@ -591,18 +600,23 @@ async function speakLocal(text){
   const src=playCtx.createBufferSource();src.buffer=buf;src.connect(playCtx.destination);src.start();
  }catch{}
 }
-let dictating=null;
+let dictating=null,dictateStarting=false;
 $('dictate').onclick=async()=>{
  if(dictating)return dictating.stop();
+ if(dictateStarting)return; // double-tap while mic opens = two live mics
  if(!speech)return setStatus('Local speech unavailable in this build');
+ dictateStarting=true;
  let mic;
  try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}
- catch{return setStatus('Mic unavailable — check permission');}
+ catch{dictateStarting=false;return setStatus('Mic unavailable — check permission');}
  const ctx=new AudioContext({sampleRate:16000});await ctx.resume();
  const src=ctx.createMediaStreamSource(mic),proc=ctx.createScriptProcessor(4096,1,1);
  const chunks=[];let heardAt=0,lastSound=Date.now();const started=Date.now();
  $('dictate').textContent='Listening… tap to send';setStatus('Listening locally…',true);
- dictating={stop:async()=>{
+ dictateStarting=false;
+ dictating={cancel:()=>{dictating=null;proc.disconnect();src.disconnect();
+   mic.getTracks().forEach(t=>t.stop());ctx.close();$('dictate').textContent='Dictate';},
+  stop:async()=>{
   dictating=null;proc.disconnect();src.disconnect();mic.getTracks().forEach(t=>t.stop());ctx.close();
   $('dictate').textContent='Dictate';
   const n=chunks.reduce((s,c)=>s+c.length,0),all=new Float32Array(n);let o=0;

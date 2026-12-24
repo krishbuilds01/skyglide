@@ -214,6 +214,44 @@ async function tool(name, a) {
   return result;
 }
 
+// save_screenshot, like Mac: full-res PNG in Pictures, optional 0-999 crop,
+// never overwrites. Returns the path so the model can tell the user.
+async function saveScreenshot(a) {
+  const display = activeDisplay();
+  const sources = await desktopCapturer.getSources({ types: ['screen'],
+    thumbnailSize: { width: display.size.width, height: display.size.height } });
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+  if (!source) return 'error: no screen to capture';
+  let img = source.thumbnail;
+  if (['left', 'top', 'right', 'bottom'].some((k) => a[k] != null)) {
+    const size = img.getSize(), cl = (v) => Math.min(999, Math.max(0, Number(v) || 0)) / 999;
+    const x = Math.round(cl(a.left) * size.width), y = Math.round(cl(a.top) * size.height);
+    const w = Math.round(cl(a.right ?? 999) * size.width) - x;
+    const h = Math.round(cl(a.bottom ?? 999) * size.height) - y;
+    if (w < 8 || h < 8) return 'error: that area is empty — give left, top, right, bottom';
+    img = img.crop({ x, y, width: w, height: h });
+  }
+  let folder;
+  try { folder = app.getPath('pictures'); } catch { folder = app.getPath('home'); }
+  const t = new Date(), p2 = (n) => String(n).padStart(2, '0');
+  const base = `Screenshot ${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} at ${p2(t.getHours())}.${p2(t.getMinutes())}.${p2(t.getSeconds())}`;
+  fs.mkdirSync(folder, { recursive: true }); // fresh profile may have no Pictures yet
+  let file = path.join(folder, base + '.png');
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(folder, `${base} (${i}).png`);
+  fs.writeFileSync(file, img.toPNG());
+  return 'Saved screenshot to ' + file;
+}
+// Held key/mouse must never stick: Esc, disconnect and quit all release.
+let heldKeys = new Set(), heldMouse = false;
+
+async function releaseHeld() {
+  const keys = [...heldKeys]; heldKeys.clear();
+  const mouse = heldMouse; heldMouse = false;
+  if (!keys.length && !mouse) return;
+  const script = keys.map((k) => `[In]::keybd_event(${k},0,2,0);`).join('') +
+    (mouse ? '[In]::mouse_event(4,0,0,0,0);' : '');
+  try { await ps(script); } catch {}
+}
 async function toolInner(name, a) {
   // Missing coords used to click the top-left corner and report success.
   const needXY = ['click','double_click','triple_click','right_click','middle_click','move','drag_and_drop','highlight','write'];
@@ -221,7 +259,7 @@ async function toolInner(name, a) {
     return 'error: ' + name + ' needs x and y (0-999) — look_again first';
   if (name === 'drag_and_drop' && (!Number.isFinite(a.destination_x) || !Number.isFinite(a.destination_y)))
     return 'error: drag_and_drop needs destination_x and destination_y';
-  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
+  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
   const d = activeDisplay().bounds;
@@ -316,6 +354,39 @@ async function toolInner(name, a) {
         buttons: ['Approve', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
       return r.response === 0 ? 'approved' : 'cancelled';
     }
+    case 'go_back': case 'go_forward': {
+      const vk = name === 'go_back' ? 37 : 39; // alt+left / alt+right
+      return done(await ps(`[In]::keybd_event(18,0,0,0); [In]::keybd_event(${vk},0,0,0); ` +
+        `[In]::keybd_event(${vk},0,2,0); [In]::keybd_event(18,0,2,0)`), name === 'go_back' ? 'went back' : 'went forward');
+    }
+    case 'show_desktop':
+      return done(await ps('[In]::keybd_event(91,0,0,0); [In]::keybd_event(68,0,0,0); ' +
+        '[In]::keybd_event(68,0,2,0); [In]::keybd_event(91,0,2,0)'), 'desktop showing');
+    case 'system_key': {
+      const vk = { volume_up: 175, volume_down: 174, mute: 173, play_pause: 179,
+        next_track: 176, previous_track: 177 }[String(a.key || '')];
+      if (!vk) return 'error: "' + a.key + '" is not a Windows system key (brightness has no key here)';
+      const times = Math.min(16, Math.max(1, a.times || 1));
+      return done(await ps(`1..${times} | % { [In]::keybd_event(${vk},0,0,0); ` +
+        `[In]::keybd_event(${vk},0,2,0); Start-Sleep -m 30 }`), 'pressed ' + a.key);
+    }
+    case 'key_down': case 'key_up': {
+      const names = String(a.key || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
+      const keys = names.map((k) => VK[k] || (k.length === 1 ? k.toUpperCase().charCodeAt(0) : null));
+      if (!keys.length || keys.includes(null)) return 'error: unknown key "' + a.key + '"';
+      const down = name === 'key_down';
+      keys.forEach((k) => down ? heldKeys.add(k) : heldKeys.delete(k));
+      const seq = (down ? keys : [...keys].reverse())
+        .map((k) => `[In]::keybd_event(${k},0,${down ? 0 : 2},0);`).join('');
+      return done(await ps(seq), down ? 'holding ' + a.key : 'released ' + a.key);
+    }
+    case 'mouse_down': case 'mouse_up': {
+      const down = name === 'mouse_down'; heldMouse = down;
+      const at = a.x != null && a.y != null ? `[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 10; ` : '';
+      return done(await ps(at + `[In]::mouse_event(${down ? 2 : 4},0,0,0,0)`),
+        down ? 'mouse held' : 'mouse released');
+    }
+    case 'save_screenshot': return saveScreenshot(a);
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
     case 'set_clipboard': clipboard.writeText(String(a.text ?? '')); return 'Copied';
@@ -563,7 +634,8 @@ function startWake() {
     }
   });
   wakeProc.on('exit', () => { wakeProc = null; if (!wakeStopping && wakeWanted && !connected) { wakeWanted=false; if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable'); } wakeStopping=false; });
-  wakeProc.on('error', () => { wakeProc = null; });
+  wakeProc.on('error', () => { wakeProc = null; wakeWanted = false;
+    if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable'); });
 }
 let wakeStopping=false;
 function stopWake() { wakeStopping=true; if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
@@ -579,7 +651,7 @@ ipcMain.on('state', (_, isConnected) => {
       });
     if (!connected) globalShortcut.unregister('Escape');
   } catch {}
-  if (connected) stopWake(); else startWake();
+  if (connected) stopWake(); else { startWake(); releaseHeld(); }
   if (overlay && !overlay.isDestroyed()) {
     if (connected) overlay.showInactive();
     overlay.webContents.send('stop-show', connected);
@@ -590,10 +662,11 @@ ipcMain.on('overlay-clickable', (_, on) => {
   if (overlay && !overlay.isDestroyed())
     overlay.setIgnoreMouseEvents(!on, { forward: true });
 });
+ipcMain.on('release-held', () => releaseHeld());
 ipcMain.on('stop', () => {
   if (panel && !panel.isDestroyed()) panel.webContents.send('stop');
 });
-ipcMain.on('quit', () => { app.quitting = true; app.quit(); });
+ipcMain.on('quit', async () => { await releaseHeld(); app.quitting = true; app.quit(); });
 ipcMain.on('type-box', () => toggleBar());
 
 // --- Controls first, picture second, like Mac ---
@@ -671,7 +744,7 @@ async function omniElements(shotBase64) {
     return perf.normalizeIcons(j.elements);
   } catch { omniFailedAt = Date.now(); return []; }
 }
-async function observe(forceShot, actedName) {
+async function observe(forceShot, actedName, needShot) {
   if (pendingRegion && regionMod) {
     const region = pendingRegion; pendingRegion = null;
     try {
@@ -717,11 +790,11 @@ async function observe(forceShot, actedName) {
   const changed = fingerprint !== lastFingerprint;
   if (controls.length) lastFingerprint = fingerprint;
   const clickish = ['click', 'double_click', 'right_click', 'click_named', 'press_key', 'hotkey', 'type'].includes(actedName);
-  if (controls.length >= 6 && !(clickish && !changed)) {
+  if (!needShot && controls.length >= 6 && !(clickish && !changed)) {
     return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
       controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
   }
-  const pic = await screenshot(!!forceShot);
+  const pic = await screenshot(!!forceShot || !!needShot);
   let text = clickish && controls.length >= 6 && !changed
     ? perf.retryHint(actedName, 'unchanged') : '';
   if (pic?.unchanged && !forceShot) {
@@ -743,7 +816,7 @@ async function observe(forceShot, actedName) {
   return { text, shot: pic?.shot || null };
 }
 ipcMain.handle('observe', async (_, opts) => {
-  try { return await observe(!!opts?.force, opts?.acted || ''); }
+  try { return await observe(!!opts?.force, opts?.acted || '', !!opts?.shot); }
   catch { const p = await screenshot(true).catch(() => null); return { text: p?.note || '', shot: p?.shot || null }; }
 });
 

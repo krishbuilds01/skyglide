@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
-  atspiControls, isWayland, ydClickSeq, ydKeyArgs, ydScrollSeq } = require('./tools');
+  atspiControls, isWayland, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
 
 test('keyCombo maps names to xdotool syntax', () => {
   assert.equal(keyCombo('ctrl+shift+t'), 'ctrl+shift+t');
@@ -68,6 +68,10 @@ test('ydotool argv matches ydotool(1) syntax', () => {
   assert.deepEqual(ydKeyArgs('enter'), ['key', '28:1', '28:0']);
   assert.deepEqual(ydKeyArgs('f11'), ['key', '87:1', '87:0']);
   assert.equal(ydKeyArgs('banana'), null);
+  assert.deepEqual(ydHoldArgs('shift', true), ['key', '42:1']);
+  assert.deepEqual(ydHoldArgs('ctrl+shift', false), ['key', '42:0', '29:0']);
+  assert.equal(ydHoldArgs('banana', true), null);
+  assert.equal(keyCombo('volume_up'), 'XF86AudioRaiseVolume');
   assert.equal(ydScrollSeq('down', 500).length, 1);
   assert.equal(ydScrollSeq('down', 1500).length, 3);
   assert.equal(ydScrollSeq('sideways', 500), null);

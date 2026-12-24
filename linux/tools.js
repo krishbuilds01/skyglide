@@ -6,7 +6,11 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   backspace: 'BackSpace', delete: 'Delete', space: 'space', up: 'Up', down: 'Down',
   left: 'Left', right: 'Right', home: 'Home', end: 'End', pageup: 'Prior', pagedown: 'Next',
   insert: 'Insert', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift',
-  win: 'super', cmd: 'super', super: 'super' };
+  win: 'super', cmd: 'super', super: 'super',
+  volume_up: 'XF86AudioRaiseVolume', volume_down: 'XF86AudioLowerVolume',
+  mute: 'XF86AudioMute', play_pause: 'XF86AudioPlay', next_track: 'XF86AudioNext',
+  previous_track: 'XF86AudioPrev', brightness_up: 'XF86MonBrightnessUp',
+  brightness_down: 'XF86MonBrightnessDown' };
 for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
 
 // "ctrl+shift+t" -> "ctrl+shift+t" (xdotool key syntax), null if unknown.
@@ -100,7 +104,9 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   pageup: 104, pagedown: 109, insert: 110, super: 125, win: 125, cmd: 125,
   minus: 12, equal: 13, plus: 13, comma: 51, period: 52, slash: 53,
   semicolon: 39, apostrophe: 40, grave: 41, backslash: 43,
-  bracketleft: 26, bracketright: 27 };
+  bracketleft: 26, bracketright: 27, volume_up: 115, volume_down: 114,
+  mute: 113, play_pause: 164, next_track: 163, previous_track: 165,
+  brightness_up: 225, brightness_down: 224 };
 '1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });
 for (const [row, start] of [['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 44]])
   row.split('').forEach((c, i) => { EVDEV[c] = start + i; });
@@ -113,6 +119,13 @@ function ydKeyArgs(keys) {
   return ['key', ...codes.map((c) => c + ':1'),
     ...codes.reverse().map((c) => c + ':0')];
 }
+// Hold/release one key (key_down/key_up): evdev code with :1 or :0 only.
+function ydHoldArgs(keys, down) {
+  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
+  if (!names.length || names.some((k) => !EVDEV[k])) return null;
+  const codes = names.map((k) => EVDEV[k]);
+  return ['key', ...(down ? codes : codes.reverse()).map((c) => c + (down ? ':1' : ':0'))];
+}
 // Scroll has no reliable ydotool wheel unit across versions; page keys
 // are predictable. amount ~500 points = one page.
 function ydScrollSeq(direction, amount) {
@@ -124,4 +137,4 @@ function ydScrollSeq(direction, amount) {
 }
 
 module.exports = { KEY, keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
-  atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydScrollSeq };
+  atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq };
