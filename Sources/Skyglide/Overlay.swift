@@ -8,7 +8,12 @@ final class Overlay {
     enum Mood { case offline, listening, hearing, working }
 
     private let pointerModel = PointerModel()
-    private lazy var pointer = Self.panel(PointerView(model: pointerModel), size: CGSize(width: 72, height: 48))
+    // sharingType .none: the pointer never appears in grounding shots.
+    private lazy var pointer: NSPanel = {
+        let panel = Self.panel(PointerView(model: pointerModel), size: CGSize(width: 72, height: 48))
+        panel.sharingType = .none
+        return panel
+    }()
     private let captionModel = CaptionModel()
     private var caption: NSPanel?
     private var highlightPanels: [NSPanel] = []
@@ -122,7 +127,7 @@ final class Overlay {
 
     /// How much of the distance to the mouse to cover. Goes by time, not by frames, or the pointer
     /// would fall behind whenever the Mac is busy and frames get dropped.
-    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.014) }
+    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.012) } // tau 12ms
 
     /// How long text stays: reading time, like Skydive's canvas duration.
     /// ~3 words a second plus a beat to notice it; short text clears fast,

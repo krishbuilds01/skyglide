@@ -126,7 +126,7 @@ enum Screen {
 
     /// A display without Skyglide's own windows.
     static func capture(_ display: CGDirectDisplayID = displayUnderPointer()) async throws -> Frame {
-        Frame(bounds: CGDisplayBounds(display), image: try await picture(of: display, maxSide: Settings.speedMode.screenshotSide, showsCursor: true))
+        Frame(bounds: CGDisplayBounds(display), image: try await picture(of: display, maxSide: Settings.speedMode.screenshotSide, showsCursor: false // grounding shots: no cursor blob over the target))
     }
 
     /// A cheap, tiny look at the display the pointer is on, to notice changes.

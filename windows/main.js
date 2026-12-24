@@ -459,13 +459,17 @@ async function toolInner(name, a) {
   if (name === 'highlight' && ((a.width != null && !(Number(a.width) > 0)) ||
       (a.height != null && !(Number(a.height) > 0))))
     return 'error: highlight width/height must be positive (0-999)';
+  if (['click','double_click','triple_click','right_click','middle_click'].includes(name) && a.x != null && a.y != null) {
+    const d0 = activeDisplay().bounds; // snap pixel guess to AX centre within 30px
+    const snapped = perf.snapPoint(a.x, a.y, [...controlCache.values()], d0.width, d0.height);
+    a.x = snapped.x; a.y = snapped.y;
+  }
   const target = a.x != null && a.y != null ? physPoint(a.x, a.y) : null;
   if (target && ['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up','type'].includes(name))
     showCursor(a.x, a.y, glideMsTo(target));
   // Glide to the exact centre, then click on arrival: no pre-click sleep.
   // Sleep between clicks, not after the last one.
-  const clickAt = (pt, btn, clicks) => ps(glidePs(pt) +
-    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(${btn[1]},0,0,0,0); if ($_ -lt ${clicks}) { Start-Sleep -m 10 } }`);
+  const clickAt = (pt, btn, clicks) => ps(glidePs(pt) +    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(${btn[1]},0,0,0,0); if ($_ -lt ${clicks}) { Start-Sleep -m 10 } }`);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? [8, 16] : name === 'middle_click' ? [32, 64] : [2, 4];
@@ -891,7 +895,7 @@ try {
   [Console]::WriteLine('WAKE_ERR ' + $_.Exception.Message); [Console]::Out.Flush()
 }
 `;
-let wakeProc = null, wakeWanted = false, connected = false, speedSide = 896;
+let wakeProc = null, wakeWanted = false, connected = false, speedSide = 768;
 function startWake() {
   if (wakeProc || connected || !wakeWanted) return;
   const encoded = Buffer.from(WAKE_SCRIPT, 'utf16le').toString('base64');
@@ -992,7 +996,7 @@ let controlCache = new Map(), lastFingerprint = '';
 let lastThumb = null;
 async function screenshot(force) {
   const display = activeDisplay();
-  const scale = Math.min(1, (speedSide || 896) / Math.max(display.size.width, display.size.height));
+  const scale = Math.min(1, (speedSide || 768) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
@@ -1106,7 +1110,7 @@ async function observe(forceShot, actedName, needShot) {
     return { shot: pic.thumb ? pic.thumb.toJPEG(55).toString('base64') : null,
       text: (text || perf.retryHint(actedName, 'unchanged')) + list };
   }
-  if (controls.length < 6) {
+  if (controls.length < 4 || (clickish && !changed)) { // Omni only sparse/missed
     const icons = perf.mergeIcons(controls,
       perf.remapIcons(await omniElements(pic?.shot), pic?.crop))
       .slice(controls.length);
@@ -1132,6 +1136,11 @@ ipcMain.handle('tool', async (_, name, args) => {
   catch (e) { return 'error: ' + e.message; }
 });
 ipcMain.handle('shot', async () => (await screenshot(true))?.shot || null);
+// Diff frame for the speaking/working stream: null when unchanged.
+ipcMain.handle('frame', async () => {
+  const p = await screenshot(false).catch(() => null);
+  return p && p.shot ? { shot: p.shot, note: p.note || '' } : null;
+});
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('update-install', async () => {
   const releases = 'https://github.com/krishbuilds01/skyglide/releases/latest';
@@ -1298,7 +1307,7 @@ ipcMain.on('panel-fit', (_, h) => {
     Math.min(Math.max(b.y, wa.y), wa.y + Math.max(0, wa.height - height)));
 });
 ipcMain.on('speed', (_, mode) => {
-  speedSide = mode === 'fast' ? 768 : 896; // deliberate migrated to balanced
+  speedSide = 768; // diff frames + exact elements; look_region zooms
 });
 ipcMain.on('cursor-color', (_, name) => {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));

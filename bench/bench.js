@@ -96,6 +96,11 @@ async function main() {
       ({ label: 'L' + (i % 500), x: i % 999, y: (i * 3) % 999 })), 80));
   const manyLabels = Array.from({ length: 2000 }, (_, i) => 'Control ' + i + ' Café');
   bench('norm 2000-label sweep', 20, () => { for (const l of manyLabels) perf.norm(l); });
+  const instant = require(path.join(root, 'shared/instant'));
+  bench('instant parse partial', 20000, () =>
+    instant.parseIntents('open youtube go mr beast'));
+  bench('snapPoint 48 controls', 20000, () =>
+    perf.snapPoint(500, 500, controls400.slice(0, 48), 1920, 1080));
   const schedule = require(path.join(root, 'shared/schedule'));
   bench('schedule nextRun weekdays', 20000, () =>
     schedule.nextRun('weekdays 09:00', new Date(2026, 11, 25, 10, 0)));

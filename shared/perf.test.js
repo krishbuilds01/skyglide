@@ -834,3 +834,11 @@ test('synonym-in-label, plural fold, watch glyph, mergeIcons grid', () => {
       assert.ok((merged[i].x - merged[j].x) ** 2 +
         (merged[i].y - merged[j].y) ** 2 >= 144 || i < 80 && j < 80);
 });
+
+test('snapPoint snaps within 30px, leaves far guesses alone', () => {
+  const controls = [{ label: 'Like', x: 500, y: 500 }, { label: 'Far', x: 100, y: 100 }];
+  // 1920 wide: 30px = ~15.6 units; 1080 tall: ~27.8 units.
+  assert.deepStrictEqual(p.snapPoint(512, 520, controls, 1920, 1080), { x: 500, y: 500 });
+  assert.deepStrictEqual(p.snapPoint(540, 500, controls, 1920, 1080), { x: 540, y: 500 });
+  assert.deepStrictEqual(p.snapPoint(500, 500, [], 1920, 1080), { x: 500, y: 500 });
+});

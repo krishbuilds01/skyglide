@@ -660,6 +660,21 @@ const MISSED_CLICK = ['click', 'double_click', 'triple_click', 'right_click',
   'drag_and_drop'];
 const missedClick = (name) => MISSED_CLICK.includes(name);
 
+// Snap a model pixel guess to the nearest known element centre within
+// 30px: AX/UIA centres are exact, picture guesses land a few px off.
+// x/y and controls are 0-999; widthPx/heightPx are the display size.
+function snapPoint(x, y, controls, widthPx, heightPx) {
+  const rx = 30 / Math.max(widthPx, 1) * 999, ry = 30 / Math.max(heightPx, 1) * 999;
+  let best = null, bestD = Infinity;
+  for (const c of controls || []) {
+    const dx = c.x - x, dy = c.y - y;
+    if (Math.abs(dx) > rx || Math.abs(dy) > ry) continue;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best ? { x: best.x, y: best.y } : { x, y };
+}
+
 // Pause BETWEEN batch steps, only where the next step would race a
 // context change (app/window/page still arriving). Mac mirrors this;
 // panels settled only after the batch, so [open_app, click] clicked the
@@ -1397,4 +1412,4 @@ const browserReadJs = (limit = 3000) => (limit = Math.min(20000, Math.max(0, lim
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
   fingerprint, gridFor, diffBitmap, toPx, fromPx, normCentre, glideMs, glideSteps, regions, SETTLE, settleMs,
-  retryHint, NO_SHOT, observeAfter, missedClick, stepSettleMs, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
+  retryHint, NO_SHOT, observeAfter, missedClick, snapPoint, stepSettleMs, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };

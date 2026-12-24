@@ -41,7 +41,7 @@ enum SpeedMode: String, CaseIterable {
     var settleScale: Double { self == .fast ? 0.45 : 1 }
     // 1024px pictures cost encode+upload+image tokens on every look;
     // elements are exact and look_region zooms for small text.
-    var screenshotSide: CGFloat { self == .fast ? 768 : 896 }
+    var screenshotSide: CGFloat { 768 } // diff frames + exact elements; look_region zooms
 }
 
 /// Which brain answers typed commands, same three choices as Windows/Linux:

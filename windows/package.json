@@ -30,7 +30,8 @@
           "wake.js",
           "files.js",
           "escape.js",
-          "audio.js"
+          "audio.js",
+          "instant.js"
         ]
       }
     ],

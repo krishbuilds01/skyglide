@@ -774,3 +774,47 @@ import Testing
         #expect(Toolbox.cacheKey("login") == "sign in")
     }
 }
+
+@Suite struct InstantTests {
+    @Test func fastPathIntents() {
+        #expect(Instant.parseIntents("open youtube").map(\.key)
+            == ["nav:https://www.youtube.com"])
+        #expect(Instant.parseIntents("open youtube go mr beast").map(\.key)
+            == ["nav:https://www.youtube.com", "search:youtube:mr beast"])
+        #expect(Instant.parseIntents("hey skyglide open chrome").map(\.key)
+            == ["open_app:chrome"])
+        for unclear in ["open you", "search mr", "don't open youtube",
+                        "what is youtube", "find my resume", "play lofi", ""] {
+            #expect(Instant.parseIntents(unclear).isEmpty, "\(unclear)")
+        }
+        #expect(Instant.parseIntents("search go pro camera").map(\.key)
+            == ["search:google:go pro camera"])
+    }
+
+    @Test func fakePartialStreamFiresOnceInOrder() {
+        var fired: [String: Date] = [:]
+        var order: [String] = []
+        for partial in ["open", "open you", "open youtube", "open youtube go",
+                        "open youtube go mr", "open youtube go mr beast"] {
+            for intent in Instant.parseIntents(partial) where fired[intent.key] == nil {
+                fired[intent.key] = Date()
+                order.append(intent.key)
+            }
+        }
+        #expect(order == ["nav:https://www.youtube.com", "search:youtube:mr beast"])
+        let repeatCall = ToolCall(id: "1", name: "browser_open",
+                                  args: ["url": "https://www.youtube.com/feed"])
+        #expect(Instant.isDupe(repeatCall, fired: fired))
+        let click = ToolCall(id: "2", name: "browser_click", args: ["label": "MrBeast"])
+        #expect(!Instant.isDupe(click, fired: fired))
+    }
+
+    @Test func asyncContract() {
+        #expect(Instant.behavior(for: "click") == "NON_BLOCKING")
+        #expect(Instant.behavior(for: "confirm") == "BLOCKING")
+        #expect(Instant.scheduling(for: "click", isLast: false) == "SILENT")
+        #expect(Instant.scheduling(for: "click", isLast: true) == "WHEN_IDLE")
+        #expect(Instant.scheduling(for: "confirm", isLast: true) == nil)
+        #expect(Instant.isStop("stop") && !Instant.isStop("stop the music"))
+    }
+}

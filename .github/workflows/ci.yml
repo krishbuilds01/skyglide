@@ -55,6 +55,7 @@ jobs:
           node --test shared/wake.test.js
           node --test shared/audio.test.js
           node --test shared/dispatch.test.js
+          node --test shared/instant.test.js
           node --test docs/counter/worker.test.js
           node bench/bench.js
           node bench/tasks.js --pure

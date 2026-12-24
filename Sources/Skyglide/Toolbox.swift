@@ -159,8 +159,11 @@ final class Toolbox {
     private static let y = x
 
     private static func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = []) -> [String: Any] {
-        // BLOCKING: each step depends on seeing the result of the one before.
-        var declaration: [String: Any] = ["name": name, "description": description, "behavior": "BLOCKING"]
+        // NON_BLOCKING: the model keeps listening while tools run, so the
+        // user can queue the next step mid-task. confirm/end_call stay
+        // BLOCKING: nothing proceeds past a hard gate or a goodbye.
+        var declaration: [String: Any] = ["name": name, "description": description,
+                                          "behavior": Instant.behavior(for: name)]
         if !properties.isEmpty {
             var schema: [String: Any] = ["type": "OBJECT", "properties": properties]
             if !required.isEmpty { schema["required"] = required }
@@ -575,10 +578,14 @@ final class Toolbox {
              earlier.flatMap { UIElements.field($0.field, contains: $0.text) })
         }.value
         let frame = try await picture
-        // OCR and icon grounding used to run one after the other, each up
-        // to seconds on a sparse screen; they are independent, run both.
+        // Rich AX list is exact: OCR/Omni only when controls are sparse
+        // or the click just missed. They are independent, run both.
         let sparse = elements.filter { $0.role != "MenuBarItem" }.count
-        if sparse < 6 {
+        let unchangedEarly = lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false
+        let missedEarly = unchangedEarly && ["click", "click_named", "double_click",
+            "triple_click", "right_click", "middle_click", "press_key", "hotkey",
+            "type", "scroll", "drag_and_drop"].contains(call.name)
+        if sparse < 4 || missedEarly {
             async let ocr: [ScreenElement] = sparse < 4 ? await Task.detached { frame.readText() }.value : []
             async let icons = OmniParser.elements(in: frame)
             elements += await ocr
@@ -635,7 +642,17 @@ final class Toolbox {
 
     /// Moves to the point in the arguments, if there is one, and looks at the screen.
     private func reach(_ args: [String: Any]) async throws -> CGPoint {
-        let target = optionalPoint(args)
+        // Snap to the nearest known element centre within 30px: model
+        // pixel guesses land a few px off, AX centres are exact.
+        var target = optionalPoint(args)
+        if let point = target {
+            let scaleX = 999 / max(bounds.width, 1), scaleY = 999 / max(bounds.height, 1)
+            let near = elementCache.values
+                .map { (x: Double($0.x), y: Double($0.y)) }
+                .filter { abs($0.x - point.x) <= 30 * scaleX && abs($0.y - point.y) <= 30 * scaleY }
+                .min { hypot($0.x - point.x, $0.y - point.y) < hypot($1.x - point.x, $1.y - point.y) }
+            if let near { target = CGPoint(x: near.x, y: near.y) }
+        }
         async let shot = glimpseTarget()
         if let target { try await computer.move(to: target) }
         before = await shot

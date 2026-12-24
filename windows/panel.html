@@ -353,11 +353,14 @@ const OPTIONAL={type:['x','y','clear_first','press_enter'],scroll:['x','y','amou
  write:['color','size','seconds'],save_screenshot:['left','top','right','bottom'],
  look_region:['w','h'],history:['count'],find_files:['path'],tile_windows:['app'],
  browser_type:['field'],press_key:['times'],system_key:['times']};
-const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
+const instantMod=(()=>{try{return require('./shared/instant');}catch{try{return require('../shared/instant');}catch{return null;}}})();
+// NON_BLOCKING: model keeps listening while tools run; confirm/end_call BLOCKING.
+const decl=TOOLS.map(([name,description,props])=>({name,description,
+ behavior:instantMod?instantMod.behaviorFor(name):'NON_BLOCKING',parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['clear_first','press_enter'].includes(p)?'BOOLEAN':
   ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y','index','left','top','right','bottom'].includes(p)?'NUMBER':'STRING'}])),
  required:props.filter(p=>!(OPTIONAL[name]||[]).includes(p))}}));
-const PROMPT=`You are Skyglide, a voice agent controlling this Windows PC. Coordinates run 0-999 across the screen from the top left. Speak as little as possible: "Done." "Opening YouTube." Under 6 words to confirm, no explanations unless asked. Respond in the language the user speaks.
+const PROMPT=`You are Skyglide, a voice agent controlling this Windows PC. Coordinates run 0-999 across the screen from the top left. Speak as little as possible: "Done." "Opening YouTube." 3 words max while working, under 6 to confirm, no explanations unless asked. Act first, speak after: tool call before any words. Skyglide may already open/search what the user asked while they were still speaking; if the screen shows it, continue from there, never reopen. Respond in the language the user speaks.
 Plan silently, then send every predictable step together in ONE batch (open app, click field, type, enter); after the batch you get the exact controls list, or one screenshot when controls are sparse. Click listed controls with click_named by exact label; call look_again for the picture before clicking icon-only buttons (like, follow, play). Verify from the controls or screenshot that it actually worked; a tool result only means the click was sent. Never repeat a failed action the same way — change target or method. An "error:" result means that step did not happen.
 Split screen IS supported: tile_windows quadrants puts an app's 4 windows top-left, top-right, bottom-left, bottom-right. "Split Chrome into 4": tile_windows layout quadrants app chrome; if more windows are needed, open them (ctrl+n; for tabs copy each tab address ctrl+l ctrl+c, ctrl+n, ctrl+v enter) and tile again. Never say you cannot split or arrange windows. Never refuse a task as impossible without trying two different methods first.
 SPEED: keyboard and direct tools first, cursor last. Shortcuts, typing, navigate, browser tools and click_named are fast; pixel clicks and look_again are slow, last resort only. Batch every predictable step.
@@ -389,22 +392,25 @@ async function connectOnce(){
  const mine=ws;startMic(); // mic in parallel with connect, like Mac
  clearTimeout(setupTimer);setupTimer=setTimeout(()=>{if(ws===mine&&!connected)mine.close();},15000); // setup never lands: retry via onclose, like Mac
  ws.onopen=()=>{if(ws!==mine)return;mine.send(JSON.stringify({setup:{model:'models/gemini-4-live',
-  generationConfig:{responseModalities:['AUDIO'],mediaResolution:localStorage.speed==='fast'?'MEDIA_RESOLUTION_MEDIUM':'MEDIA_RESOLUTION_HIGH',
+   generationConfig:{responseModalities:['AUDIO'],mediaResolution:'MEDIA_RESOLUTION_MEDIUM',thinkingConfig:{thinkingLevel:'MINIMAL'},
    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:localStorage.voiceName||'Charon'}}}},
-  outputAudioTranscription:{},systemInstruction:{parts:[{text:PROMPT}]},tools:[{functionDeclarations:decl}],
+  inputAudioTranscription:{},outputAudioTranscription:{},systemInstruction:{parts:[{text:PROMPT}]},tools:[{functionDeclarations:decl}],
   sessionResumption:resumeHandle?{handle:resumeHandle}:{},
-  realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',silenceDurationMs:localStorage.speed==='fast'?250:350}},
+  realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',silenceDurationMs:localStorage.speed==='fast'?250:300,prefixPaddingMs:100}},
   contextWindowCompression:{triggerTokens:'14000',slidingWindow:{targetTokens:'10000'}}}}));};
  ws.onmessage=async(e)=>{if(ws!==mine)return;let m;try{m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());}catch{return;}
-  if(m.setupComplete){clearTimeout(setupTimer);connected=true;connecting=false;setStatus('Connected',true);ipcRenderer.send('state',true);startMic();if(pendingText){sendText(pendingText);pendingText=null;}}
+  if(m.setupComplete){clearTimeout(setupTimer);connected=true;connecting=false;setStatus('Connected',true);ipcRenderer.send('state',true);startMic();initialObserve();if(pendingText){sendText(pendingText);pendingText=null;}}
   const upd=m.sessionResumptionUpdate;if(upd?.resumable&&upd.newHandle)resumeHandle=upd.newHandle; // non-resumable handle kills the reconnect
   if(m.serverContent?.interrupted)stopPlayback(); // user barged in: stop talking over them
-  if(m.toolCallCancellation?.ids){for(const id of m.toolCallCancellation.ids)cancelledCalls.add(id);if(cancelledCalls.size>200)cancelledCalls.clear();}
+  if(m.toolCallCancellation?.ids){for(const id of m.toolCallCancellation.ids)cancelledCalls.add(id);if(cancelledCalls.size>200)cancelledCalls.clear();if(m.toolCallCancellation.ids.some(id=>currentCallIds.has(id)))batchGen++;}
   if(m.goAway){goAwayPending=true;maybeGoAway();} // reconnect with the handle while idle, like Mac
   const parts=m.serverContent?.modelTurn?.parts||[];
   for(const p of parts)if(p.inlineData&&$('voice').checked)play(p.inlineData.data);
   const said=m.serverContent?.outputTranscription?.text;
   if(said&&$('screen').checked)ipcRenderer.send('caption',said);
+  const heard=m.serverContent?.inputTranscription?.text;
+  if(heard)onHeard(heard);
+  if(m.serverContent?.turnComplete){heardText='';heardOld=true;}
   if(m.toolCall)runBatch(m.toolCall.functionCalls);};
  // Gemini ends sessions routinely (~10 min); resume instead of dying mid-task.
  ws.onclose=()=>{if(ws!==mine)return;clearTimeout(setupTimer);const was=connected;connected=false;connecting=false;goAwayPending=false;ipcRenderer.send('state',false);
@@ -433,6 +439,51 @@ const invokeTool=(name,args)=>name==='confirm'
    new Promise(r=>setTimeout(()=>r('error: tool timed out — try again'),45000))]);
 const invokeObserve=opts=>Promise.race([ipcRenderer.invoke('observe',opts),
  new Promise(r=>setTimeout(()=>r({text:'',shot:null}),20000))]);
+let currentCallIds=new Set(),heardText='',heardOld=true,instantFired=new Map(),lastSpeechAt=0,lastFrameAt=0,frameBusy=false;
+// Instant start: act on first clear intent in partial transcription,
+// queue through the same serial chain as model batches, dedupe repeats.
+function onHeard(fragment){
+ if(heardOld){heardText='';heardOld=false;
+  instantFired=new Map([...instantFired].filter(([,at])=>Date.now()-at<=20000));}
+ heardText+=fragment;
+ if(!instantMod)return;
+ if(instantMod.isStop(heardText)&&(batchRunning>0)){batchGen++;stopPlayback();return;}
+ for(const intent of instantMod.parseIntents(heardText)){
+  if(instantFired.has(intent.key))continue;
+  if(intent.key.startsWith('search:')&&[...instantFired.keys()].filter(k=>k.startsWith('search:')).length>=3)continue;
+  instantFired.set(intent.key,Date.now());
+  const gen=batchGen;batchRunning++;
+  batchQueue=batchQueue.then(async()=>{
+   if(gen!==batchGen)return;
+   await invokeTool(intent.tool,intent.args).catch(()=>{});
+   sendFrame(true); // diff frame shows the model what opened
+  }).catch(()=>{}).finally(()=>{batchRunning--;maybeGoAway();});
+ }
+}
+// First picture + elements at connect: a model that starts blind talks
+// instead of opening things (Windows nothing-opening).
+async function initialObserve(){
+ try{const obs=await invokeObserve({shot:true});
+  if(!connected||!ws||ws.readyState!==1)return;
+  if(obs.text)ws.send(JSON.stringify({realtimeInput:{text:'[Screen now]\n'+obs.text}}));
+  if(obs.shot)ws.send(JSON.stringify({realtimeInput:{video:{mimeType:'image/jpeg',data:obs.shot}}}));
+ }catch{}
+}
+// Diff-frame stream while speaking (~2.5fps fast, 1.4 balanced);
+// main drops unchanged frames, partial changes send only the crop.
+async function sendFrame(force){
+ if(frameBusy||!connected||!ws||ws.readyState!==1)return;
+ const gap=localStorage.speed==='fast'?400:700;
+ if(!force&&Date.now()-lastFrameAt<gap)return;
+ if(!force&&Date.now()-lastSpeechAt>1500)return; // speaking only: batch observe rides toolResponse
+ frameBusy=true;lastFrameAt=Date.now();
+ try{const f=await ipcRenderer.invoke('frame');
+  if(f&&connected&&ws&&ws.readyState===1){
+   if(f.note)ws.send(JSON.stringify({realtimeInput:{text:f.note}}));
+   ws.send(JSON.stringify({realtimeInput:{video:{mimeType:'image/jpeg',data:f.shot}}}));}
+ }catch{}finally{frameBusy=false;}
+}
+setInterval(()=>sendFrame(false),400);
 // Serialise batches: two toolCalls must never interleave clicks.
 function maybeGoAway(){if(goAwayPending&&batchRunning===0&&connected&&!userStopped){goAwayPending=false;ws?.close();}}
 function runBatch(calls){const gen=batchGen;batchRunning++;
@@ -441,6 +492,7 @@ function runBatch(calls){const gen=batchGen;batchRunning++;
    if(batchRunning===0&&typeof drainLocalQueue==='function')drainLocalQueue();});}
 async function runBatchInner(calls,gen){
  const responses=[];let failed=false,failedName=null,hangUp=false;
+ currentCallIds=new Set(calls.map(c=>c.id));
  for(let i=0;i<calls.length;i++){const call=calls[i];
   if(gen!==batchGen)return;
   if(cancelledCalls.has(call.id)){cancelledCalls.delete(call.id);return;} // server cancelled it: never run, never reply
@@ -451,11 +503,16 @@ async function runBatchInner(calls,gen){
   const result=hangUp?'error: not done, because the call ended'
    :failed?'error: not done, because the step before it failed'
    :call.name==='end_call'?(hangUp=true,'Hanging up now. If you already said goodbye, say nothing more.')
+   :instantMod&&instantMod.isDupe(call,instantFired)
+    ?'already done instantly while the user was speaking; continue from the current screen, do not reopen'
    :await invokeTool(call.name,call.args||{});
   // Cancelled confirm / not found / ambiguous: later steps must not run.
   if(!failed&&!hangUp&&(perf?perf.toolFailed(result):String(result).startsWith('error:'))){
    failed=true;if(result!=='cancelled')failedName=call.name;}
-  responses.push({id:call.id,name:call.name,response:{result}});
+  const resp={id:call.id,name:call.name,response:{result}};
+  const sched=instantMod?instantMod.schedulingFor(call.name,i===calls.length-1):null;
+  if(sched)resp.scheduling=sched; // SILENT intermediate, WHEN_IDLE final
+  responses.push(resp);
   // Context changers (open_app/navigate/enter) settle before the next
   // step races them; ordinary chains pay nothing (perf.stepSettleMs).
   const gap=!failed&&!hangUp&&i<calls.length-1&&perf?perf.stepSettleMs(call.name,call.args,localStorage.speed||'balanced'):0;
@@ -481,29 +538,28 @@ async function runBatchInner(calls,gen){
 function stopMic(){stream?.getTracks().forEach(t=>t.stop());stream=null;
  micSrc?.disconnect();micProc?.disconnect();micSrc=micProc=null;audioCtx?.suspend();}
 function stopPlayback(){try{playCtx?.close();}catch{}playCtx=null;nextPlay=0;}
-function disconnect(){batchGen++;speechGen++;userStopped=true;pendingText=null;clearTimeout(setupTimer);goAwayPending=false;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
- stopMic();stopPlayback();ws?.close();
+function disconnect(){batchGen++;speechGen++;heardText='';heardOld=true;instantFired.clear();currentCallIds.clear();userStopped=true;pendingText=null;clearTimeout(setupTimer);goAwayPending=false;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
+ stopMic();stopPlayback();const dead=ws;ws=null;dead?.close(); // late messages can't resurrect
  setStatus($('wake').checked?'Listening for “Hey Skyglide”':'Disconnected — mic off');}
 async function startMic(){
  if(stream&&stream.active)return;
  const gen=batchGen;
  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}
- catch{disconnect();setStatus('Microphone blocked — allow mic access, then Connect');return;}
+ catch{if(gen!==batchGen||userStopped)return; // stale mic from a cancelled connect
+  disconnect();setStatus('Microphone blocked — allow mic access, then Connect');return;}
  if(gen!==batchGen||!(connected||connecting)){stream?.getTracks().forEach(t=>t.stop());stream=null;return;}
  audioCtx=audioCtx||new AudioContext({sampleRate:16000});
  await audioCtx.resume();
  if(gen!==batchGen||!(connected||connecting)){stream?.getTracks().forEach(t=>t.stop());stream=null;audioCtx.suspend();return;}
  const src=micSrc=audioCtx.createMediaStreamSource(stream);
- const proc=micProc=audioCtx.createScriptProcessor(1024,1,1);
- let lastSound=0,preRoll=null,queued=[];
- proc.onaudioprocess=e=>{if(!ws||ws.readyState>1)return;
+ let lastSound=0,preRoll=null,queued=[],barAt=0,endSent=true;
+ const handleChunk=f=>{if(!ws||ws.readyState>1)return;
   if(!connected){ // said while connecting: hold speech, flush on ready (Mac pending)
-   const q=e.inputBuffer.getChannelData(0);let s2=0;for(let i=0;i<q.length;i++)s2+=q[i]*q[i];
-   if(connecting&&Math.sqrt(s2/q.length)>0.012&&queued.length<60)queued.push(new Float32Array(q));
+   let s2=0;for(let i=0;i<f.length;i++)s2+=f[i]*f[i];
+   if(connecting&&Math.sqrt(s2/f.length)>0.012&&queued.length<120)queued.push(new Float32Array(f));
    return;}
-  const f=e.inputBuffer.getChannelData(0);
   // Send speech, not silence: an open mic streaming quiet rooms burns the free
-  // quota and lets the TV give orders. 1 s of tail keeps sentences whole.
+  // quota and lets the TV give orders. 700ms tail keeps sentences whole.
   let sum=0;for(let i=0;i<f.length;i++)sum+=f[i]*f[i];
   const rms=Math.sqrt(sum/f.length);
   const sendChunk=(raw)=>{const chunk=audioMod?audioMod.resample(raw,audioCtx.sampleRate,16000):raw;
@@ -515,15 +571,38 @@ async function startMic(){
   if(queued.length){queued.forEach(sendChunk);queued=[];lastSound=Date.now();}
   // Pre-roll: the chunk where speech starts is already 64ms in, the
   // first syllable sat in the previous (silent-looking) chunk.
-  const onset=rms>0.012&&Date.now()-lastSound>1000;
-  if(rms>0.012)lastSound=Date.now();
+  const onset=rms>0.012&&Date.now()-lastSound>700;
+  if(rms>0.012){lastSound=Date.now();lastSpeechAt=lastSound;endSent=false;
+   // Barge-in: talking cuts the reply at once (echo-cancelled mic).
+   if(rms>0.05&&playCtx&&nextPlay>playCtx.currentTime)stopPlayback();}
   // Speaking bars beside the pointer, only while you talk, like Mac.
-  if(Date.now()-(proc._barAt||0)>90){proc._barAt=Date.now();
+  if(Date.now()-barAt>90){barAt=Date.now();
    ipcRenderer.send('speaking',Date.now()-lastSound<350?Math.min(1,rms*9):0);}
-  if(Date.now()-lastSound>1000){preRoll=new Float32Array(f);return;}
+  if(Date.now()-lastSound>700){preRoll=new Float32Array(f);
+   // Hybrid endpointing: flush the turn instead of trailing silence.
+   if(!endSent&&ws.readyState===1){endSent=true;
+    ws.send(JSON.stringify({realtimeInput:{audioStreamEnd:true}}));}
+   return;}
   if(onset&&preRoll)sendChunk(preRoll);
   preRoll=null;sendChunk(f);};
- src.connect(proc);proc.connect(audioCtx.destination);
+ // AudioWorklet 32ms chunks (512@16k) off the main thread; the old
+ // ScriptProcessor 1024 was 64ms before the first syllable even left.
+ try{
+  if(!audioCtx._micWorklet){
+   const code='class P extends AudioWorkletProcessor{constructor(){super();this.buf=[];}'
+    +'process(i){const c=i[0]&&i[0][0];if(c){for(let j=0;j<c.length;j++)this.buf.push(c[j]);'
+    +'while(this.buf.length>=512){this.port.postMessage(new Float32Array(this.buf.splice(0,512)));}}return true;}}'
+    +'registerProcessor("skyglide-mic",P);';
+   await audioCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+   audioCtx._micWorklet=true;}
+  const node=micProc=new AudioWorkletNode(audioCtx,'skyglide-mic');
+  node.port.onmessage=e=>handleChunk(e.data);
+  src.connect(node);
+ }catch{ // worklet refused: smaller ScriptProcessor chunks, same 32ms
+  const proc=micProc=audioCtx.createScriptProcessor(512,1,1);
+  proc.onaudioprocess=e=>handleChunk(e.inputBuffer.getChannelData(0));
+  src.connect(proc);proc.connect(audioCtx.destination);
+ }
 }
 function play(b64){playCtx=playCtx||new AudioContext({sampleRate:24000});playCtx.resume?.();
  let bin;try{bin=atob(b64);}catch{return;} const pcm=new Int16Array(bin.length>>1);
@@ -730,7 +809,7 @@ $('dictate').onclick=async()=>{
  if(dGen!==dictateGen){ // Esc while the mic was opening: stay off
   dictateStarting=false;mic.getTracks().forEach(tr=>tr.stop());ctx.close();
   return setStatus('Stopped — mic off');}
- const src=ctx.createMediaStreamSource(mic),proc=ctx.createScriptProcessor(1024,1,1);
+ const src=ctx.createMediaStreamSource(mic),proc=ctx.createScriptProcessor(512,1,1);
  const chunks=[];let heardAt=0,lastSound=Date.now();const started=Date.now();
  $('dictate').textContent='Listening… tap to send';setStatus('Listening locally…',true);
  dictateStarting=false;

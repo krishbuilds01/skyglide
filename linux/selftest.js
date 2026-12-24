@@ -137,6 +137,19 @@ function findChrome() {
 
 async function main() {
   const tAll = Date.now();
+  // Instant start with a fake partial-transcription stream: fires open
+  // then search mid-utterance, once each, dedupes the model repeat.
+  const instant = require('../shared/instant');
+  const fired = new Map(), order = [];
+  for (const partial of ['open', 'open you', 'open youtube', 'open youtube go mr beast'])
+    for (const intent of instant.parseIntents(partial))
+      if (!fired.has(intent.key)) { fired.set(intent.key, Date.now()); order.push(intent.key); }
+  check('instant partial stream fires open+search',
+    order.join('|') === 'nav:https://www.youtube.com|search:youtube:mr beast', order.join(','));
+  check('instant dedupes model repeat',
+    instant.isDupe({ name: 'browser_open', args: { url: 'https://www.youtube.com/feed' } }, fired));
+  check('instant unclear partial waits',
+    instant.parseIntents('open you').length === 0 && instant.parseIntents("don't open youtube").length === 0);
   await new Promise((r) => mock.listen(11434, '127.0.0.1', r));
   let xvfb = null, display = process.env.DISPLAY;
   if (!display) {
@@ -242,7 +255,8 @@ async function main() {
     check('double-click Connect = one socket, second click cancels',
       await ev("window.__sockets.length") === 1 &&
       /mic off/.test(await ev("document.getElementById('status').textContent")),
-      'sockets=' + await ev("window.__sockets.length"));
+      'sockets=' + await ev("window.__sockets.length") + ' status=' +
+      await ev("document.getElementById('status').textContent"));
     await ev("document.getElementById('connect').click()");
     await sleep(300);
     await ev("window.__sockets[1].open()");

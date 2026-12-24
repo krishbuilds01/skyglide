@@ -61,6 +61,9 @@ final class Agent: ObservableObject {
     private var textRefused = false
 
     private var queue: [[ToolCall]] = []
+    /// Fast-path fires (key -> when), for deduping the model's repeat.
+    private var instantFired: [String: Date] = [:]
+    private var instantCount = 0
     private var running: [ToolCall] = []
     private var worker: Task<Void, Never>?
     private var cancelledCalls: Set<String> = []
@@ -606,6 +609,9 @@ final class Agent: ObservableObject {
                 Task { await sendFrame() }
             }
             if typedText != nil { sendTyped() }
+            // First picture + context at once: a model that starts blind
+            // talks instead of opening things (Windows nothing-opening).
+            Task { await sendFrame() }
             let current = client
             Task { [weak self] in
                 // Only a connection that lasts clears the failure count, or a
@@ -623,11 +629,13 @@ final class Agent: ObservableObject {
             heardIsOld = true
             if Settings.screenText { overlay.showCaption(saidText) }
         case .inputText(let text):
+            if heardIsOld { instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 } }
             heardText = heardIsOld ? text : heardText + text
             heardIsOld = false
             halt.heardWords(at: Self.now)
+            fastPath(heardText)
             // Speech too quiet for the local detector still deserves a fresh look.
-            if worker == nil, Date().timeIntervalSince(lastFrameAt) > 2 { sendFrameSoon() }
+            if Date().timeIntervalSince(lastFrameAt) > 2 { sendFrameSoon() }
         case .interrupted:
             if worker == nil { taskRunning = false }
             audio.stopPlayback()
@@ -698,9 +706,9 @@ final class Agent: ObservableObject {
             if audio.isPlaying { audio.stopPlayback(); overlay.hideCaption(); saidIsOld = true }
             lastSpeechAt = Date()
             halt.userIsSpeaking()
-            // Screenshots go out only while someone talks and after actions, not
-            // around the clock: cheaper, and the idle screen stays private.
-            if worker == nil { sendFrameSoon() }
+            // Diff frames while talking or working, not around the clock:
+            // cheaper, and the idle screen stays private.
+            sendFrameSoon()
         }
         updateMood()
         reconnectIfDue()
@@ -718,12 +726,10 @@ final class Agent: ObservableObject {
     }
 
     private func sendFrameSoon() {
-        // Pseudo-live: the faster the mode, the fresher Gemini's view.
-        // Unchanged frames are still dropped by fingerprint, so a still
-        // screen costs nothing.
-        // Win/Linux send no speech frames at all; one fresh picture at the
-        // start plus sparse updates is enough context, not 1-2.5 fps.
-        let gap = Settings.speedMode == .fast ? 1 : 2
+        // Diff-frame stream while speaking/working (~2.5fps fast, 1.4fps
+        // balanced): unchanged frames drop by fingerprint, partial
+        // changes send only the crop, so a still screen costs nothing.
+        let gap = Settings.speedMode == .fast ? 0.4 : 0.7
         guard phase == .ready, !capturing, Date().timeIntervalSince(lastFrameAt) >= gap else { return }
         Task { await sendFrame() }
     }
@@ -731,8 +737,7 @@ final class Agent: ObservableObject {
     private func sendFrame() async {
         capturing = true
         defer { capturing = false }
-        // A tool call that started meanwhile brings its own, newer screenshot.
-        guard let frame = try? await Screen.capture(), worker == nil else { return }
+        guard let frame = try? await Screen.capture() else { return }
         toolbox.bounds = frame.bounds
         lastFrameAt = Date()
         // Region zoom the model asked for: send that crop upscaled by the
@@ -755,6 +760,30 @@ final class Agent: ObservableObject {
             client?.sendFrame(jpeg)
         } else if let jpeg = try? frame.jpeg() {
             client?.sendFrame(jpeg)
+        }
+    }
+
+    // MARK: Instant start
+
+    /// Act on the first clear intent in the partial transcript, while the
+    /// user is still talking. Fires queue through the same worker as
+    /// model batches, so steps stay serial and Esc still stops them.
+    private func fastPath(_ partial: String) {
+        if Instant.isStop(partial), worker != nil || !queue.isEmpty {
+            interruptByUser(.escape)
+            return
+        }
+        for intent in Instant.parseIntents(partial) where instantFired[intent.key] == nil {
+            // A growing search query refires as it grows, but cap it.
+            if intent.key.hasPrefix("search:"),
+               instantFired.keys.filter({ $0.hasPrefix("search:") }).count >= 3 { continue }
+            instantFired[intent.key] = Date()
+            instantCount += 1
+            log.info("instant \(intent.key, privacy: .public)")
+            if !taskRunning { taskRunning = true; usedHands = false; takeover.taskStarted(at: Self.now) }
+            queue.append([ToolCall(id: "instant-\(instantCount)", name: intent.tool,
+                                   args: intent.args)])
+            runNext()
         }
     }
 
@@ -809,7 +838,12 @@ final class Agent: ObservableObject {
                 // It would hit whatever is there instead, like typing into the wrong app.
                 if hasFailed { throw ActionError("Not done, because the step before it failed.") }
                 lastTried = call
-                body = try await toolbox.run(call, settleAfter: Toolbox.settlesInBatch(call, isLast: index == calls.count - 1))
+                if !call.id.hasPrefix("instant-"), Instant.isDupe(call, fired: instantFired) {
+                    // Already opened instantly while the user spoke.
+                    body = ["result": "already done instantly while the user was speaking; continue from the current screen, do not reopen"]
+                } else {
+                    body = try await toolbox.run(call, settleAfter: Toolbox.settlesInBatch(call, isLast: index == calls.count - 1))
+                }
                 // Cancelled confirm / not found / ambiguous: the next
                 // step (send/pay/delete) must not run anyway.
                 // Case-insensitive like shared/perf.js toolFailed:
@@ -840,7 +874,8 @@ final class Agent: ObservableObject {
 
         // A failed step always earns the picture (JS parity): gating on the
         // last tool alone meant [click fails, write] observed nothing.
-        if !Task.isCancelled, !isStopped, !hangUpAfterReply, let lastTried, let last = calls.last,
+        let isInstant = calls.allSatisfy { $0.id.hasPrefix("instant-") }
+        if !Task.isCancelled, !isStopped, !hangUpAfterReply, !isInstant, let lastTried, let last = calls.last,
            hasFailed || !Toolbox.changesNothing.contains(last.name) {
             do {
                 let (frame, facts, needsPicture) = try await toolbox.observe(after: lastTried)
@@ -853,6 +888,11 @@ final class Agent: ObservableObject {
         }
 
         defer { halt.answered(ids) }
+        if isInstant {
+            // No model call to answer; a diff frame shows what opened.
+            if !Task.isCancelled { await sendFrame() }
+            return
+        }
         guard self.client === client else { return }
         var wanted = responses.filter { !cancelledCalls.contains($0.id) }
         cancelledCalls.subtract(ids)
@@ -863,6 +903,10 @@ final class Agent: ObservableObject {
         // Keeps the reply in the user's language, and the request in view when a long task
         // pushes the original out of the compressed context.
         if !heardText.isEmpty { wanted[wanted.count - 1].body["user_said"] = heardText }
+        for i in wanted.indices {
+            wanted[i].scheduling = Instant.scheduling(for: wanted[i].name,
+                                                      isLast: i == wanted.count - 1)
+        }
         log.info("took \(Date().timeIntervalSince(began), format: .fixed(precision: 2), privacy: .public) s")
         client.sendToolResponses(wanted)
         if hangUpAfterReply {

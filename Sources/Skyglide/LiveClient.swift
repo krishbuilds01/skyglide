@@ -13,9 +13,12 @@ struct ToolResponse {
     /// The screen after the action. It has to travel inside the response: frames sent
     /// on the video stream while a tool call is open never reach the model.
     var screenshot: Data?
+    /// SILENT / WHEN_IDLE for NON_BLOCKING tools; nil for BLOCKING ones.
+    var scheduling: String?
 
     var json: [String: Any] {
         var json: [String: Any] = ["id": id, "name": name, "response": body]
+        if let scheduling { json["scheduling"] = scheduling }
         if let screenshot {
             json["parts"] = [["inlineData": ["mimeType": "image/jpeg", "data": screenshot.base64EncodedString()]]]
         }
@@ -120,9 +123,12 @@ final class LiveClient: NSObject {
     static func setupMessage(output: OutputModality, voice: Voice, tools: [[String: Any]], resumeHandle: String?, speed: SpeedMode = .balanced) -> [String: Any] {
         var generation: [String: Any] = [
             "responseModalities": [output.rawValue],
-            // At the default quality clicks on small buttons land a button or two
-            // off; fast mode trades that for fewer image tokens per turn.
-            "mediaResolution": speed == .fast ? "MEDIA_RESOLUTION_MEDIUM" : "MEDIA_RESOLUTION_HIGH",
+            // MEDIUM + 768px pictures: elements are exact and look_region
+            // zooms for small text; HIGH cost encode+tokens on every look.
+            "mediaResolution": "MEDIA_RESOLUTION_MEDIUM",
+            // Fast default mode explicitly: no background thinking delay
+            // before the first tool call (gemini-4-live thinking guide).
+            "thinkingConfig": ["thinkingLevel": "MINIMAL"],
         ]
         if output == .audio { generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice.rawValue]]] }
         var setup: [String: Any] = [
@@ -137,9 +143,12 @@ final class LiveClient: NSObject {
                     // task, so typing and background noise must not count as speech.
                     "startOfSpeechSensitivity": "START_SENSITIVITY_LOW",
                     "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
-                    // 500 ms of silence before every reply was pure wait;
-                    // END_SENSITIVITY_HIGH already ends turns eagerly.
-                    "silenceDurationMs": speed == .fast ? 250 : 350,
+                    // Silence before every reply is pure wait; the client
+                    // fast-path already acts on partial transcription, and
+                    // END_SENSITIVITY_HIGH ends turns eagerly.
+                    "silenceDurationMs": speed == .fast ? 250 : 300,
+                    // Keep the start of the first word ("open…") intact.
+                    "prefixPaddingMs": 100,
                 ],
             ],
             "inputAudioTranscription": [String: Any](),
