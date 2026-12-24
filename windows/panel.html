@@ -55,7 +55,7 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 </div><script>
 const {ipcRenderer}=require('electron');
 const $=id=>document.getElementById(id);
-$('key').value=localStorage.key||'';
+$('key').value=localStorage.getItem('key')||''; // .key is a built-in method, not the item
 $('voiceName').value=localStorage.voiceName||'Charon';
 $('voiceName').onchange=()=>{localStorage.voiceName=$('voiceName').value;};
 // Voice preview: fetched once per voice, saved forever, prefetched in the
@@ -84,9 +84,9 @@ async function fetchPreviewOnce(name){
 }
 function paintPreview(){
  const cached=!!localStorage['preview_'+$('voiceName').value];
- $('preview').textContent=cached?'▶':'◌';
- $('preview').style.animation=cached?'':'spin 0.8s linear infinite';
- $('preview').disabled=!cached;
+ const fetching=!cached&&!!$('key').value.trim(); // no key: nothing is loading
+ $('preview').textContent=fetching?'◌':'▶';
+ $('preview').style.animation=fetching?'spin 0.8s linear infinite':'';
 }
 $('voiceName').addEventListener('change',paintPreview);
 paintPreview();
@@ -188,7 +188,7 @@ function setStatus(t,on){$('status').textContent=t;$('dot').className='dot'+(on?
 $('connect').onclick=()=>{if(connected)disconnect();else{sessionTokens=0;connect();}};
 async function connect(){
  const key=$('key').value.trim();if(!key)return setStatus('Paste your free key first');
- localStorage.key=key;userStopped=false;setStatus('Connecting…');
+ localStorage.setItem('key',key);userStopped=false;setStatus('Connecting…');
  ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+key);
  ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/gemini-4-live',
   generationConfig:{responseModalities:['AUDIO'],mediaResolution:'MEDIA_RESOLUTION_HIGH',

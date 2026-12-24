@@ -13,14 +13,18 @@ let controlCache = new Map(), lastThumb = null, omniFailedAt = 0;
 // it retries a different way instead of believing a click that never happened.
 function run(cmd, args, input) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 15000 }, (err, stdout, stderr) => {
+    const child = execFile(cmd, args, { timeout: 15000 }, (err, stdout, stderr) => {
       if (err) {
         const hint = err.code === 'ENOENT'
           ? cmd + ' not installed — install it (e.g. sudo apt install ' + cmd + ') for mouse/keyboard control'
           : String(stderr || err.message).trim().slice(0, 200);
         resolve('error: ' + hint);
       } else resolve(String(stdout || '').trim());
-    }).stdin.end(input || '');
+    });
+    // A helper that exits before reading stdin EPIPEs here; unhandled, that
+    // reached the error dialog and froze the app mid-task.
+    child.stdin.on('error', () => {});
+    child.stdin.end(input || '');
   });
 }
 const xdo = (args, input) => run('xdotool', args, input);
@@ -191,11 +195,16 @@ async function browser(name, a) {
   const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list')).json(); } catch { return null; } };
   let targets = await list();
   if (!targets) {
+    // Fail fast when no Chromium-family browser exists instead of polling
+    // a dead port for 10 s while the user waits.
+    const bin = await run('sh', ['-c',
+      'command -v google-chrome || command -v google-chrome-stable || ' +
+      'command -v chromium || command -v chromium-browser || command -v brave-browser']);
+    if (!bin || bin.startsWith('error:'))
+      return 'error: no Chrome/Chromium found for browser tools — install chromium, or use navigate + keyboard';
     const args = ['--remote-debugging-port=9222',
       '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'];
-    const child = spawn('google-chrome', args, { detached: true, stdio: 'ignore' });
-    child.on('error', () => spawn('chromium', args, { detached: true, stdio: 'ignore' }).on('error', () => {}));
-    child.unref();
+    spawn(bin.split('\n')[0], args, { detached: true, stdio: 'ignore' }).unref();
     for (let i = 0; i < 20 && !targets; i++) { await sleep(500); targets = await list(); }
   }
   const page = targets?.find((t) => t.type === 'page');
