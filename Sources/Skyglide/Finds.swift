@@ -1,0 +1,322 @@
+import Foundation
+import os
+#if canImport(CoreML)
+import CoreML
+#endif
+
+/// Best-finds batch (docs/finds.md logs sources + licences): endpoint
+/// heuristic with an optional Smart Turn slot, irreversibility tiers,
+/// observation chunking, CDP label diffs, programmatic routes,
+/// transition cache, and the six os_signpost clocks. Pure logic here;
+/// Toolbox/Agent/Browser wire it in, fail-soft everywhere.
+
+// MARK: Endpointing (Smart Turn v3.2 evaluated, heuristic shipped)
+
+/// Smart Turn v3.2 (Pipecat/Daily) is BSD-2-Clause, 8M params, last
+/// 8 s of 16 kHz audio in, turn-complete probability out; int8 ONNX
+/// ~8.7-11 MB, CoreML export ~16.8 MB. That is 3-6x the whole DMG, so
+/// it is NOT bundled. Drop a CoreML export at the path below (or set
+/// SKYGLIDE_SMART_TURN_MODEL) and `probability` uses it; absent or
+/// unloadable, the transcript heuristic below is the authority and
+/// nothing breaks. Gemini's own VAD (200/250 ms silence) still ends
+/// the turn either way; this only sets how long the mic gate holds
+/// the stream open before flushing, so a dangling "open chrome and…"
+/// is not cut and a finished sentence flushes early.
+enum Endpoint {
+    private static let dangling: Set<String> = [
+        "and", "then", "or", "but", "to", "the", "a", "an", "for",
+        "with", "on", "in", "at", "of", "my", "me", "um",
+        "uh", "like", "so", "because", "if", "when", "after", "before",
+    ]
+    private static let completeEndings: Set<String> = [
+        "now", "please", "thanks", "ok", "okay", "done", "it", "that",
+        "this", "there", "up", "down", "back", "again",
+    ]
+
+    /// 0 = clearly mid-sentence, 1 = clearly finished.
+    static func score(_ text: String) -> Double {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return 0 }
+        if let last = trimmed.last, ".!?".contains(last) { return 0.95 }
+        let words = Instant.clean(trimmed).split(separator: " ").map(String.init)
+        guard let last = words.last else { return 0 }
+        if dangling.contains(last) { return 0.1 }
+        if words.count <= 2 { return 0.55 }
+        if completeEndings.contains(last) { return 0.85 }
+        return 0.7
+    }
+
+    /// Mic-gate tail before audioStreamEnd flush. Was a flat 1.0 s.
+    static func tail(for text: String) -> Double {
+        switch score(text) {
+        case 0.8...: return 0.45
+        case ..<0.3: return 1.4
+        default: return 0.8
+        }
+    }
+}
+
+enum SmartTurn {
+    static var modelURL: URL {
+        if let env = ProcessInfo.processInfo.environment["SKYGLIDE_SMART_TURN_MODEL"] {
+            return URL(fileURLWithPath: env)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Skyglide/smart-turn-v3.2.mlmodelc")
+    }
+
+    /// Present and plausibly a model (>1 MB), never downloaded by us.
+    static var isAvailable: Bool {
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: modelURL.path)[.size] as? Int) ?? nil
+        return (size ?? 0) > 1_000_000
+    }
+
+    /// Turn-complete probability for up to 8 s of 16 kHz PCM16, or nil
+    /// when no usable model is installed (the normal case today).
+    static func probability(pcm16k: Data) -> Double? {
+        #if canImport(CoreML)
+        guard isAvailable, let model = try? MLModel(contentsOf: modelURL),
+              let input = model.modelDescription.inputDescriptionsByName.keys.first,
+              let array = try? MLMultiArray(shape: [1, 128000], dataType: .float32)
+        else { return nil }
+        let samples = min(pcm16k.count / 2, 128000)
+        let offset = 128000 - samples // zero-pad at the front, per spec
+        pcm16k.withUnsafeBytes { raw in
+            let pcm = raw.bindMemory(to: Int16.self)
+            for i in 0..<samples {
+                array[offset + i] = NSNumber(value: Float(pcm[pcm.count - samples + i]) / 32768)
+            }
+        }
+        guard let provider = try? MLDictionaryFeatureProvider(
+                dictionary: [input: MLFeatureValue(multiArray: array)]),
+              let out = try? model.prediction(from: provider),
+              let name = model.modelDescription.outputDescriptionsByName.keys.first,
+              let value = out.featureValue(for: name)
+        else { return nil }
+        if let multi = value.multiArrayValue, multi.count > 0 {
+            return multi[0].doubleValue
+        }
+        return value.doubleValue
+        #else
+        return nil
+        #endif
+    }
+}
+
+// MARK: Irreversibility tiers (enforced in code, not just the prompt)
+
+enum Tier: String, Equatable {
+    case reversible   // speculative/instant may fire; undo or redo exists
+    case confirm      // needs a fresh approved confirm before it runs
+    case never        // refused outright, confirm or not
+}
+
+enum Tiers {
+    private static let dangerousLabels: Set<String> = [
+        "send", "pay", "buy", "checkout", "place order", "submit",
+        "post", "delete", "transfer", "purchase", "confirm payment",
+        "empty trash", "erase", "factory reset",
+    ]
+    private static let neverScript = [
+        "do shell script", "rm -rf", "shutdown", "restart",
+        "keychain", "security delete", "diskutil erase",
+    ]
+    private static let messagingApps = [
+        "mail", "messages", "whatsapp", "telegram", "slack", "discord",
+    ]
+
+    static func classify(_ call: ToolCall, frontApp: String = "") -> Tier {
+        let label = Instant.clean(
+            (call.args["label"] as? String) ?? "")
+        switch call.name {
+        case "apple_script":
+            let script = ((call.args["script"] as? String) ?? "").lowercased()
+            if neverScript.contains(where: script.contains) { return .never }
+            if ["delete", "send", "empty trash", "move to trash"]
+                .contains(where: script.contains) { return .confirm }
+            return .reversible
+        case "trash_file":
+            return .confirm
+        case "click_named", "browser_click":
+            return dangerousLabels.contains(label) ? .confirm : .reversible
+        case "type":
+            // Enter in a chat/mail box sends; Enter in a search box
+            // just searches. Only the former needs the gate.
+            let enters = call.args["press_enter"] as? Bool == true
+            let app = frontApp.lowercased()
+            return enters && messagingApps.contains(where: app.contains)
+                ? .confirm : .reversible
+        case "hotkey", "press_key":
+            let keys = Instant.clean(
+                (call.args["keys"] as? String)
+                    ?? (call.args["key"] as? String) ?? "")
+            return keys == "cmd+enter" || keys == "cmd+return"
+                ? .confirm : .reversible
+        default:
+            return .reversible
+        }
+    }
+}
+
+// MARK: Observation chunking
+
+/// Elements go out in chunks under a character budget: clickable
+/// controls first (the model acts on those), static text last, the
+/// omitted count stated so a missing label reads as "look again",
+/// never as "does not exist". The click cache keeps every element.
+enum Observation {
+    static func chunk(_ lines: [String], budget: Int = 2600)
+        -> (kept: [String], omitted: Int) {
+        func rank(_ line: String) -> Int {
+            if line.hasPrefix("StaticText") || line.hasPrefix("Image") { return 2 }
+            if line.hasPrefix("MenuBarItem") { return 1 }
+            return 0
+        }
+        let ordered = lines.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+        var kept: [String] = []
+        var used = 0
+        for (_, line) in ordered {
+            if used + line.count > budget, !kept.isEmpty { continue }
+            kept.append(line)
+            used += line.count + 1
+        }
+        return (kept, lines.count - kept.count)
+    }
+}
+
+// MARK: CDP compressed diffs
+
+/// browser_read on the same page returns only what changed in the
+/// clickable set (+added / -gone) instead of re-sending every label.
+enum CDPDiff {
+    static func labels(in readOutput: String) -> [String] {
+        guard let range = readOutput.range(of: "Clickable: ") else { return [] }
+        return readOutput[range.upperBound...]
+            .components(separatedBy: " | ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    static func url(in readOutput: String) -> String {
+        readOutput.split(separator: "\n").first?
+            .components(separatedBy: " | ").last ?? ""
+    }
+
+    /// Nil when a diff would not save anything (new page, big churn):
+    /// caller sends the full read.
+    static func compress(old: [String], new: [String]) -> [String]? {
+        guard !old.isEmpty, !new.isEmpty else { return nil }
+        let oldSet = Set(old), newSet = Set(new)
+        let added = new.filter { !oldSet.contains($0) }
+        let gone = old.filter { !newSet.contains($0) }
+        guard added.count + gone.count <= max(4, new.count / 2) else { return nil }
+        return added.map { "+ \($0)" } + gone.map { "- \($0)" }
+    }
+}
+
+// MARK: Transition cache (app/window state)
+
+/// Remembers where actions tend to land: "Chrome|Inbox" -> "Chrome|
+/// Compose" seen twice predicts the next window, so its cached
+/// controls survive the switch instead of being evicted and re-walked.
+struct TransitionCache {
+    private var counts: [String: [String: Int]] = [:]
+    private var order: [String] = []
+    static let cap = 64
+
+    mutating func record(from: String, to: String) {
+        guard !from.isEmpty, !to.isEmpty, from != to else { return }
+        if counts[from] == nil {
+            order.append(from)
+            if order.count > Self.cap {
+                counts.removeValue(forKey: order.removeFirst())
+            }
+        }
+        counts[from, default: [:]][to, default: 0] += 1
+    }
+
+    /// Most-seen next state, only once it has happened at least twice:
+    /// one coincidence is not a prediction worth keeping cache for.
+    func predict(from: String) -> String? {
+        guard let seen = counts[from],
+              let best = seen.max(by: { $0.value < $1.value }),
+              best.value >= 2 else { return nil }
+        return best.key
+    }
+}
+
+// MARK: Programmatic before clicking (sdef / JXA / URL schemes)
+
+/// Known-safe programmatic routes tried before pixel clicking:
+/// System Settings panes by URL scheme (no sidebar hunting), and
+/// scriptability checked from the app's own .sdef before AppleScript
+/// is attempted, so a non-scriptable app fails fast with a hint
+/// instead of an opaque AppleScript error. JXA rides the same tool:
+/// a script starting "//jxa" runs via osascript -l JavaScript.
+enum Programmatic {
+    private static let settingsPanes: [String: String] = [
+        "wifi": "com.apple.wifi-settings-extension",
+        "wi-fi": "com.apple.wifi-settings-extension",
+        "bluetooth": "com.apple.BluetoothSettings",
+        "display": "com.apple.Displays-Settings.extension",
+        "displays": "com.apple.Displays-Settings.extension",
+        "sound": "com.apple.Sound-Settings.extension",
+        "battery": "com.apple.Battery-Settings.extension",
+        "privacy": "com.apple.settings.PrivacySecurity.extension",
+        "accessibility": "com.apple.settings.PrivacySecurity.extension",
+        "notifications": "com.apple.Notifications-Settings.extension",
+        "general": "com.apple.systempreferences.GeneralSettings",
+        "appearance": "com.apple.Appearance-Settings.extension",
+        "wallpaper": "com.apple.Wallpaper-Settings.extension",
+        "keyboard": "com.apple.Keyboard-Settings.extension",
+        "trackpad": "com.apple.Trackpad-Settings.extension",
+        "users": "com.apple.Users-Groups-Settings.extension",
+        "software update": "com.apple.Software-Update-Settings.extension",
+        "update": "com.apple.Software-Update-Settings.extension",
+    ]
+
+    /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
+    static func route(_ name: String) -> URL? {
+        var key = Instant.clean(name)
+        for suffix in [" settings", " setting", " preferences", " pane"]
+        where key.hasSuffix(suffix) { key = String(key.dropLast(suffix.count)) }
+        guard let pane = settingsPanes[key] else { return nil }
+        return URL(string: "x-apple.systempreferences:\(pane)")
+    }
+
+    static func isJXA(_ script: String) -> Bool {
+        script.hasPrefix("//jxa")
+    }
+
+    /// An app is scriptable when its bundle carries an .sdef (the
+    /// scripting definition AppleScript/JXA compile against).
+    static func isScriptable(appURL: URL) -> Bool {
+        let resources = appURL.appendingPathComponent("Contents/Resources")
+        let names = (try? FileManager.default
+            .contentsOfDirectory(atPath: resources.path)) ?? []
+        return names.contains { $0.hasSuffix(".sdef") }
+    }
+}
+
+// MARK: Six clocks (os_signpost)
+
+/// speech -> partial -> action -> settle -> observe -> model, as
+/// signpost intervals (Instruments / `log stream` subsystem
+/// com.krishbuilds01.skyglide, category clocks). Zero cost when
+/// nobody is recording; bench/finds-mac.js mirrors the budget.
+enum Clocks {
+    static let signposter = OSSignposter(
+        subsystem: "com.krishbuilds01.skyglide", category: "clocks")
+
+    static func begin(_ name: StaticString) -> OSSignpostIntervalState {
+        signposter.beginInterval(name)
+    }
+    static func end(_ name: StaticString, _ state: OSSignpostIntervalState) {
+        signposter.endInterval(name, state)
+    }
+    static func event(_ name: StaticString) {
+        signposter.emitEvent(name)
+    }
+}

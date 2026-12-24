@@ -62,6 +62,8 @@ final class Agent: ObservableObject {
     private var textRefused = false
 
     private var queue: [[ToolCall]] = []
+    /// Model clock: response sent -> next tool calls arrive.
+    private var modelClock: OSSignpostIntervalState?
     /// Fast-path fires (key -> when), for deduping the model's repeat.
     private var instantFired: [String: Date] = [:]
     private var instantCount = 0
@@ -655,6 +657,7 @@ final class Agent: ObservableObject {
             if heardIsOld { instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 } }
             heardText = heardIsOld ? text : heardText + text
             heardIsOld = false
+            gate.tailSeconds = Endpoint.tail(for: heardText)
             halt.heardWords(at: Self.now)
             fastPath(heardText)
             // Speech too quiet for the local detector still deserves a fresh look.
@@ -680,6 +683,7 @@ final class Agent: ObservableObject {
             if Settings.screenText { overlay.hideCaption(after: Overlay.readingSeconds(saidText)) }
             if hangUpAfterReply { hangUpOnceQuiet() }
         case .toolCalls(let calls):
+            if let modelClock { Clocks.end("model", modelClock); self.modelClock = nil }
             saidIsOld = true
             heardIsOld = true
             if !taskRunning {
@@ -729,6 +733,7 @@ final class Agent: ObservableObject {
             pending.append(action)
         }
         if detector.isSpeech {
+            Clocks.event("speech")
             // Walk AX while they talk (throttled inside), so a named
             // click resolves from cache the moment the command lands.
             toolbox.prefetchAX()
@@ -806,6 +811,8 @@ final class Agent: ObservableObject {
     /// user is still talking. Fires queue through the same worker as
     /// model batches, so steps stay serial and Esc still stops them.
     private func fastPath(_ partial: String) {
+        let clock = Clocks.begin("partial")
+        defer { Clocks.end("partial", clock) }
         let began = Date()
         defer {
             let ms = Date().timeIntervalSince(began) * 1000
@@ -981,6 +988,7 @@ final class Agent: ObservableObject {
         }
         log.info("took \(Date().timeIntervalSince(began), format: .fixed(precision: 2), privacy: .public) s")
         client.sendToolResponses(wanted)
+        modelClock = Clocks.begin("model")
         if hangUpAfterReply {
             // In case no goodbye comes.
             Task { [weak self] in

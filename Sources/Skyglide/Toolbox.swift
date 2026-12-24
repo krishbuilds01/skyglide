@@ -60,6 +60,16 @@ final class Toolbox {
     private var pendingRegion: CGRect?
     /// Field text a clear_first type replaced, for undo capture.
     private var capturedFieldText: String?
+    /// Last approved confirm, for the irreversibility tier gate: a
+    /// confirm-tier action (Send/Pay/Delete/trash/…) runs only within
+    /// 3 min of the user approving, enforced here not just prompted.
+    private var confirmApprovedAt = Date.distantPast
+    /// Where observe tends to land next (TransitionCache), and the
+    /// window whose cached controls survive the predicted switch.
+    private var transitions = TransitionCache()
+    private var lastObserveKey = ""
+    private var predictedWindow = ""
+
 
     func takePendingRegion() -> CGRect? {
         defer { pendingRegion = nil }
@@ -231,8 +241,11 @@ final class Toolbox {
     /// only, and remembers the next likely control for parking.
     private func storeCache(app: String, window: String, refs: [ElementRef]) {
         if window != cacheWindow {
-            // Window changed: every centre from the old window is stale.
-            elementCache = elementCache.filter { $0.value.window == window }
+            // Window changed: centres from the old window are stale,
+            // except the predicted next window's (transition cache).
+            elementCache = elementCache.filter {
+                $0.value.window == window || $0.value.window == predictedWindow
+            }
             cacheWindow = window
         }
         elementCache = elementCache.filter { $0.value.app != app }
@@ -333,6 +346,11 @@ final class Toolbox {
     /// retargets the glide mid-flight with velocity intact.
     func notePartial(_ text: String, busy: Bool) {
         prefetchAX()
+        // Speculative prefetch during speech: a browser-bound partial
+        // warms the CDP socket in parallel with the sentence.
+        let lower = text.lowercased()
+        if ["chrome", "browser", "youtube", "google", "search", "website", "play"]
+            .contains(where: lower.contains) { Browser.warm() }
         guard !busy, let label = Instant.clickCandidate(text),
               let hit = resolveCached(label, allowPrefix: true) else { return }
         let centre = Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds)
@@ -575,6 +593,16 @@ final class Toolbox {
         guard AXIsProcessTrusted() else {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
         }
+        switch Tiers.classify(call, frontApp: currentApp) {
+        case .never:
+            throw ActionError("Refused: that action is never run (shell/erase/shutdown/keychain). Do it by hand if you meant it.")
+        case .confirm where Date().timeIntervalSince(confirmApprovedAt) > 180:
+            throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
+        default:
+            break
+        }
+        let actionClock = Clocks.begin("action")
+        defer { Clocks.end("action", actionClock) }
         before = nil
         pendingBefore = nil
         clickVerify = nil
@@ -753,6 +781,12 @@ final class Toolbox {
         case "open_app":
             let name = try text(args, "name")
             await look()
+            // Programmatic before clicking: known Settings panes open
+            // by URL scheme, no sidebar hunt through the AX tree.
+            if let route = Programmatic.route(name),
+               NSWorkspace.shared.open(route) {
+                return "Opened \(name) settings"
+            }
             return try await computer.openApp(name)
         case "tile_windows": return Tiling.tile(layout: try text(args, "layout"), app: args["app"] as? String)
         case "show_desktop":
@@ -771,7 +805,10 @@ final class Toolbox {
                                      size: (args["size"] as? String) ?? "normal",
                                      seconds: number(args, "seconds") ?? 0)
         case "clear_annotations": overlay.clearAnnotations(); return "cleared"
-        case "confirm": return await overlay.confirm(try text(args, "message")) ? "approved" : "cancelled"
+        case "confirm":
+            let approved = await overlay.confirm(try text(args, "message"))
+            if approved { confirmApprovedAt = Date() }
+            return approved ? "approved" : "cancelled"
         case "list_files": return try Files.list(try text(args, "path"))
         case "find_files": return Files.find(try text(args, "name"), in: (args["path"] as? String) ?? "~")
         case "move_file": return try Files.move(try text(args, "from"), to: try text(args, "to"))
@@ -794,7 +831,7 @@ final class Toolbox {
             return "Copied"
         case "apple_script": return try appleScript(try text(args, "script"))
         case "browser_open": return try await Browser.open(try text(args, "url"))
-        case "browser_read": return try await Browser.read()
+        case "browser_read": return try await Browser.readDiff()
         case "browser_click": return try await Browser.click(try text(args, "label"))
         case "browser_type": return try await Browser.type(try text(args, "text"), into: args["field"] as? String)
         case "save_routine": return Routines.save(try text(args, "name"), try text(args, "steps"))
@@ -874,6 +911,8 @@ final class Toolbox {
 
     /// Returns once the screen has reacted and come to rest, or at the limit.
     private func settle(after call: ToolCall) async throws {
+        let clock = Clocks.begin("settle")
+        defer { Clocks.end("settle", clock) }
         let (baseQuiet, baseLimit) = Self.settling(after: call)
         let scale = Settings.speedMode.settleScale
         let (quiet, limit) = (baseQuiet * scale, baseLimit * scale)
@@ -925,6 +964,8 @@ final class Toolbox {
     /// the AX tree did not change (possible miss), or the model asked to
     /// look. A rich, changed AX tree is exact and cheaper than any picture.
     func observe(after call: ToolCall) async throws -> (frame: Frame?, facts: [String: Any], needsPicture: Bool) {
+        let clock = Clocks.begin("observe")
+        defer { Clocks.end("observe", clock) }
         let display = Screen.displayUnderPointer()
         bounds = CGDisplayBounds(display)
 
@@ -1041,8 +1082,20 @@ final class Toolbox {
             // No picture went out, so no badge is on screen to click.
             lastMarks = [:]
         }
+        // Observation chunking: clickable first under a char budget,
+        // omitted count stated; the click cache keeps everything.
+        let chunked = Observation.chunk(elementLines)
         var facts: [String: Any] = ["app": currentApp, "focused": focus.field ?? "nothing",
-                                    "elements": elementLines]
+                                    "elements": chunked.kept]
+        if chunked.omitted > 0 {
+            facts["elements_omitted"] = "\(chunked.omitted) more (mostly static text); look_again or click_named by exact label"
+        }
+        transitions.record(from: lastObserveKey, to: snapKey)
+        lastObserveKey = snapKey
+        if let next = transitions.predict(from: snapKey) {
+            predictedWindow = String(next.split(separator: "|", maxSplits: 1).last ?? "")
+            facts["predicted_next"] = next
+        }
         if !changedLines.isEmpty { facts["changed"] = changedLines }
         if let marksNote { facts["marks"] = marksNote }
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
@@ -1250,6 +1303,30 @@ final class Toolbox {
         let allowed = ["Calendar", "Reminders", "Notes", "Mail", "Finder", "Music", "Spotify"]
         guard allowed.contains(where: { source.contains($0) }) else {
             throw ActionError("AppleScript is only for Calendar, Reminders, Notes, Mail, Finder, Music, Spotify")
+        }
+        // sdef check: script only apps that publish a scripting
+        // definition; anything else fails fast toward the UI path.
+        if let app = allowed.first(where: { source.contains($0) }),
+           let url = Computer.findApp(app),
+           !Programmatic.isScriptable(appURL: url) {
+            throw ActionError("\(app) publishes no scripting definition (sdef); use click_named/type in its window instead")
+        }
+        if Programmatic.isJXA(source) {
+            // JXA: same allowlist, JavaScript syntax via osascript.
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-l", "JavaScript", "-e", String(source.dropFirst(5))]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            try process.run()
+            process.waitUntilExit()
+            let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard process.terminationStatus == 0 else {
+                throw ActionError(out.isEmpty ? "JXA failed" : out)
+            }
+            return out.isEmpty ? "done" : out
         }
         var error: NSDictionary?
         let result = NSAppleScript(source: source)?.executeAndReturnError(&error)

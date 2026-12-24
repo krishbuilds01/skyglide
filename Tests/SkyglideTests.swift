@@ -1001,3 +1001,63 @@ import Testing
         #expect(!Toolbox.changesNothing.contains("click_mark"))
     }
 }
+
+@Suite struct FindsTests {
+    @Test func endpointHeuristicHoldsDanglingAndFlushesFinished() {
+        #expect(Endpoint.score("open chrome and") < 0.3)
+        #expect(Endpoint.tail(for: "open chrome and") == 1.4)
+        #expect(Endpoint.score("open youtube.") > 0.8)
+        #expect(Endpoint.tail(for: "scroll down now") == 0.45)
+        #expect(Endpoint.tail(for: "search for lofi beats") == 0.8)
+        #expect(!SmartTurn.isAvailable || SmartTurn.modelURL.path.contains("smart-turn"))
+    }
+
+    @Test func tiersGateDangerousAndNeverShell() {
+        func call(_ name: String, _ args: [String: Any] = [:]) -> ToolCall {
+            ToolCall(id: "t", name: name, args: args)
+        }
+        #expect(Tiers.classify(call("click_named", ["label": "Send"])) == .confirm)
+        #expect(Tiers.classify(call("click_named", ["label": "Settings"])) == .reversible)
+        #expect(Tiers.classify(call("browser_click", ["label": "Place order"])) == .confirm)
+        #expect(Tiers.classify(call("trash_file", ["path": "~/x"])) == .confirm)
+        #expect(Tiers.classify(call("apple_script", ["script": "tell application \"Finder\" to do shell script \"rm -rf /\""])) == .never)
+        #expect(Tiers.classify(call("type", ["text": "hi", "press_enter": true]), frontApp: "WhatsApp") == .confirm)
+        #expect(Tiers.classify(call("type", ["text": "lofi", "press_enter": true]), frontApp: "Chrome") == .reversible)
+        #expect(Tiers.classify(call("scroll", ["direction": "down"])) == .reversible)
+    }
+
+    @Test func observationChunkKeepsClickableFirst() {
+        let lines = (0..<40).map { "StaticText \"filler \($0) padding padding\"" }
+            + ["Button \"Send\" @900,900"]
+        let chunked = Observation.chunk(lines, budget: 300)
+        #expect(chunked.kept.contains { $0.contains("Send") })
+        #expect(chunked.omitted > 0)
+        #expect(chunked.kept.count + chunked.omitted == lines.count)
+    }
+
+    @Test func cdpDiffCompressesSamePage() {
+        let read = "Title | https://example.com\nbody\nClickable: Home | Save | Mute"
+        #expect(CDPDiff.url(in: read) == "https://example.com")
+        #expect(CDPDiff.labels(in: read) == ["Home", "Save", "Mute"])
+        #expect(CDPDiff.compress(old: ["Home", "Save"], new: ["Home", "Send"]) == ["+ Send", "- Save"])
+        #expect(CDPDiff.compress(old: [], new: ["Home"]) == nil)
+    }
+
+    @Test func transitionCacheNeedsTwoSightings() {
+        var cache = TransitionCache()
+        cache.record(from: "Chrome|Inbox", to: "Chrome|Compose")
+        #expect(cache.predict(from: "Chrome|Inbox") == nil)
+        cache.record(from: "Chrome|Inbox", to: "Chrome|Compose")
+        #expect(cache.predict(from: "Chrome|Inbox") == "Chrome|Compose")
+        cache.record(from: "Chrome|Compose", to: "Chrome|Compose")
+        #expect(cache.predict(from: "Chrome|Compose") == nil)
+    }
+
+    @Test func programmaticRoutesSettingsPanesOnly() {
+        #expect(Programmatic.route("wifi settings")?.scheme == "x-apple.systempreferences")
+        #expect(Programmatic.route("bluetooth") != nil)
+        #expect(Programmatic.route("chrome") == nil)
+        #expect(Programmatic.isJXA("//jxa Application('Notes')"))
+        #expect(!Programmatic.isJXA("tell application \"Notes\""))
+    }
+}

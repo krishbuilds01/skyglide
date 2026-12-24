@@ -336,6 +336,39 @@ enum Browser {
         return try await read()
     }
 
+    private static var lastWarm = Date.distantPast
+    private static var lastRead: (url: String, labels: [String])?
+    private static let readLock = NSLock()
+
+    /// Speculative prefetch during speech: wake the CDP socket while
+    /// the user is still naming a site, so browser_open/read does not
+    /// pay connect + target-list on the command. Throttled, fail-soft.
+    static func warm() {
+        guard Date().timeIntervalSince(lastWarm) > 5 else { return }
+        lastWarm = Date()
+        Task { _ = try? await eval("location.href") }
+    }
+
+    /// browser_read, compressed: same page as last time returns the
+    /// clickable diff (+added/-gone) and a text head, not every label
+    /// again. New page or heavy churn returns the full read.
+    static func readDiff() async throws -> String {
+        let full = try await read()
+        let url = CDPDiff.url(in: full)
+        let labels = CDPDiff.labels(in: full)
+        readLock.lock()
+        let previous = lastRead
+        lastRead = (url, labels)
+        readLock.unlock()
+        guard let previous, previous.url == url,
+              let diff = CDPDiff.compress(old: previous.labels, new: labels)
+        else { return full }
+        let head = full.split(separator: "\n").prefix(2).joined(separator: "\n")
+        return head + "\nClickable changed: "
+            + (diff.isEmpty ? "nothing" : diff.joined(separator: " | "))
+            + "\n(\(labels.count) clickable total; browser_click by exact label as before)"
+    }
+
     static func read() async throws -> String {
         // Same page text + Clickable labels JS as shared/perf.js.
         try await eval(#"""

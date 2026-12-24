@@ -292,7 +292,9 @@ struct MicGate {
     /// Sent ahead of the first sound, so words don't lose their beginning.
     private static let leadIn = 0.5
     /// Well past the server's own end-of-turn silence, which needs to hear the pause.
-    private static let tail = 1.0
+    /// Adaptive (Endpoint): finished sentences flush at 0.45 s, dangling
+    /// ones hold 1.4 s; flat 1.0 s was both slow and occasionally early.
+    var tailSeconds = 1.0
     /// The server hangs up after 120 seconds without a message.
     private static let keepAliveEvery = 60.0
 
@@ -305,7 +307,7 @@ struct MicGate {
         let duration = Double(chunk.count / 2) / 16000
         quietTime = isSound ? 0 : quietTime + duration
         if isOpen {
-            guard quietTime >= Self.tail else { return .send([chunk]) }
+            guard quietTime >= tailSeconds else { return .send([chunk]) }
             isOpen = false
             quietTime = 0
             return .endStream

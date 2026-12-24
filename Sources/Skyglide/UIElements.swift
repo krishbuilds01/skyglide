@@ -53,6 +53,18 @@ enum UIElements {
     /// for all of them; set on an app it would leave its controls at the default of 6 seconds.
     private static let limitWaiting: Void = { _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.08) }()
 
+    /// Electron/Chromium apps keep their tree empty until asked:
+    /// AXManualAccessibility builds it, AXEnhancedUserInterface is the
+    /// Chromium variant; non-Electron apps refuse both, silently.
+    /// Attributes themselves are read batched, one
+    /// AXUIElementCopyMultipleAttributeValues round trip per element
+    /// (Node below), never one question per attribute.
+    static func enableTree(_ app: AXUIElement) {
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    }
+
     private static func application(_ pid: pid_t) -> AXUIElement {
         limitWaiting
         return AXUIElementCreateApplication(pid)
@@ -66,8 +78,7 @@ enum UIElements {
 
     static func readDetailed(pid: pid_t, in bounds: CGRect) -> [ElementRef] {
         let app = application(pid)
-        // Electron apps only build their accessibility tree when asked.
-        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        enableTree(app)
         let focused: AXUIElement? = attribute(kAXFocusedWindowAttribute, of: app)
 
         let deadline = Date().addingTimeInterval(timeBudget)
@@ -137,6 +148,7 @@ enum UIElements {
     /// Blocking; call off the main thread.
     static func focus(pid: pid_t, lookingFor text: String? = nil) -> Focus {
         let app = application(pid)
+        enableTree(app)
         var focus = Focus()
         if let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) { focus.window = Node(window).label }
         if let element: AXUIElement = attribute(kAXFocusedUIElementAttribute, of: app) {
