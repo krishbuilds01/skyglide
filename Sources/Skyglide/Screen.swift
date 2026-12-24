@@ -115,8 +115,10 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
         var found: [ScreenElement] = []
         for result in request.results ?? [] {
             if found.count >= 80 { break }
-            guard let text = result.topCandidates(1).first?.string else { continue }
+            guard let text = result.topCandidates(1).first?.string,
+                  !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             let box = result.boundingBox // 0...1, from the bottom left
+            guard box.midX.isFinite, box.midY.isFinite else { continue }
             found.append(ScreenElement(role: "Text", label: String(text.prefix(60)),
                                  x: Int((box.midX * Screen.normalizedMax).rounded()), y: Int(((1 - box.midY) * Screen.normalizedMax).rounded())))
         }
@@ -142,6 +144,7 @@ struct Settling {
 
     /// `time` counts from the end of the action.
     mutating func isDone(_ glimpse: [UInt8], at time: Double) -> Bool {
+        guard time.isFinite, limit.isFinite else { return true }
         if Frame.changed(glimpse, last) { (last, lastChange) = (glimpse, time) }
         // Once reacted, the before-scan can never change the answer;
         // most polls run in that state and paid both scans anyway.
@@ -216,7 +219,13 @@ enum Screen {
     @MainActor private static func picture(of display: CGDirectDisplayID, area: CGRect? = nil, maxSide: CGFloat, showsCursor: Bool) async throws -> CGImage {
         // Cheap integer key: debugDescription of the rect per capture
         // built a formatted string just to look up a dictionary.
-        let key = "\(display)|\(Int(area?.minX ?? -1)),\(Int(area?.minY ?? -1)),\(Int(area?.width ?? -1))x\(Int(area?.height ?? -1))|\(Int(maxSide.isFinite ? maxSide : -1))|\(showsCursor)"
+        // Fractional areas truncated to the same key shared the wrong
+        // capture; NaN trapped the Int conversion outright.
+        func part(_ v: CGFloat?) -> String {
+            guard let v, v.isFinite else { return "-1" }
+            return String(Int((v * 2).rounded()))
+        }
+        let key = "\(display)|\(part(area?.minX)),\(part(area?.minY)),\(part(area?.width))x\(part(area?.height))|\(part(maxSide.isFinite ? maxSide : nil))|\(showsCursor)"
         if let running = inFlight[key] { return try await running.value }
         let task = Task { // inherits MainActor isolation
             try await takePicture(of: display, area: area, maxSide: maxSide, showsCursor: showsCursor)
@@ -232,8 +241,8 @@ enum Screen {
             let scale = min(CGFloat(filter.pointPixelScale), maxSide / max(area.width, area.height))
             let config = SCStreamConfiguration()
             config.sourceRect = area.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
-            config.width = Int(area.width * scale)
-            config.height = Int(area.height * scale)
+            config.width = max(1, Int(area.width * scale))
+            config.height = max(1, Int(area.height * scale))
             config.showsCursor = showsCursor
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         }
@@ -250,8 +259,9 @@ enum Screen {
     }
 
     static func toScreen(x: Double, y: Double, in bounds: CGRect) -> CGPoint {
-        let nx = min(max(CGFloat(x), 0), normalizedMax) / normalizedMax
-        let ny = min(max(CGFloat(y), 0), normalizedMax) / normalizedMax
+        // NaN slipped through min/max into a NaN click point.
+        let nx = x.isFinite ? min(max(CGFloat(x), 0), normalizedMax) / normalizedMax : 0.5
+        let ny = y.isFinite ? min(max(CGFloat(y), 0), normalizedMax) / normalizedMax : 0.5
         return CGPoint(x: bounds.minX + (nx * (bounds.width - 1)).rounded(),
                        y: bounds.minY + (ny * (bounds.height - 1)).rounded())
     }
@@ -259,6 +269,8 @@ enum Screen {
     /// The very corner of a screen can be set to open Quick Note, Mission Control and the like.
     /// A few points further in is still on anything that sits there.
     static func avoidingHotCorner(_ point: CGPoint, in bounds: CGRect) -> CGPoint {
+        guard point.x.isFinite, point.y.isFinite,
+              bounds.width > 12, bounds.height > 12 else { return point }
         let margin: CGFloat = 5
         let inner = bounds.insetBy(dx: margin, dy: margin)
         let x = min(max(point.x, inner.minX), inner.maxX - 1), y = min(max(point.y, inner.minY), inner.maxY - 1)
@@ -271,7 +283,7 @@ enum Screen {
         // off-screen control) must not become a 1004 the click then
         // clamps back onto a different spot than the label promised.
         func axis(_ v: CGFloat, _ origin: CGFloat, _ size: CGFloat) -> Int {
-            guard size > 1 else { return 0 }
+            guard size > 1, v.isFinite, origin.isFinite, size.isFinite else { return 0 }
             return Int(min(normalizedMax, max(0, (v - origin) / (size - 1) * normalizedMax)).rounded())
         }
         return (axis(point.x, bounds.minX, bounds.width), axis(point.y, bounds.minY, bounds.height))

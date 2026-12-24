@@ -64,8 +64,10 @@ extension Frame {
             // the control itself stays visible.
             let cx = CGFloat(mark.element.x) / Screen.normalizedMax * CGFloat(width)
             let cy = CGFloat(height) - CGFloat(mark.element.y) / Screen.normalizedMax * CGFloat(height)
-            let rect = CGRect(x: min(max(cx - badge.width / 2, 1), CGFloat(width) - badge.width - 1),
-                              y: min(max(cy + fontSize * 0.3, 1), CGFloat(height) - badge.height - 1),
+            // Tiny frames: width - badge - 1 went negative and the
+            // badge drew off-canvas.
+            let rect = CGRect(x: min(max(cx - badge.width / 2, 1), max(1, CGFloat(width) - badge.width - 1)),
+                              y: min(max(cy + fontSize * 0.3, 1), max(1, CGFloat(height) - badge.height - 1)),
                               width: badge.width, height: badge.height)
             let path = NSBezierPath(roundedRect: rect, xRadius: badge.height / 2,
                                     yRadius: badge.height / 2)

@@ -243,17 +243,22 @@ enum Tiers {
             // Enter in a chat/mail box sends; Enter in a search box
             // just searches. Only the former needs the gate.
             let enters = call.args["press_enter"] as? Bool == true
+                || (call.args["press_enter"] as? String)?.lowercased() == "true"
             let app = frontApp.lowercased()
             return enters && messagingApps.contains(where: app.contains)
                 ? .confirm : .reversible
         case "hotkey", "press_key":
+            // "cmd + enter" / "command+return" dodged the exact match.
             let keys = Instant.clean(
                 (call.args["keys"] as? String)
                     ?? (call.args["key"] as? String) ?? "")
-            if keys == "cmd+enter" || keys == "cmd+return" { return .confirm }
+                .replacingOccurrences(of: " ", with: "")
+                .replacingOccurrences(of: "command", with: "cmd")
+                .replacingOccurrences(of: "return", with: "enter")
+            if keys == "cmd+enter" { return .confirm }
             // Plain Enter in a chat/mail box sends, same as type+enter.
             let app = frontApp.lowercased()
-            return (keys == "enter" || keys == "return")
+            return keys == "enter"
                 && messagingApps.contains(where: app.contains)
                 ? .confirm : .reversible
         default:
@@ -278,11 +283,14 @@ enum ToolResult {
         // first word was the batch's quiet tax (bench/cont6-mac.js).
         var result = raw[...]
         while let first = result.first, first.isWhitespace { result = result.dropFirst() }
-        while let last = result.last, last.isWhitespace { result = result.dropLast() }
-        // Exact only: "cancelled schedule …" is a success.
-        if result.utf8.count <= 9 {
-            let whole = result.lowercased()
-            if whole == "cancelled" || whole == "canceled" { return true }
+        // Exact only: "cancelled schedule …" is a success. Trailing
+        // trim only matters for that short check; scanning a huge
+        // trailing-whitespace tail per result was waste.
+        if result.utf8.count <= 64 {
+            var whole = result
+            while let last = whole.last, last.isWhitespace { whole = whole.dropLast() }
+            let lowered = whole.lowercased()
+            if lowered == "cancelled" || lowered == "canceled" { return true }
         }
         let head = result.prefix(32)
         // Already-lowercase heads (the norm) skip the lowercased copy.
@@ -303,6 +311,7 @@ enum ToolResult {
 enum Observation {
     static func chunk(_ lines: [String], budget: Int = 2600)
         -> (kept: [String], omitted: Int) {
+        guard budget > 0 else { return ([], lines.count) }
         func rank(_ line: String) -> Int {
             // Marked lines start "[3] StaticText …": rank by the role.
             // Substring view, no copied/trimmed string per line.
@@ -351,6 +360,9 @@ enum CDPDiff {
         // label twice on every browser_read.
         var out: [String] = []
         var rest = readOutput[range.upperBound...]
+        // Labels end at the line end; following sections were
+        // swallowed into the last label.
+        if let nl = rest.firstIndex(of: "\n") { rest = rest[..<nl] }
         while true {
             let cut = rest.range(of: " | ")
             var piece = cut.map { rest[..<$0.lowerBound] } ?? rest
@@ -427,6 +439,13 @@ struct TransitionCache {
             order.append(from)
             if order.count > Self.cap {
                 counts.removeValue(forKey: order.removeFirst())
+            }
+        }
+        if var inner = counts[from], inner[to] == nil, inner.count >= 16 {
+            // Keep the strongest destinations; inner map was unbounded.
+            if let weakest = inner.min(by: { $0.value < $1.value }) {
+                inner.removeValue(forKey: weakest.key)
+                counts[from] = inner
             }
         }
         counts[from, default: [:]][to, default: 0] += 1
@@ -541,6 +560,7 @@ enum Programmatic {
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
     static func route(_ name: String) -> URL? {
         var key = Instant.clean(name)
+        if key == "system settings" || key == "settings" { key = "general" }
         // "wifi settings preferences": strip until none is left.
         var stripped = true
         while stripped {
@@ -555,7 +575,8 @@ enum Programmatic {
     }
 
     static func isJXA(_ script: String) -> Bool {
-        script.hasPrefix("//jxa")
+        script.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased().hasPrefix("//jxa")
     }
 
     /// An app is scriptable when its bundle carries an .sdef (the

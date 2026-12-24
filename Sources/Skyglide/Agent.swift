@@ -90,6 +90,7 @@ final class Agent: ObservableObject {
     /// First frame, captured while the setup handshake runs so ready
     /// does not pay capture serially before the model can see.
     private var prewarmFrame: (frame: Frame, at: Date)?
+    private var connectGeneration = 0
     /// The last picture sent on the video stream of this connection.
     private var sentFingerprint: [UInt8] = []
     private var lastFrameAt = Date.distantPast
@@ -331,9 +332,13 @@ final class Agent: ObservableObject {
         if phase == .ready { sendTyped() }
     }
 
+    private var sendingTyped = false
     private func sendTyped() {
+        guard !sendingTyped else { return }
+        sendingTyped = true
         let client = client
         Task {
+            defer { sendingTyped = false }
             // A task stopped for this still has to report back first.
             await worker?.value
             await sendFrame()
@@ -360,7 +365,10 @@ final class Agent: ObservableObject {
         // One agent at a time: hybrid typed commands used to run local
         // tools interleaved with a live Gemini batch. Queue, don't race.
         guard !localBusy, worker == nil else {
-            if localQueue.count < 3 { localQueue.append(task) }
+            guard localQueue.count < 3 else {
+                return overlay.showCaption("Three tasks already queued — wait for one to finish.", for: 4)
+            }
+            localQueue.append(task)
             return overlay.showCaption("Queued — runs when the current task finishes.", for: 4)
         }
         onTask?()
@@ -479,11 +487,14 @@ final class Agent: ObservableObject {
         voiceOutputChanged()
     }
 
+    private static let silence = Data(count: 32000)
     private func beQuiet() {
         quiet = true
         // Silence keeps the connection alive and lets due reconnects happen, as the mic would.
+        // Cached: a fresh 32 KB buffer + detector every second was
+        // pure allocation (bench/cont14-mac.js).
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.heard(Data(count: 32000), SpeechDetector()) }
+            MainActor.assumeIsolated { self?.heard(Self.silence, SpeechDetector()) }
         }
         RunLoop.main.add(timer, forMode: .common)
         quietTimer = timer
@@ -559,9 +570,14 @@ final class Agent: ObservableObject {
         }
         client.connect(apiKey: key, output: output, voice: Settings.voice, tools: Toolbox.declarations, resumeHandle: resumeHandle, speed: Settings.speedMode)
         prewarmFrame = nil
+        connectGeneration += 1
+        let generation = connectGeneration
         Task { [weak self] in
             guard let frame = try? await Screen.capture(Screen.displayUnderPointer()) else { return }
-            self?.prewarmFrame = (frame, Date())
+            // A capture from a dead connection landing in the next
+            // one showed the model a screen that no longer existed.
+            guard let self, self.connectGeneration == generation else { return }
+            self.prewarmFrame = (frame, Date())
         }
     }
 
@@ -663,6 +679,9 @@ final class Agent: ObservableObject {
             if speaks { audio.play(pcm) }
         case .outputText(let text):
             saidText = saidIsOld ? text : saidText + text
+            // A long reply grew without bound and every caption
+            // resize walked it; the tail is what is shown/read.
+            if saidText.count > 4000 { saidText = String(saidText.suffix(4000)) }
             saidIsOld = false
             saidAt = Date()
             heardIsOld = true
@@ -704,10 +723,15 @@ final class Agent: ObservableObject {
                 usedHands = false
                 takeover.taskStarted(at: Self.now)
             }
-            queue.append(calls)
+            // A looping model queued batches without bound; past
+            // eight the screen they were planned for is gone anyway.
+            if queue.count < 8 { queue.append(calls) }
             runNext()
         case .toolCallsCancelled(let ids):
-            cancelledCalls.formUnion(ids)
+            // Ids for batches already answered leaked into the set
+            // for the rest of the call.
+            let live = Set(running.map(\.id) + queue.joined().map(\.id))
+            cancelledCalls.formUnion(ids.filter { live.contains($0) })
             // A cancelled queued batch used to run anyway: only its
             // response was suppressed. Drop it from the queue, and
             // only interrupt the worker if it is running those calls.
@@ -825,7 +849,7 @@ final class Agent: ObservableObject {
         lastFrameAt = Date()
         // Region zoom the model asked for: send that crop upscaled by the
         // model-side resize, even if the screen itself did not change.
-        if let zoom = toolbox.takePendingRegion(),
+        if client != nil, let zoom = toolbox.takePendingRegion(),
            let jpeg = await Task.detached { frame.jpeg(crop: zoom) }.value {
             sentFingerprint = frame.fingerprint
             client?.sendText("[Zoomed region: x \(Int(zoom.minX * 999))...\(Int(zoom.maxX * 999)), y \(Int(zoom.minY * 999))...\(Int(zoom.maxY * 999)) of the full screen. Coordinates for click/type are still full-screen 0-999.]")
@@ -919,6 +943,7 @@ final class Agent: ObservableObject {
     }
 
     private func run(_ calls: [ToolCall], for client: LiveClient) async {
+        guard !calls.isEmpty else { return }
         let ids = calls.map(\.id)
         var isStopped: Bool { ids.contains { halt.reason(for: $0) != nil } }
         if !isStopped {
@@ -1020,7 +1045,11 @@ final class Agent: ObservableObject {
         // Everything streamed early (read-only batch): the final result
         // still needs its WHEN_IDLE wake-up, so resend just that one.
         if wanted.isEmpty, let last = responses.last,
-           !cancelledCalls.contains(last.id) { wanted = [last] }
+           !cancelledCalls.contains(last.id) {
+            var only = last
+            only.body["streamed"] = nil
+            wanted = [only]
+        }
         // Subtract even when nothing is wanted: an all-cancelled batch
         // used to leak its ids into the set for the rest of the call.
         cancelledCalls.subtract(ids)

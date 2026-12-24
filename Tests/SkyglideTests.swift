@@ -1871,3 +1871,53 @@ import Testing
         #expect(ended)
     }
 }
+
+@Suite struct Cont14Tests {
+    @Test func nanAndCountGuards() {
+        #expect(Computer.glideMs(distance: .nan, fast: false) == 0)
+        #expect(Computer.glideMs(distance: .infinity, fast: true) == 0)
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let p = Screen.toScreen(x: .nan, y: .infinity, in: bounds)
+        #expect(p.x.isFinite && p.y.isFinite)
+        #expect(Screen.toNormalized(CGPoint(x: CGFloat.nan, y: 10), in: bounds).x == 0)
+        var settling = Settling(quiet: 0.05, limit: .nan, before: [0])
+        #expect(settling.isDone([0], at: .nan))
+    }
+
+    @Test func keysShiftAndNumpad() throws {
+        let cap = try Keys.parse("A")
+        #expect(cap.key == "a" && cap.modifiers == ["shift"])
+        let combo = try Keys.parse("cmd+A")
+        #expect(combo.key == "a" && combo.modifiers == ["cmd"])
+        #expect(Keys.hardwareFlags(for: 76).contains(.maskNumericPad))
+        #expect(Keys.hardwareFlags(for: 123).contains(.maskNumericPad))
+    }
+
+    @Test func tiersAndResultGuards() {
+        let call = ToolCall(id: "1", name: "hotkey", args: ["keys": "cmd + enter"])
+        #expect(Tiers.classify(call) == .confirm)
+        let call2 = ToolCall(id: "2", name: "hotkey", args: ["keys": "command+return"])
+        #expect(Tiers.classify(call2) == .confirm)
+        let typed = ToolCall(id: "3", name: "type",
+                             args: ["text": "hi", "press_enter": "true"])
+        #expect(Tiers.classify(typed, frontApp: "Messages") == .confirm)
+        #expect(ToolResult.failed("  cancelled "))
+        #expect(!ToolResult.failed("cancelled schedule x"))
+        #expect(ToolResult.failed("Error: nope"))
+        #expect(!ToolResult.failed(String(repeating: "x", count: 8000)))
+    }
+
+    @Test func observationAndCdpGuards() {
+        #expect(Observation.chunk(["Button \"Save\" @1,2"], budget: 0).kept.isEmpty)
+        let labels = CDPDiff.labels(in: "Title | https://x\nClickable: Save | Cancel\nBody text")
+        #expect(labels == ["Save", "Cancel"])
+        #expect(Programmatic.isJXA("  //JXA\n1"))
+        #expect(Programmatic.route("system settings") != nil)
+    }
+
+    @Test func instantDupeWholeNumbers() {
+        let call = ToolCall(id: "9", name: "press_key",
+                            args: ["key": "enter", "times": 2.0])
+        #expect(Instant.isDupe(call, fired: ["cmd:press_key:enter:2": Date()]))
+    }
+}

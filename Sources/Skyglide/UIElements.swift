@@ -162,7 +162,11 @@ enum UIElements {
             }
             // A closed menu still lists its items; only open ones are on screen.
             if node.role == "AXMenuBarItem", !node.selected { continue }
-            queue += visibleChildren(of: element, node).map { ($0, area) }
+            // A cyclic/huge AX tree queued children without bound;
+            // the deadline only checked every 32 nodes.
+            if queue.count < 4000 {
+                queue += visibleChildren(of: element, node).map { ($0, area) }
+            }
         }
         return found
     }
@@ -207,7 +211,8 @@ enum UIElements {
             let node = Node(light: element)
             elementSignature = node.signature
             focus.element = element
-            focus.field = [String(node.role.dropFirst(2)), node.label].compactMap { $0 }.joined(separator: ": ")
+            let roleName = node.role.hasPrefix("AX") ? String(node.role.dropFirst(2)) : node.role
+            focus.field = [roleName.isEmpty ? nil : roleName, node.label].compactMap { $0 }.joined(separator: ": ")
             if let text { focus.containsText = node.contains(text) }
         }
         focus.signature = "\(focus.window ?? "")|\(elementSignature)"
@@ -292,7 +297,7 @@ enum UIElements {
             // utf8.count, not count: grapheme-counting a whole document
             // to hash its length undid the prefix cap above.
             hash ^= UInt64(text.utf8.count); hash &*= 1099511628211
-            return "\(role)|\(label)|\(hash)|\(selected)|\(focused)"
+            return "\(role)|\(label.prefix(200))|\(hash)|\(selected)|\(focused)"
         }
 
         func contains(_ text: String) -> Bool? {
@@ -306,7 +311,11 @@ enum UIElements {
             func plain(_ s: String) -> String {
                 s.filter { !$0.isWhitespace }.lowercased()
             }
-            return plain(value).contains(plain(text))
+            let wanted = plain(text)
+            // Whitespace-only text plain()s to "", and contains("")
+            // is always true: verify passed on an empty field.
+            guard !wanted.isEmpty else { return false }
+            return plain(value).contains(wanted)
         }
 
         init(_ element: AXUIElement) {
@@ -335,7 +344,9 @@ enum UIElements {
 
         static func makeLabel(role: String, isSecure: Bool, value: String?,
                               texts raw: [AnyObject]) -> String? {
-            var texts = raw.compactMap { $0 as? String }
+            // Cap before trimming: trimming a 20k-char title copied
+            // it whole to keep 80 characters.
+            var texts = raw.compactMap { ($0 as? String).map { String($0.prefix(1000)) } }
             // Field contents can be private; only plain on-screen text is read back.
             if role == "AXStaticText", let value { texts.insert(value, at: 0) }
             if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })

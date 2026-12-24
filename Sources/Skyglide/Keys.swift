@@ -78,7 +78,10 @@ enum Keys {
     static func hardwareFlags(for code: CGKeyCode) -> CGEventFlags {
         switch code {
         case 123, 124, 125, 126: return [.maskSecondaryFn, .maskNumericPad]
-        case 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90, 115, 116, 117, 119, 121: return .maskSecondaryFn
+        case 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90, 115, 116, 117, 119, 121, 114, 71: return .maskSecondaryFn
+        // Numpad keys carry the numeric-pad flag on real hardware;
+        // apps that tell numpad Enter from Return need it.
+        case 65, 67, 69, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92: return .maskNumericPad
         default: return []
         }
     }
@@ -119,11 +122,19 @@ enum Keys {
     static func parse(_ text: String) throws -> Combo {
         // One pass: split, strip, symbol-name and shifted-symbol
         // expansion used to build three intermediate arrays.
+        // A lone capital is shift+letter ("A" typed "a" before);
+        // in a combo cmd+A means cmd+a, so only the bare key shifts.
+        let bare = text.trimmingCharacters(in: .whitespaces)
+        if bare.count == 1, let stroke = stroke(for: Character(bare)),
+           stroke.shift, codes[bare.lowercased()] != nil {
+            return Combo(modifiers: ["shift"], key: bare.lowercased())
+        }
         var names: [String] = []
         for raw in text.lowercased()
             .split(separator: "+", omittingEmptySubsequences: true) {
             var name = raw.count == 1 ? String(raw)
                 : raw.replacingOccurrences(of: " ", with: "")
+                    .replacingOccurrences(of: "\t", with: "")
                     .replacingOccurrences(of: "_", with: "")
             name = symbolNames[name] ?? name
             // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1):

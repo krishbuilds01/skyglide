@@ -729,10 +729,18 @@ enum Instant {
         // Call-side values once, not re-cleaned/re-parsed per fired key.
         let mark = (call.args["keys"] ?? call.args["key"]
             ?? call.args["direction"]) as? String ?? ""
-        let extra = (call.args["times"] as? String)
-            ?? (call.args["amount"] as? String)
-            ?? (call.args["times"] as? NSNumber)?.stringValue
-            ?? (call.args["amount"] as? NSNumber)?.stringValue ?? ""
+        // Model sends times as 2.0, instant fired "2": normalise
+        // whole numbers so the dupe check can actually match.
+        func whole(_ v: Any?) -> String? {
+            if let s = v as? String { return s }
+            if let n = v as? NSNumber {
+                let d = n.doubleValue
+                return d.isFinite && abs(d) < 1_000_000 && d == d.rounded()
+                    ? String(Int(d)) : n.stringValue
+            }
+            return nil
+        }
+        let extra = whole(call.args["times"]) ?? whole(call.args["amount"]) ?? ""
         let cmdKey = "cmd:\(call.name):\(clean(mark)):\(extra)"
         let appKey = "open_app:\(clean(call.args["name"] as? String ?? ""))"
         let rawURL = call.args["url"] as? String ?? ""

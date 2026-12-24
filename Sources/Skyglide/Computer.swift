@@ -75,7 +75,7 @@ final class Computer {
     /// teleports past 800 pt instead (see `teleports`): at that distance
     /// the trail teaches nothing and only delays the click.
     nonisolated static func glideMs(distance: Double, fast: Bool) -> Double {
-        guard distance > 2 else { return 0 }
+        guard distance.isFinite, distance > 2 else { return 0 }
         let ms = 10 + 18 * log2(1 + distance / 160)
         return (min(fast ? 34 : 56, ms * (fast ? 0.62 : 1))).rounded()
     }
@@ -88,6 +88,7 @@ final class Computer {
     /// with its velocity intact, never clicks, never teleports (a
     /// speculative jump across the screen would read as a glitch).
     func retarget(to target: CGPoint) {
+        guard target.x.isFinite, target.y.isFinite else { return }
         aim(at: target, allowTeleport: false)
     }
 
@@ -105,7 +106,11 @@ final class Computer {
     /// same tick as the final move event. Screenshot/settle work runs in
     /// parallel elsewhere and is never awaited before the press.
     func moveAndClick(to target: CGPoint, button: CGMouseButton = .left, count: Int = 1) async throws {
-        for n in 1...count {
+        // count <= 0 trapped on 1...0; a NaN target glided forever.
+        guard target.x.isFinite, target.y.isFinite else {
+            throw ActionError("That point is not on any screen")
+        }
+        for n in 1...max(1, min(count, 5)) {
             try Task.checkCancellation()
             if n == 1 {
                 try await arrive(at: target, click: button) // down posted on arrival
@@ -120,6 +125,9 @@ final class Computer {
     }
 
     private func arrive(at target: CGPoint, click button: CGMouseButton?) async throws {
+        guard target.x.isFinite, target.y.isFinite else {
+            throw ActionError("That point is not on any screen")
+        }
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -288,6 +296,7 @@ final class Computer {
     }
 
     func mouseDown(at point: CGPoint) {
+        guard point.x.isFinite, point.y.isFinite else { return }
         postMouse(.leftMouseDown, at: point, button: .left)
         isHoldingMouse = true
     }
@@ -298,6 +307,8 @@ final class Computer {
     }
 
     func scroll(dx: Int, dy: Int) async throws {
+        // abs(Int.min) and dx * step overflowed on model numbers.
+        let dx = max(-20000, min(20000, dx)), dy = max(-20000, min(20000, dy))
         let steps = max(1, min(20, max(abs(dx), abs(dy)) / 60))
         var sent = (x: 0, y: 0)
         for step in 1...steps {
@@ -392,6 +403,7 @@ final class Computer {
             // One real key press per character: apps that read keys rather than text,
             // like Calculator, only see the first character of anything longer.
             let stroke = Keys.stroke(for: character)
+                ?? (character == "\t" ? (code: CGKeyCode(48), shift: false) : nil)
             let units = Array(character.utf16)
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: stroke?.code ?? 0, keyDown: down)
@@ -432,16 +444,28 @@ final class Computer {
     private func paste(_ text: String) async throws {
         flushClipboardRestore()
         let board = NSPasteboard.general
+        // A copied video was duplicated whole in memory to paste a
+        // paragraph; past ~20 MB the restore copy is not worth it.
+        var savedBytes = 0
         let saved: [[(NSPasteboard.PasteboardType, Data)]] =
             (board.pasteboardItems ?? []).map { item in
-                item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+                item.types.compactMap { type in
+                    guard let data = item.data(forType: type),
+                          savedBytes + data.count <= 20_000_000 else { return nil }
+                    savedBytes += data.count
+                    return (type, data)
+                }
             }
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         // Asks clipboard managers not to record it.
         item.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
-        board.writeObjects([item])
+        // Unchecked, a failed write pasted the user's old clipboard
+        // into the field and reported success.
+        guard board.writeObjects([item]) else {
+            throw ActionError("Couldn't put the text on the clipboard to paste it")
+        }
         let ours = board.changeCount
         // Arm the restore before waiting: Esc during the 60 ms used
         // to cancel the paste with the user's clipboard never put back.
@@ -487,8 +511,9 @@ final class Computer {
 
     func pressSystemKey(_ name: String, times: Int) async throws {
         // "volume up" / "Volume-Up" like Linux/Windows system_key.
-        var norm = name.lowercased().replacingOccurrences(of: " ", with: "_")
-            .replacingOccurrences(of: "-", with: "_")
+        var norm = name.lowercased()
+            .split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" })
+            .joined(separator: "_")
         // "volumeup" / "vol up" / "play" like Linux/Windows system_key.
         norm = Self.systemKeyAliases[norm] ?? norm
         guard let key = Self.systemKeys[norm] else { throw ActionError("Unknown key \"\(name)\"") }
@@ -678,7 +703,7 @@ final class Computer {
     static func match(_ name: String, in apps: [(plain: String, url: URL)]) -> URL? {
         // ".app" only as a suffix: replacing it anywhere mangled names
         // that merely contain it.
-        let base = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+        let base = name.lowercased().hasSuffix(".app") ? String(name.dropLast(4)) : name
         let wanted = plain(base)
         guard !wanted.isEmpty else { return nil }
         // Spoken/Windows names for Mac apps, and "code" is VS Code,
@@ -712,7 +737,9 @@ final class Computer {
     static func findApp(_ name: String) -> URL? { match(name, in: cachedApps()) }
 
     func pause(_ seconds: Double) async throws {
-        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        // NaN/negative seconds trapped the UInt64 conversion.
+        let safe = seconds.isFinite ? min(max(seconds, 0), 60) : 0
+        try await Task.sleep(nanoseconds: UInt64(safe * 1_000_000_000))
     }
 
     /// Between down and up. When the task is stopped this only gets shorter, so the up always

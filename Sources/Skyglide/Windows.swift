@@ -114,7 +114,10 @@ struct APIKeyView: View {
     @FocusState private var focused: Bool
 
     /// Pasted keys arrive with line breaks inside; keys have no spaces.
-    private var trimmed: String { key.filter { !$0.isWhitespace } }
+    private var trimmed: String {
+        // A pasted book filtered whole on every render.
+        String(key.prefix(512)).filter { !$0.isWhitespace }
+    }
 
     var body: some View {
         SetupPage(title: "Meet Skyglide", subtitle: "Talk to your Mac and it does the work.\nConnect your Gemini API key to begin.") {

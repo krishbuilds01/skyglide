@@ -310,6 +310,7 @@ final class Toolbox {
                   let width = bounds["Width"] as? Double, width > 80 else { continue }
             let x = bounds["X"] as? Double ?? 0, y = bounds["Y"] as? Double ?? 0
             let height = bounds["Height"] as? Double ?? 0
+            guard x.isFinite, y.isFinite, width.isFinite, height.isFinite else { continue }
             return "\(pid)|\(number)|\(Int(x)),\(Int(y)),\(Int(width))x\(Int(height))"
         }
         return "\(pid)|unknown"
@@ -432,7 +433,8 @@ final class Toolbox {
         var longest: (key: String, value: Cached)?
         var secondLongest = -1
         for (key, value) in elementCache where value.app == name && fresh(value) {
-            if key.hasPrefix(prefix) {
+            // Word boundary: "save" must not pre-move to "saveas".
+            if key == prefix || key.hasPrefix(prefix + " ") {
                 if shortest == nil || key.count < shortest!.key.count {
                     secondShortest = shortest?.key.count ?? Int.max
                     shortest = (key, value)
@@ -794,7 +796,13 @@ final class Toolbox {
             ? NSPasteboard.general.string(forType: .string) : nil
         let routineBefore = call.name == "save_routine"
             ? (call.args["name"] as? String).flatMap { Routines.peek($0) } : nil
-        let result = try await perform(call)
+        let result: String
+        do { result = try await perform(call) } catch {
+            // A stale capture rode into the next successful record
+            // and undo pasted it into the wrong field.
+            capturedFieldText = nil
+            throw error
+        }
         // Move/trash destinations ride in the result text ("Moved to …",
         // "… to Trash (recoverable) at …") so undo can move them back.
         var movedTo: String?
@@ -1016,7 +1024,9 @@ final class Toolbox {
                 return "error: set_clipboard text too long (max 50000 chars)"
             }
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(clip, forType: .string)
+            guard NSPasteboard.general.setString(clip, forType: .string) else {
+                return "error: couldn't write the clipboard"
+            }
             return "Copied"
         case "apple_script": return try await appleScript(try text(args, "script"))
         case "browser_open": return try await Browser.open(try text(args, "url"))
@@ -1358,14 +1368,15 @@ final class Toolbox {
     /// and window only.
     private func snapCandidates() -> [(centre: CGPoint, size: CGSize, role: String, cached: Cached)] {
         let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? currentApp
-        return elementCache.values
-            .filter { $0.app == front && (cacheWindow.isEmpty || $0.window == cacheWindow) }
-            .map { hit in
-                (Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
-                 CGSize(width: CGFloat(hit.width) / 999 * bounds.width,
-                        height: CGFloat(hit.height) / 999 * bounds.height),
-                 hit.role, hit)
-            }
+        var out: [(centre: CGPoint, size: CGSize, role: String, cached: Cached)] = []
+        for hit in elementCache.values
+        where hit.app == front && (cacheWindow.isEmpty || hit.window == cacheWindow) {
+            out.append((Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
+                        CGSize(width: CGFloat(hit.width) / 999 * bounds.width,
+                               height: CGFloat(hit.height) / 999 * bounds.height),
+                        hit.role, hit))
+        }
+        return out
     }
 
     /// Model point, magnetically snapped to the nearest AX centre when
@@ -1439,9 +1450,15 @@ final class Toolbox {
         let start = try point(args), end = try point(args, "destination_x", "destination_y")
         try await computer.move(to: start)
         computer.mouseDown(at: start)
-        try await computer.pause(0.07)
-        beginGlimpse()
-        try await computer.move(to: end)
+        do {
+            try await computer.pause(0.07)
+            beginGlimpse()
+            try await computer.move(to: end)
+        } catch {
+            // Esc mid-drag left the mouse button held down.
+            computer.mouseUp(at: Screen.pointer)
+            throw error
+        }
         computer.mouseUp(at: end)
     }
 
@@ -1543,7 +1560,19 @@ final class Toolbox {
         let file = folder.appendingPathComponent(
             "Screenshot \(Self.screenshotTime.string(from: Date())).png")
         try await Task.detached {
-            try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file, options: .withoutOverwriting)
+            // Nil representation used to report "Saved" with no file;
+            // a same-second second shot collided on the name.
+            guard let png = NSBitmapImageRep(cgImage: image)
+                .representation(using: .png, properties: [:]) else {
+                throw ActionError("Couldn't encode the screenshot as PNG")
+            }
+            do { try png.write(to: file, options: .withoutOverwriting) }
+            catch {
+                let stamp = Int(Date().timeIntervalSince1970 * 1000) % 100000
+                let alt = file.deletingLastPathComponent().appendingPathComponent(
+                    file.deletingPathExtension().lastPathComponent + " \(stamp).png")
+                try png.write(to: alt, options: .withoutOverwriting)
+            }
         }.value
         return "Saved as \(file.lastPathComponent) in the folder \(folder.lastPathComponent)"
     }
@@ -1566,7 +1595,10 @@ final class Toolbox {
             throw ActionError("\(app) publishes no scripting definition (sdef); use click_named/type in its window instead")
         }
         if Programmatic.isJXA(source) {
-            let script = String(source.dropFirst(5))
+            // Marker may be indented/upper-case now (isJXA); drop
+            // through it, not a fixed 5 chars from the start.
+            let script = source.range(of: "//jxa", options: .caseInsensitive)
+                .map { String(source[$0.upperBound...]) } ?? source
             return try await withCheckedThrowingContinuation { continuation in
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -1667,7 +1699,12 @@ private final class CollectedOutput: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = Data()
     func append(_ chunk: Data) {
-        lock.lock(); buffer.append(chunk); lock.unlock()
+        lock.lock()
+        // A script printing forever grew memory without bound.
+        if buffer.count < 262_144 {
+            buffer.append(chunk.prefix(262_144 - buffer.count))
+        }
+        lock.unlock()
     }
     var data: Data {
         lock.lock(); defer { lock.unlock() }

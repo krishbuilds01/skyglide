@@ -43,7 +43,11 @@ enum Browser {
                let url = URL(string: cached.url) {
                 return url
             }
+            // 200 attempts x 2 s target timeouts could stall a
+            // browser tool for minutes; 12 s total is the budget.
+            let deadline = Date().addingTimeInterval(12)
             for attempt in 0..<200 {
+                if Date() > deadline { break }
                 if let page = await Browser.targets()?.first(where: {
                     ($0["type"] as? String) == "page" &&
                     !(($0["url"] as? String) ?? "").hasPrefix("devtools:") &&
@@ -83,7 +87,7 @@ enum Browser {
                 t.resume()
                 task = t
             }
-            nextId += 1
+            nextId = nextId >= 1_000_000 ? 1 : nextId + 1
             let id = nextId
             let request: [String: Any] = ["id": id, "method": "Runtime.evaluate",
                 "params": ["expression": js, "returnByValue": true, "awaitPromise": true]]

@@ -179,6 +179,15 @@ final class Overlay {
     /// the middle elided, instead of a fixed panel clipping the end
     /// (where the amount/recipient usually sits).
     static func confirmMessage(_ message: String) -> String {
+        // Head+tail only: trimming/counting a huge message whole
+        // to keep 880 chars was waste; short ones pass through.
+        if message.count > 2000 {
+            let head = String(message.prefix(700))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = String(message.suffix(400))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return String(head.prefix(600)) + " … " + String(tail.suffix(280))
+        }
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > 900 else { return trimmed }
         return String(trimmed.prefix(600)) + " … " + String(trimmed.suffix(280))
