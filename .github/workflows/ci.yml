@@ -53,6 +53,7 @@ jobs:
           node --test shared/displays.test.js
           node --test shared/speech.test.js
           node --test shared/wake.test.js
+          node --test shared/audio.test.js
           node --test docs/counter/worker.test.js
           node bench/bench.js
           node bench/tasks.js --pure

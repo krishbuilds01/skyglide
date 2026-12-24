@@ -206,6 +206,74 @@ async function main() {
       /Connecting|Connection failed|Reconnecting|check key/.test(connStatus), connStatus);
     await ev("disconnect();document.getElementById('key').value='';require('electron').ipcRenderer.invoke('key-set','')");
 
+    // Live connect path against a fake Gemini Live socket: setup handshake,
+    // pending typed command, toolCall -> toolResponse, cancellation,
+    // interrupted, resumable handle + goAway reconnect, mic-blocked status.
+    await ev(`window.__realWS=WebSocket;window.__realStartMic=startMic;window.__sockets=[];
+      window.WebSocket=class{constructor(url){this.url=url;this.readyState=0;this.sent=[];window.__sockets.push(this);}
+       send(d){this.sent.push(d);} close(){this.readyState=3;if(this.onclose)this.onclose();}
+       open(){this.readyState=1;this.onopen&&this.onopen();}
+       msg(o){this.onmessage&&this.onmessage({data:JSON.stringify(o)});}};`);
+    await ev("document.getElementById('key').value='test-key';startMic=()=>{};" +
+      "document.getElementById('connect').click();document.getElementById('connect').click()");
+    await sleep(300);
+    check('double-click Connect = one socket, second click cancels',
+      await ev("window.__sockets.length") === 1 &&
+      /mic off/.test(await ev("document.getElementById('status').textContent")),
+      'sockets=' + await ev("window.__sockets.length"));
+    await ev("document.getElementById('connect').click()");
+    await sleep(300);
+    await ev("window.__sockets[1].open()");
+    const setup = await ev("window.__sockets[1].sent[0] || ''");
+    check('setup sent with model + tools', /gemini-4-live/.test(setup) && /functionDeclarations/.test(setup));
+    await ev("require('electron').ipcRenderer.send('command','hello sky')");
+    await sleep(200);
+    await ev("window.__sockets[1].msg({setupComplete:{}})");
+    await sleep(300);
+    check('setupComplete -> Connected + pending command sent',
+      await ev("document.getElementById('status').textContent") === 'Connected' &&
+      /hello sky/.test(await ev("window.__sockets[1].sent.join(' ')")));
+    await ev("window.__sockets[1].msg({toolCall:{functionCalls:[{id:'1',name:'set_clipboard',args:{text:'gemini-clip'}}]}})");
+    let toolResp = '';
+    for (let i = 0; i < 20 && !/toolResponse/.test(toolResp); i++) {
+      await sleep(200); toolResp = await ev("window.__sockets[1].sent.join(' ')");
+    }
+    check('toolCall runs and replies toolResponse', /toolResponse/.test(toolResp) &&
+      (await inv('get_clipboard', {})) === 'gemini-clip');
+    const sentBefore = await ev("window.__sockets[1].sent.length");
+    await ev("window.__sockets[1].msg({toolCall:{functionCalls:[" +
+      "{id:'2',name:'wait',args:{seconds:1}},{id:'3',name:'set_clipboard',args:{text:'cancelled-clip'}}]}});" +
+      "window.__sockets[1].msg({toolCallCancellation:{ids:['3']}})");
+    await sleep(1800);
+    check('cancelled toolCall never runs, no reply',
+      (await inv('get_clipboard', {})) === 'gemini-clip' &&
+      await ev("window.__sockets[1].sent.length") === sentBefore);
+    await ev("play(btoa('x'.repeat(48000)))");
+    const playing = await ev("!!playCtx");
+    await ev("window.__sockets[1].msg({serverContent:{interrupted:true}})");
+    check('interrupted stops queued voice', playing && await ev("playCtx") === null);
+    await ev("window.__sockets[1].msg({sessionResumptionUpdate:{resumable:false,newHandle:'bad-handle'}});" +
+      "window.__sockets[1].msg({sessionResumptionUpdate:{resumable:true,newHandle:'good-handle'}});" +
+      "window.__sockets[1].msg({goAway:{timeLeft:'5s'}})");
+    for (let i = 0; i < 20 && await ev("window.__sockets.length") < 3; i++) await sleep(200);
+    await ev("window.__sockets[2] && window.__sockets[2].open()");
+    await sleep(200);
+    const setup2 = await ev("window.__sockets[2]?.sent[0] || ''");
+    check('goAway reconnects with resumable handle only',
+      /good-handle/.test(setup2) && !/bad-handle/.test(setup2), setup2.slice(0, 120));
+    await ev("window.__sockets[2].msg({setupComplete:{}});disconnect();startMic=window.__realStartMic;" +
+      "navigator.mediaDevices.getUserMedia=async()=>{throw new Error('denied')};" +
+      "document.getElementById('connect').click()");
+    await sleep(300);
+    await ev("window.__sockets[3].open();window.__sockets[3].msg({setupComplete:{}})");
+    await sleep(600);
+    check('mic blocked status is shown, not overwritten',
+      /Microphone blocked/.test(await ev("document.getElementById('status').textContent")),
+      await ev("document.getElementById('status').textContent"));
+    await ev("disconnect();window.WebSocket=window.__realWS;" +
+      "document.getElementById('key').value='';require('electron').ipcRenderer.invoke('key-set','');location.reload()");
+    await sleep(1200);
+
     // Anonymous counter: off by default, exact detail text, no ping and no
     // install ID until the user turns it on; ID deleted on turn-off.
     const counterFile = path.join(home, '.skyglide-counter.json');

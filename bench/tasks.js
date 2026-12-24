@@ -232,6 +232,11 @@ async function cdpBench() {
       ? 'still forged' : 'flattened to one line', '');
   row('get_clipboard a copied book', 'whole text to model',
     'capped 8000 chars + truncated note (all platforms)', '');
+  const audio = require('../shared/audio');
+  row('double-click Connect / cancelled toolCall', '2nd session opened; cancelled batch still ran',
+    'one socket, cancel stops batch; goAway resumes, interrupted silences', '');
+  row('mic at 48kHz labelled 16kHz', 'slow-motion gibberish to model',
+    audio.resample(new Float32Array(4800), 48000, 16000).length + ' samples from 4800 (true 16kHz)', '');
 }
 
 function guiBenches() {
