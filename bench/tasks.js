@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Skyglide task bench: old vs new, timed, with hit rates. Zero deps.
-//   node bench/tasks.js [--json]
+//   node bench/tasks.js [--json] [--pure]
 // GUI flows run in Electron+Xvfb against bench/pages.js on localhost (mock
 // YouTube search/like/comment, tricky form, click grid, flaky verify-retry);
 // OLD = verbatim pre-perf injected JS + fixed waits, NEW = shared/perf.js.
@@ -158,7 +158,7 @@ function guiBenches() {
 (async () => {
   pureBenches();
   await cdpBench();
-  await guiBenches();
+  if (!process.argv.includes('--pure')) await guiBenches();
   if (process.argv.includes('--json')) return console.log(JSON.stringify(rows, null, 1));
   const w = Math.max(...rows.map((r) => r.name.length));
   console.log('Skyglide task bench — old vs new (lower ms is better)');
