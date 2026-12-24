@@ -5460,4 +5460,58 @@ import Testing
             "kal subah scratch that parso shaam 6 baje") != nil)
         #expect(Schedules.parse("whenever scratch that") == nil)
     }
+
+    @Test func cont71ChainedRestartStrikeThatReact() throws {
+        // Chained restarts: variants re-deduped one more level.
+        #expect(Instant.deduped(
+            "scroll down scroll down scroll down")
+            .contains("scroll down"))
+        #expect(Instant.deduped("open open chrome open")
+            .contains("open chrome"))
+        #expect(Instant.deduped("open chrome open open")
+            .contains("open chrome"))
+        #expect(Instant.deduped("open chr open chrome open")
+            .contains("open chrome"))
+        #expect(Instant.parseIntents(
+            "scroll down scroll down scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("open open youtube open")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "youtube youtube kholo youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        // A real second command is still not an echo chain.
+        #expect(!Instant.deduped("open chrome open youtube")
+            .contains("open chrome"))
+        // New correction markers retry on a miss only.
+        #expect(Instant.parseIntents(
+            "open react strike that open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open chrome never mind open next js")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("galat open tailwind css")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("meri galti open prisma")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("nope open react")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("arre yaar open vue js")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open spring boot")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("cancel that ruk jao"))
+        // Wake: repeated name plus cut echo still one call.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglide skyglide sky open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide sky is on") == nil)
+        // Schedules chained restart on a miss only.
+        #expect(Schedules.parse(
+            "kal subah 9 baje kal kal") != nil)
+        #expect(Schedules.parse(
+            "kal subah strike that parso shaam 6 baje") != nil)
+        #expect(Schedules.parse("whenever strike that") == nil)
+    }
 }

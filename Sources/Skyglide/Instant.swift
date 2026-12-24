@@ -628,7 +628,40 @@ enum Instant {
         "selenium": "https://www.selenium.dev",
         "turborepo": "https://turborepo.com",
         "storybook": "https://storybook.js.org",
-        "chromatic": "https://www.chromatic.com",
+                "chromatic": "https://www.chromatic.com",
+        // React/Vue/Next/Tailwind, said plainly.
+        "react": "https://react.dev",
+        "vue": "https://vuejs.org",
+        "angular": "https://angular.dev",
+        "svelte": "https://svelte.dev",
+        "nuxt": "https://nuxt.com",
+        "astro": "https://astro.build",
+        "remix": "https://remix.run",
+        "nextjs": "https://nextjs.org",
+        "nodejs": "https://nodejs.org",
+        "tailwind": "https://tailwindcss.com",
+        "prisma": "https://www.prisma.io",
+        "drizzle": "https://orm.drizzle.team",
+        "shadcn": "https://ui.shadcn.com",
+        "radix": "https://www.radix-ui.com",
+        "lottie": "https://lottiefiles.com",
+        "n8n": "https://n8n.io",
+        "hono": "https://hono.dev",
+        "fastify": "https://fastify.dev",
+        "nestjs": "https://nestjs.com",
+        "laravel": "https://laravel.com",
+        "django": "https://www.djangoproject.com",
+        "flask": "https://flask.palletsprojects.com",
+        "rails": "https://rubyonrails.org",
+        "tauri": "https://tauri.app",
+        "electron": "https://www.electronjs.org",
+        "flutter": "https://flutter.dev",
+        "dart": "https://dart.dev",
+        "kotlin": "https://kotlinlang.org",
+        "ionic": "https://ionicframework.com",
+        "capacitor": "https://capacitorjs.com",
+        "drupal": "https://www.drupal.org",
+        "joomla": "https://www.joomla.org",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -799,7 +832,15 @@ enum Instant {
         "turbo repo": "https://turborepo.com",
         "story book": "https://storybook.js.org",
         "play wright": "https://playwright.dev",
-        "web pack": "https://webpack.js.org",
+                "web pack": "https://webpack.js.org",
+        "next js": "https://nextjs.org",
+        "node js": "https://nodejs.org",
+        "nest js": "https://nestjs.com",
+        "react js": "https://react.dev",
+        "vue js": "https://vuejs.org",
+        "tailwind css": "https://tailwindcss.com",
+        "spring boot": "https://spring.io/projects/spring-boot",
+        "ruby on rails": "https://rubyonrails.org",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2503,7 +2544,7 @@ enum Instant {
     /// word that is a strict prefix of the next ("op open"),
     /// then squeeze those too. A command/search that already
     /// matched is never rewritten ("search ha ha" stays).
-    static func deduped(_ text: String) -> [String] {
+    static func deduped(_ text: String, depth: Int = 0) -> [String] {
         let words = text.split(separator: " ").map(String.init)
         guard words.count > 1 else { return [] }
         var collapsed: [String] = []
@@ -2582,7 +2623,11 @@ enum Instant {
             restarted.append(words[..<split]
                 .joined(separator: " "))
         }
-        for marker in [["scratch", "that"], ["forget", "that"],
+        for marker in [["strike", "that"], ["cancel", "that"],
+                       ["never", "mind"], ["nevermind"],
+                       ["meri", "galti"], ["galat"], ["nope"],
+                       ["nah"], ["arre", "yaar"],
+                       ["scratch", "that"], ["forget", "that"],
                        ["forget", "it"], ["bhool", "jao"],
                        ["bhool", "ja"], ["chhod", "do"],
                        ["chhodo"], ["rehne", "do"],
@@ -2614,6 +2659,20 @@ enum Instant {
             for squeezedVariant in squeezed(variant)
             where !tries.contains(squeezedVariant) {
                 tries.append(squeezedVariant)
+            }
+        }
+        // Chained restarts ("scroll down scroll down scroll
+        // down", "open open chrome open", "open chr open
+        // chrome open"): one more level on each variant.
+        // Every variant has fewer words than the text, so
+        // this ends; the cap bounds a pathological partial.
+        // Miss-only, like everything above.
+        if depth < 2 {
+            for variant in Array(tries) where tries.count < 96 {
+                for again in deduped(variant, depth: depth + 1)
+                where !tries.contains(again) {
+                    tries.append(again)
+                }
             }
         }
         return tries
