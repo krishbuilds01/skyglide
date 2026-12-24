@@ -99,6 +99,7 @@ extension Update {
 /// Reports download percentage for the update UI.
 final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
     let onPercent: (Int) -> Void
+    private var lastPercent = -1
     init(_ onPercent: @escaping (Int) -> Void) { self.onPercent = onPercent }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
