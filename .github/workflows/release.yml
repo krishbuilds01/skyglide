@@ -25,11 +25,10 @@ jobs:
             security unlock-keychain -p skyglide build.keychain
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k skyglide build.keychain
           fi
-      - name: Build Mac DMGs (Apple Silicon, Intel, universal)
+      - name: Build Mac DMGs (Apple Silicon and Intel)
         run: |
           ./scripts/make-dmg.sh arm64
           ./scripts/make-dmg.sh x86_64
-          ./scripts/make-dmg.sh universal
           ls -la dist/
       - name: Publish release
         env:
@@ -42,7 +41,6 @@ jobs:
           **Which download?**
           - **Mac, Apple Silicon (M1–M4):** \`Skyglide-$version-macOS-Apple-Silicon.dmg\`
           - **Mac, Intel:** \`Skyglide-$version-macOS-Intel.dmg\`
-          - **Mac, not sure which chip:** \`Skyglide-$version.dmg\` (universal — works on Apple Silicon and Intel)
           - **Windows 64-bit:** \`Skyglide-Windows-$version-64bit.exe\`
           - **Windows 32-bit:** \`Skyglide-Windows-$version-32bit.exe\`
 

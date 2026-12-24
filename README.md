@@ -51,8 +51,8 @@ hands-free voice control of your computer, completely free and open source.
 
 Download the **DMG for your chip** from
 [Releases](https://github.com/krishbuilds01/skyglide/releases/latest) —
-`macOS-Apple-Silicon` for M1–M4, `macOS-Intel` for Intel Macs, or the plain
-universal DMG if you're not sure (it runs on both) — drag Skyglide into
+`macOS-Apple-Silicon` for M1–M4, `macOS-Intel` for Intel Macs — drag
+Skyglide into
 Applications, and open it. The app is not notarized by Apple,
 so on first launch use right-click → **Open**, or
 System Settings → Privacy & Security → **Open Anyway**.
@@ -93,7 +93,7 @@ and feedback are exactly what this project needs most right now.
 ## Requirements
 
 - Mac: macOS 14 (Sonoma) or later — **Apple Silicon (M1–M4) and Intel**,
-  separate DMGs plus a universal one that runs on both
+  one DMG per chip
 - Windows: Windows 10/11, **64-bit and 32-bit** — portable EXE, no install
 - Free Gemini API key (no credit card, no billing)
 - Xcode Command Line Tools, only if building from source
@@ -121,7 +121,7 @@ Native Swift, no third-party dependencies.
 ```sh
 swift test             # tests
 ./scripts/build.sh     # build + install
-./scripts/make-dmg.sh  # universal DMG (arm64 / x86_64 for one chip only)
+./scripts/make-dmg.sh arm64   # Apple Silicon DMG (x86_64 for Intel)
 ```
 
 ## Credits & license

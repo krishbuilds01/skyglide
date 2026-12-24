@@ -37,7 +37,13 @@ extension Update {
     @MainActor static func install(progress: @escaping (String) -> Void = { _ in }) async -> Bool {
         guard let tag = await newer() else { return false }
         let version = String(tag.dropFirst())
-        let link = URL(string: "https://github.com/krishbuilds01/skyglide/releases/download/\(tag)/Skyglide-\(version).dmg")!
+        // Releases carry one DMG per chip; download the one for this Mac.
+        #if arch(arm64)
+        let suffix = "-macOS-Apple-Silicon"
+        #else
+        let suffix = "-macOS-Intel"
+        #endif
+        let link = URL(string: "https://github.com/krishbuilds01/skyglide/releases/download/\(tag)/Skyglide-\(version)\(suffix).dmg")!
         progress("Downloading… 0%")
         let delegate = DownloadProgress { pct in Task { @MainActor in progress("Downloading… \(pct)%") } }
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)

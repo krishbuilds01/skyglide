@@ -3,7 +3,7 @@
 #   make-dmg.sh            universal (Apple Silicon + Intel): Skyglide-<version>.dmg
 #   make-dmg.sh arm64      Apple Silicon only: Skyglide-<version>-macOS-Apple-Silicon.dmg
 #   make-dmg.sh x86_64     Intel only:         Skyglide-<version>-macOS-Intel.dmg
-# The universal name stays plain because the in-app updater downloads it.
+# The in-app updater downloads the DMG matching its chip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
