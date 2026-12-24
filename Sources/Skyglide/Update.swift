@@ -47,7 +47,8 @@ extension Update {
         progress("Downloading… 0%")
         let delegate = DownloadProgress { pct in Task { @MainActor in progress("Downloading… \(pct)%") } }
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
-        guard let (downloaded, _) = try? await session.download(from: link) else { return false }
+        guard let (downloaded, response) = try? await session.download(from: link),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
         progress("Installing…")
         // hdiutil refuses files without a .dmg extension; the download temp file has none.
         let file = URL(fileURLWithPath: "/tmp/Skyglide-update.dmg")

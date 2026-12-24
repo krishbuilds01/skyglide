@@ -119,6 +119,7 @@ struct PanelView: View {
     @State private var installing = false
     @State private var updatePhase = ""
     @State private var upToDate = false
+    @State private var updateFailed = false
     @State private var checking = false
     @State private var recording = false
     @State private var shortcut = Settings.hotKey.label
@@ -130,7 +131,7 @@ struct PanelView: View {
         VStack(spacing: 12) {
             header
             if let update {
-                Button { if !installing { showUpdate = true } } label: {
+                Button { startInstall() } label: {
                     HStack {
                         Image(systemName: "arrow.down.circle.fill")
                         Text(installing ? (updatePhase.isEmpty ? "Installing…" : updatePhase) : "Update available: \(update) — tap to install").font(.system(size: 12, weight: .semibold))
@@ -193,6 +194,12 @@ struct PanelView: View {
         } message: {
             Text("Skyglide v\(Update.current) is the latest version.")
         }
+        .alert("Couldn't install the update", isPresented: $updateFailed) {
+            Button("Open Releases") { NSWorkspace.shared.open(URL(string: "https://github.com/krishbuilds01/skyglide/releases/latest")!) }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("Download the DMG for your chip (Apple Silicon or Intel) from Releases and drag Skyglide to Applications. Your key and settings stay.")
+        }
         .alert("New version available", isPresented: $showUpdate) {
             Button("Install") { startInstall() }
             Button("Later", role: .cancel) {}
@@ -215,7 +222,7 @@ struct PanelView: View {
         updatePhase = "Downloading… 0%"
         Task {
             let ok = await Update.install { phase in updatePhase = phase }
-            if !ok { installing = false; updatePhase = "" }
+            if !ok { installing = false; updatePhase = ""; updateFailed = true }
             // On success the app relaunches; banner stays on Installing, never
             // flips back to "Update available".
         }
