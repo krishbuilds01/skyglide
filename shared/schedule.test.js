@@ -104,3 +104,14 @@ test('weekends spec lands on Saturday', () => {
   assert.equal(next.getDay(), 6);
   assert.equal(next.getHours(), 10);
 });
+
+test('routine name key shape matches save_routine (flatten, cap, lower)', () => {
+  const file = path.join(os.tmpdir(), 'skyglide-sched-' + process.pid + '-' + Math.random() + '.json');
+  const s = createSchedules(file);
+  // Stored unflattened, the due-time routine lookup missed and the
+  // scheduled routine silently never ran.
+  s.add(' Morning\n Setup ', 'daily 09:00', thu(8, 0));
+  assert.equal(s.entries[0].name, 'morning setup');
+  assert.match(s.cancel('morning  setup'), /cancelled/);
+  fs.rmSync(file, { force: true });
+});

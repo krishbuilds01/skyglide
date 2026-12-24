@@ -266,6 +266,18 @@ async function cdpBench() {
   row('schedule in 2d', 'rejected, only m/h units', 'parses (all platforms)', '');
   row('MCP cancelled queued click', 'cancel ignored, click landed',
     'queued call skipped', '');
+  row('missed click observe Win/Linux', 'hint only, retry blind',
+    'picture forced + fresh controls (Mac parity)', '');
+  row('steps after end_call in batch', 'still ran after goodbye',
+    'not done, call ended (all platforms)', '');
+  row('routine name with newline/double space', 'undo deleted, schedule never fired',
+    'one key shape: undo restores, schedule fires', '');
+  row('Mac navigate localhost:3000', 'https, TLS fail on dev server',
+    'http via shared webURL check', '');
+  row('trailing sleeps Mac/Windows tools', 'pause after last press/click/scroll',
+    'between steps only; Windows type one PS call', '');
+  row('settle after failed file/browser tool', '80ms before observe picture',
+    perf.settleMs('read_file', 'balanced') + 'ms', '');
 }
 
 function guiBenches() {

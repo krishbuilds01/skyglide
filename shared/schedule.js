@@ -77,7 +77,7 @@ function createSchedules(file) {
     entries = (JSON.parse(fs.readFileSync(file, 'utf8')).entries || [])
       .filter((e) => e && typeof e.name === 'string' && parseSpec(e.spec) &&
         Number.isFinite(new Date(e.nextAt).getTime()))
-      .map((e) => ({ ...e, name: e.name.trim().toLowerCase(),
+      .map((e) => ({ ...e, name: e.name.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase(),
         spec: String(e.spec).trim().toLowerCase() }))
       .filter((e) => e.name && !seen.has(e.name) && seen.add(e.name));
   } catch {}
@@ -95,7 +95,7 @@ function createSchedules(file) {
       if (!parsed) return 'error: schedule format is "daily 09:00", "weekdays 09:30", ' +
         '"weekends 10:00", "weekly mon 18:00", "every 2h", "in 30m" or "in 2d"';
       const entry = {
-        name: String(name).trim().toLowerCase(), spec: String(spec).trim().toLowerCase(),
+        name: String(name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase(), spec: String(spec).trim().toLowerCase(),
         nextAt: nextRun(parsed, now || new Date()).toISOString(),
       };
       entries = entries.filter((e) => e.name !== entry.name);
@@ -105,7 +105,7 @@ function createSchedules(file) {
     },
     cancel(name) {
       const before = entries.length;
-      const key = String(name || '').trim().toLowerCase();
+      const key = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       entries = entries.filter((e) => e.name !== key);
       if (entries.length === before) return 'error: no schedule named ' + name;
       save();

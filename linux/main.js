@@ -129,7 +129,7 @@ async function captureBefore(name, a) {
     if (name === 'save_routine' && a.name) {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return { routineSteps: all[String(a.name).trim().toLowerCase()] ?? null };
+      return { routineSteps: all[String(a.name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase()] ?? null };
     }
     if (name === 'type' && !a.clear_first && !WAYLAND) {
       const win = await xdo(['getactivewindow']);
@@ -766,9 +766,22 @@ async function observe(opts = {}) {
   if (pic?.unchanged) {
     const clickish = ['click','double_click','right_click','click_named',
       'press_key','hotkey','type','scroll'].includes(opts.acted);
-    return { shot: null, text: clickish
-      ? perf.retryHint(opts.acted, 'unchanged')
-      : 'Screen unchanged since the last picture.' };
+    // Fresh AT-SPI controls are still exact even when pixels did not move:
+    // discarding them left click_named resolving against a stale cache.
+    const named = perf.cleanControls(atspi, 80);
+    if (named.length)
+      controlCache = new Map(named.map((c, i) =>
+        [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
+    const list = named.length ? '\nControls on screen (click_named by label):\n' +
+      named.map((c) => '- ' + (c.role ? c.role + ' ' : '') + '"' + c.label +
+        '" (' + c.x + ',' + c.y + ')').join('\n') : '';
+    if (!clickish)
+      return { shot: null, text: 'Screen unchanged since the last picture.' + list };
+    // A click that changed nothing forces the picture, like Mac: a hint
+    // alone left the model retrying blind against the same screen.
+    const forced = await screenshot(true).catch(() => null);
+    return { shot: forced?.shot || null,
+      text: perf.retryHint(opts.acted, 'unchanged') + list };
   }
   let text = pic?.note || '';
   // Rich exact AT-SPI controls already skip the picture below; paying an

@@ -14,6 +14,9 @@ test('inverseFor covers clipboard, routine, type, clear, move, trash', () => {
     { kind: 'routine', name: 'morning', steps: null });
   assert.deepEqual(inverseFor('save_routine', { name: 'x' }, { routineSteps: 'old steps' }),
     { kind: 'routine', name: 'x', steps: 'old steps' });
+  // Same key shape as save_routine, or undo deletes instead of restoring.
+  assert.equal(inverseFor('save_routine', { name: ' Morning\n Setup ' }, {}).name,
+    'morning setup');
   assert.deepEqual(inverseFor('type', { text: 'hello', press_enter: true }, {}),
     { kind: 'backspace', window: null, count: 6 });
   assert.deepEqual(inverseFor('type', { text: 'new', clear_first: true }, { fieldText: 'was here' }),

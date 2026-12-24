@@ -30,7 +30,7 @@ enum Schedules {
         var seen = Set<String>()
         return store.entries.compactMap { entry in
             var e = entry
-            e.name = e.name.trimmingCharacters(in: .whitespaces).lowercased()
+            e.name = Routines.key(e.name)
             e.spec = e.spec.trimmingCharacters(in: .whitespaces).lowercased()
             // Drop corrupt rows like JS: a bad spec/nextAt sat in list()
             // forever and cancel was the only way out.
@@ -155,7 +155,7 @@ enum Schedules {
             return "error: schedule format is \"daily 09:00\", \"weekdays 09:30\", " +
                 "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\", \"in 30m\" or \"in 2d\""
         }
-        let entry = Entry(name: name.trimmingCharacters(in: .whitespaces).lowercased(),
+        let entry = Entry(name: Routines.key(name),
                           spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),
                           nextAt: ISO8601DateFormatter().string(from: next))
         var entries = load().filter { $0.name != entry.name }
@@ -167,7 +167,7 @@ enum Schedules {
 
     static func cancel(name: String) -> String {
         let entries = load()
-        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        let key = Routines.key(name)
         let kept = entries.filter { $0.name != key }
         guard kept.count != entries.count else {
             return "error: no schedule named \(name)"

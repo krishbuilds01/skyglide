@@ -13,6 +13,21 @@ enum Routines {
         let raw = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         return raw.compactMapValues { $0 as? String }
     }
+    /// One key shape everywhere (Linux/Windows parity): flattened, capped,
+    /// lowercased — a newline in the name forged list rows, and undo/
+    /// schedule lookups with a different shape silently missed the routine.
+    static func key(_ name: String) -> String {
+        String(name.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ").prefix(80)).lowercased()
+    }
+    private static func write(_ all: [String: String]) {
+        if let data = try? JSONSerialization.data(withJSONObject: all) {
+            try? data.write(to: file, options: .atomic)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
     static func save(_ name: String, _ steps: String) -> String {
         // Same guards as Linux/Windows: a nameless or empty routine saved
         // silently is a routine the user can never find or run.
@@ -22,16 +37,19 @@ enum Routines {
         guard !steps.trimmingCharacters(in: .whitespaces).isEmpty else {
             return "error: routine needs steps"
         }
-        var all = load(); all[name.trimmingCharacters(in: .whitespaces).lowercased()] = steps
-        if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file) }
-        return "saved: \(name)"
+        guard steps.count <= 4000 else {
+            return "error: routine steps too long (max 4000 chars)"
+        }
+        var all = load(); all[key(name)] = steps
+        write(all)
+        return "saved: \(key(name))"
     }
     static func get(_ name: String) -> String {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
             return "error: routine needs a name"
         }
         let all = load()
-        if let exact = all[name.trimmingCharacters(in: .whitespaces).lowercased()] { return exact }
+        if let exact = all[key(name)] { return exact }
         // Smart memory: find the routine by meaning, not exact name, using
         // Apple's on-device sentence embeddings. "that morning thing I
         // taught you" finds "morning setup" without the exact words.
@@ -66,15 +84,14 @@ enum Routines {
     }
     /// Current steps for a routine, for history/undo capture.
     static func peek(_ name: String) -> String? {
-        load()[name.trimmingCharacters(in: .whitespaces).lowercased()]
+        load()[key(name)]
     }
 
     /// Put a routine back to earlier steps (nil deletes it), for undo.
     static func restore(_ name: String, steps: String?) {
         var all = load()
-        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
-        if let steps { all[key] = steps } else { all[key] = nil }
-        if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file) }
+        if let steps { all[key(name)] = steps } else { all[key(name)] = nil }
+        write(all)
     }
 
     static func list() -> String {

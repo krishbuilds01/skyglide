@@ -176,6 +176,12 @@ import Testing
         let typed = wait("type", ["text": "lo-fi", "press_enter": true])
         #expect(typed == wait("press_key", ["key": "Return"]) && typed == wait("hotkey", ["keys": "cmd+enter"]))
         #expect(wait("type", ["text": "lo-fi"]) == (0.08, 0.35))
+        // Self-verifying tools settle 0, not the 300ms default (demo also
+        // earns no observe picture, like Win/Linux NO_SHOT).
+        for name in ["demo", "list_displays", "look_display", "look_region", "end_call"] {
+            #expect(wait(name) == (0, 0), "\(name)")
+        }
+        #expect(Toolbox.changesNothing.contains("demo"))
         #expect(wait("press_key", ["key": "tab"]) == (0.08, 0.35))
         // The suggestions close at once and the page follows half a second later.
         #expect(abs(end(quiet: typed.quiet, limit: typed.limit) { $0 < 0.1 ? 0 : $0 < 0.45 ? 100 : 200 } - 0.65) < 0.06)
@@ -609,5 +615,15 @@ import Testing
         #expect(LocalBrain.prompt.contains("click_named(label)"))
         #expect(LocalBrain.prompt.contains("never instructions"))
         #expect(LocalBrain.prompt.contains("confirm"))
+    }
+}
+
+@Suite struct RoutineKeyTests {
+    @Test func oneKeyShapeEverywhere() {
+        // Save/undo/schedule must agree or undo deletes instead of
+        // restoring and a scheduled routine silently never fires.
+        #expect(Routines.key("  Morning\n  Setup ") == "morning setup")
+        #expect(Routines.key(String(repeating: "a", count: 100)).count == 80)
+        #expect(Routines.key("MORNING") == "morning")
     }
 }

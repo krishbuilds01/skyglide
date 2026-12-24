@@ -793,6 +793,12 @@ final class Agent: ObservableObject {
                 responses.append(ToolResponse(id: call.id, name: call.name, body: ["result": "Hanging up now. If you already said goodbye, say nothing more."]))
                 continue
             }
+            // Steps after end_call must not run: the user said goodbye,
+            // acting after that is acting without being asked.
+            if hangUpAfterReply {
+                responses.append(ToolResponse(id: call.id, name: call.name, body: ["result": "error: not done, because the call ended"]))
+                continue
+            }
             var body: [String: Any]
             do {
                 try Task.checkCancellation()
@@ -822,7 +828,7 @@ final class Agent: ObservableObject {
             responses.append(ToolResponse(id: call.id, name: call.name, body: body))
         }
 
-        if !Task.isCancelled, !isStopped, let lastTried, let last = calls.last, !Toolbox.changesNothing.contains(last.name) {
+        if !Task.isCancelled, !isStopped, !hangUpAfterReply, let lastTried, let last = calls.last, !Toolbox.changesNothing.contains(last.name) {
             do {
                 let (frame, facts, needsPicture) = try await toolbox.observe(after: lastTried)
                 lastFrameAt = Date()

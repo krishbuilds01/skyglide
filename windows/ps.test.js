@@ -38,7 +38,9 @@ test('surfaces PowerShell errors instead of fake success', async () => {
 });
 
 test('times out and respawns for the next call', async () => {
-  const ps = createPs('', { spawnFn: fakeSpawn, timeoutMs: 300 });
+  // 300ms also had to cover the respawn's node startup: under load that
+  // alone is >600ms and the second call timed out on a healthy respawn.
+  const ps = createPs('', { spawnFn: fakeSpawn, timeoutMs: 2000 });
   assert.strictEqual(await ps('HANG'), 'error: timed out');
   assert.strictEqual(await ps('ECHO back'), 'hello'); ps.close();
 });

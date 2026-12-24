@@ -426,16 +426,19 @@ async function runBatchInner(calls,gen){
   if(cancelledCalls.has(call.id)){cancelledCalls.delete(call.id);return;} // server cancelled it: never run, never reply
   // end_call is the panel's own hang-up (Mac parity): reply first, then
   // disconnect, so the model does not talk into a closed socket.
-  const result=failed?'error: not done, because the step before it failed'
+  // Steps after end_call must not run: the user said goodbye, acting
+  // after that is acting without being asked (local loop already stops).
+  const result=hangUp?'error: not done, because the call ended'
+   :failed?'error: not done, because the step before it failed'
    :call.name==='end_call'?(hangUp=true,'Hanging up now. If you already said goodbye, say nothing more.')
    :await ipcRenderer.invoke('tool',call.name,call.args||{});
   // Cancelled confirm / not found / ambiguous: later steps must not run.
-  if(!failed&&(perf?perf.toolFailed(result):String(result).startsWith('error:'))){
+  if(!failed&&!hangUp&&(perf?perf.toolFailed(result):String(result).startsWith('error:'))){
    failed=true;if(result!=='cancelled')failedName=call.name;}
   responses.push({id:call.id,name:call.name,response:{result}});
   // Context changers (open_app/navigate/enter) settle before the next
   // step races them; ordinary chains pay nothing (perf.stepSettleMs).
-  const gap=!failed&&i<calls.length-1&&perf?perf.stepSettleMs(call.name,call.args,localStorage.speed||'balanced'):0;
+  const gap=!failed&&!hangUp&&i<calls.length-1&&perf?perf.stepSettleMs(call.name,call.args,localStorage.speed||'balanced'):0;
   if(gap)await new Promise(r=>setTimeout(r,gap));}
  if(gen!==batchGen)return; // Esc stopped it: no observe, no reply
  // Only the last call earns an observe (or a failed one): a browser/file

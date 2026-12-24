@@ -172,7 +172,15 @@ const SETTLE = { click: 50, double_click: 80, triple_click: 80, right_click: 50,
   middle_click: 50, click_named: 50, move: 0, type: 25, hotkey: 35,
   press_key: 35, scroll: 70, drag_and_drop: 80, open_app: 320, navigate: 320,
   tile_windows: 140, look_again: 0, wait: 0, browser_open: 0, browser_click: 0,
-  browser_type: 0, browser_read: 0 };
+  browser_type: 0, browser_read: 0,
+  // Self-verifying tools (NO_SHOT below): a failed one earns an observe,
+  // but settling first was 80ms of nothing before that picture.
+  write: 0, highlight: 0, clear_annotations: 0, confirm: 0, save_routine: 0,
+  get_routine: 0, list_routines: 0, get_clipboard: 0, set_clipboard: 0,
+  history: 0, undo: 0, save_screenshot: 0, key_down: 0, key_up: 0,
+  schedule_routine: 0, list_schedules: 0, cancel_schedule: 0, demo: 0,
+  list_files: 0, find_files: 0, move_file: 0, make_folder: 0, trash_file: 0,
+  read_file: 0, list_displays: 0, look_region: 0, end_call: 0 };
 function settleMs(name, mode) {
   const scale = mode === 'fast' ? 0.45 : 1;
   return Math.round((SETTLE[name] ?? 80) * scale);

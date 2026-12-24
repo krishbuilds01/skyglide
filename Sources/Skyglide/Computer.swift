@@ -68,7 +68,7 @@ final class Computer {
                                 wheel1: Int32(-(y - sent.y)), wheel2: Int32(-(x - sent.x)), wheel3: 0)
             post(event, flags: heldFlags)
             sent = (x, y)
-            try await pause(0.012)
+            if step < steps { try await pause(0.012) }
         }
     }
 
@@ -89,10 +89,11 @@ final class Computer {
         guard combo.key != nil else {
             throw ActionError("\"\(text)\" is only modifiers — add a key, or use key_down to hold them")
         }
-        for _ in 0..<max(1, min(times, 50)) {
+        let count = max(1, min(times, 50))
+        for n in 0..<count {
             try Task.checkCancellation()
             await tap(combo)
-            try await pause(0.02)
+            if n < count - 1 { try await pause(0.02) }
         }
     }
 
@@ -135,8 +136,12 @@ final class Computer {
         // Typed line breaks would submit chat boxes and search fields halfway
         // through, so multi-line text goes in as one paste.
         if text.contains(where: \.isNewline) { return try await paste(text) }
+        var first = true
         for character in text {
             try Task.checkCancellation()
+            // Pause between characters, not after the last one.
+            if !first { try await pause(0.005) }
+            first = false
             // One real key press per character: apps that read keys rather than text,
             // like Calculator, only see the first character of anything longer.
             let stroke = Keys.stroke(for: character)
@@ -146,7 +151,6 @@ final class Computer {
                 event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
                 post(event, flags: stroke?.shift == true ? .maskShift : [])
             }
-            try await pause(0.005)
         }
     }
 
@@ -189,14 +193,15 @@ final class Computer {
 
     func pressSystemKey(_ name: String, times: Int) async throws {
         guard let key = Self.systemKeys[name] else { throw ActionError("Unknown key \"\(name)\"") }
-        for _ in 0..<max(1, min(times, 16)) {
+        let count = max(1, min(times, 16))
+        for n in 0..<count {
             try Task.checkCancellation()
             for state in [0xA, 0xB] { // down, up
                 let event = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: .init(rawValue: UInt(state << 8)),
                                                timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: key << 16 | state << 8, data2: -1)
                 post(event?.cgEvent, flags: CGEventFlags(rawValue: UInt64(state << 8)))
             }
-            try await pause(0.06)
+            if n < count - 1 { try await pause(0.06) }
         }
     }
 
@@ -261,14 +266,12 @@ final class Computer {
     // MARK: Apps and links
 
     func openURL(_ text: String) throws -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil
-        let full = hasScheme ? trimmed : "https://" + trimmed
-        guard !trimmed.contains(where: { $0.isWhitespace }),
-              let url = URL(string: full), let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme), url.host?.isEmpty == false,
-              url.user == nil, url.password == nil
-        else { throw ActionError("Only http and https links can be opened") }
+        // Browser.webURL is the shared webUrl parity check (localhost/LAN
+        // http, no credentials, no scheme-without-//): navigate used its
+        // own weaker copy and sent localhost:3000 to https, TLS-failing.
+        guard let full = Browser.webURL(text), let url = URL(string: full) else {
+            throw ActionError("Only http and https links can be opened")
+        }
         guard NSWorkspace.shared.open(url) else { throw ActionError("Couldn't open \(full)") }
         return "Opened \(full) in the default browser"
     }

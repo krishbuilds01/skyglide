@@ -71,7 +71,7 @@ final class Toolbox {
     // Browser/file results already describe the outcome, so observing
     // after them only re-sends a picture (Win/Linux NO_SHOT parity).
     // look_display is NOT here: the model must see the new display.
-    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "list_displays", "save_screenshot", "key_down", "key_up", "browser_read", "browser_open", "browser_click", "browser_type", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
+    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "demo", "list_displays", "save_screenshot", "key_down", "key_up", "browser_read", "browser_open", "browser_click", "browser_type", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
@@ -418,7 +418,7 @@ final class Toolbox {
         let key = (call.args["key"] ?? call.args["keys"]) as? String
         let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
         switch call.name {
-        case "wait", "look_again", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule": return (0, 0)
+        case "wait", "look_again", "look_display", "look_region", "list_displays", "demo", "end_call", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
         case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.2, 0.8)
         // Both show something early and the real thing a moment later.
@@ -537,6 +537,10 @@ final class Toolbox {
 
     private func type(_ args: [String: Any]) async throws {
         let value = try text(args, "text")
+        // Char-by-char typing of a book took minutes (Win/Linux cap too).
+        guard value.count <= 10000 else {
+            throw ActionError("error: type text too long (max 10000 chars) — use set_clipboard and paste")
+        }
         if optionalPoint(args) != nil {
             try await click(args)
             try await computer.pause(0.15)

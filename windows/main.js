@@ -152,7 +152,7 @@ async function captureBefore(name, a) {
     if (name === 'save_routine' && a.name) {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return { routineSteps: all[String(a.name).trim().toLowerCase()] ?? null };
+      return { routineSteps: all[String(a.name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase()] ?? null };
     }
     if (name === 'type' && !a.clear_first) {
       const win = await ps('[In]::GetForegroundWindow().ToInt64()');
@@ -333,8 +333,10 @@ async function toolInner(name, a) {
   const d = activeDisplay().bounds;
   const X = (v) => perf.toPx(v, d.x, d.width) ?? d.x;
   const Y = (v) => perf.toPx(v, d.y, d.height) ?? d.y;
+  // Sleep between clicks, not after the last one: the trailing 10ms was
+  // paid on every single click before the observe could even start.
   const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 5; ` +
-    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 10 }`);
+    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(${btn[1]},0,0,0,0); if ($_ -lt ${clicks}) { Start-Sleep -m 10 } }`);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? [8, 16] : name === 'middle_click' ? [32, 64] : [2, 4];
@@ -354,15 +356,16 @@ async function toolInner(name, a) {
       return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 30; [In]::mouse_event(2,0,0,0,0); ` +
         `Start-Sleep -m 80; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 80; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
     case 'type': {
-      if (a.x != null && a.y != null) {
-        const r = await clickAt(X(a.x), Y(a.y), [2, 4], 1);
-        if (r.startsWith('error:')) return r;
-      }
       // Clipboard paste: exact text, no SendKeys escaping bugs. The user's own
-      // clipboard is put back afterwards.
+      // clipboard is put back afterwards. Click + paste in ONE PowerShell
+      // call: two round-trips paid the marker wait twice per typed field.
       const saved = clipboard.readText();
       const keys = (a.clear_first ? '^a' : '') + '^v' + (a.press_enter ? '{ENTER}' : '');
-      const r = await ps(`Set-Clipboard -Value '${esc(a.text ?? '')}'; Start-Sleep -m 15; ` +
+      const click = a.x != null && a.y != null
+        ? `[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 5; ` +
+          '[In]::mouse_event(2,0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(4,0,0,0,0); Start-Sleep -m 30; '
+        : '';
+      const r = await ps(click + `Set-Clipboard -Value '${esc(a.text ?? '')}'; Start-Sleep -m 15; ` +
         `[System.Windows.Forms.SendKeys]::SendWait('${keys}')`);
       setTimeout(() => { if (clipboard.readText() === String(a.text ?? '')) clipboard.writeText(saved); }, 500);
       return done(r, 'typed');
@@ -378,7 +381,7 @@ async function toolInner(name, a) {
       const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));
       const once = keys.map((k) => `[In]::keybd_event(${k},0,0,0);`).join('') +
         [...keys].reverse().map((k) => `[In]::keybd_event(${k},0,2,0);`).join('');
-      return done(await ps(`1..${times} | % { ${once} Start-Sleep -m 20 }`), 'pressed');
+      return done(await ps(`1..${times} | % { ${once} if ($_ -lt ${times}) { Start-Sleep -m 20 } }`), 'pressed');
     }
     case 'scroll': {
       const dir = String(a.direction || 'down').toLowerCase();
@@ -447,7 +450,7 @@ async function toolInner(name, a) {
       if (!vk) return 'error: "' + a.key + '" is not a Windows system key (brightness has no key here)';
       const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));
       return done(await ps(`1..${times} | % { [In]::keybd_event(${vk},0,0,0); ` +
-        `[In]::keybd_event(${vk},0,2,0); Start-Sleep -m 30 }`), 'pressed ' + a.key);
+        `[In]::keybd_event(${vk},0,2,0); if ($_ -lt ${times}) { Start-Sleep -m 30 } }`), 'pressed ' + a.key);
     }
     case 'key_down': case 'key_up': {
       const keys = vkKeys(a.key);
@@ -887,9 +890,15 @@ async function observe(forceShot, actedName, needShot) {
   let text = clickish && controls.length >= 6 && !changed
     ? perf.retryHint(actedName, 'unchanged') : '';
   if (pic?.unchanged && !forceShot) {
-    return { shot: null, text: text || (clickish
-      ? perf.retryHint(actedName, 'unchanged')
-      : 'Screen unchanged since the last picture.') };
+    const list = controls.length ? '\nControls on screen (click_named by label):\n' +
+      controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') : '';
+    if (!clickish)
+      return { shot: null, text: 'Screen unchanged since the last picture.' + list };
+    // A click that changed nothing forces the picture, like Mac/Linux:
+    // a hint alone left the model retrying blind against the same screen.
+    const forced = await screenshot(true).catch(() => null);
+    return { shot: forced?.shot || null,
+      text: (text || perf.retryHint(actedName, 'unchanged')) + list };
   }
   if (controls.length < 8) {
     const icons = perf.mergeIcons(controls,

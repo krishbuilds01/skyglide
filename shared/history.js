@@ -19,7 +19,7 @@ function inverseFor(name, a, before) {
     case 'set_clipboard':
       return before.clipboard == null ? null : { kind: 'clipboard', text: before.clipboard };
     case 'save_routine':
-      return a.name ? { kind: 'routine', name: String(a.name).trim().toLowerCase(),
+      return a.name ? { kind: 'routine', name: String(a.name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase(),
         steps: before.routineSteps ?? null } : null;
     case 'type': {
       if (a.clear_first)

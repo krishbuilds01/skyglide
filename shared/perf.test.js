@@ -111,6 +111,9 @@ test('settleMs modes and retryHint', () => {
   assert.ok(p.settleMs('click', 'fast') < p.settleMs('click', 'balanced'));
   assert.ok(p.settleMs('open_app', 'balanced') > p.settleMs('click', 'balanced'));
   assert.equal(p.settleMs('browser_click', 'balanced'), 0);
+  // Failed self-verifying tools earn an observe with no settle first.
+  for (const n of p.NO_SHOT) assert.equal(p.settleMs(n, 'balanced'), 0, n);
+  assert.equal(p.settleMs('look_region', 'balanced'), 0);
   assert.match(p.retryHint('click', 'unchanged'), /changed nothing/);
   assert.match(p.retryHint('browser_click', 'error'), /browser_read/);
 });

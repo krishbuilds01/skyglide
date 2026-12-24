@@ -106,7 +106,7 @@ enum History {
         case "save_routine":
             if let routine = args["name"] as? String {
                 entry.undoKind = "routine"
-                entry.undoName = routine.lowercased()
+                entry.undoName = Routines.key(routine)
                 entry.undoText = routineSteps
             }
         case "type":

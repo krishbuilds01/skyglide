@@ -289,10 +289,11 @@ async function main() {
     check('dictate while connected refused (no double-hear)',
       /just talk/.test(await ev("document.getElementById('status').textContent")),
       await ev("document.getElementById('status').textContent"));
-    await ev("window.__sockets[4].msg({toolCall:{functionCalls:[{id:'9',name:'end_call',args:{}}]}})");
+    await ev("window.__sockets[4].msg({toolCall:{functionCalls:[{id:'9',name:'end_call',args:{}},{id:'10',name:'set_clipboard',args:{text:'after-goodbye'}}]}})");
     await sleep(600);
-    check('end_call replies then hangs up',
+    check('end_call replies then hangs up, later steps do not run',
       /toolResponse/.test(await ev("window.__sockets[4].sent.join(' ')")) &&
+      /call ended/.test(await ev("window.__sockets[4].sent.join(' ')")) &&
       /mic off|Listening/.test(await ev("document.getElementById('status').textContent")),
       await ev("document.getElementById('status').textContent"));
     await ev("disconnect();window.WebSocket=window.__realWS;" +
@@ -418,6 +419,12 @@ async function main() {
       () => ev("require('electron').ipcRenderer.invoke('observe',{})"));
     check('second observe ok', !!cap2.shot || /unchanged|Controls/.test(cap2.text || ''),
       cap2.shot ? 'shot' : (cap2.text || '').slice(0, 60));
+    // Missed click: observe must force the picture (or exact controls),
+    // never a hint alone that leaves the model retrying blind.
+    const cap3 = await ev("require('electron').ipcRenderer.invoke('observe',{acted:'click'})");
+    check('missed-click observe forces picture or controls',
+      !!cap3.shot || /Controls/.test(cap3.text || ''),
+      cap3.shot ? 'shot' : (cap3.text || '').slice(0, 60));
 
     // Real xdotool input into the panel: click the key field, type, hotkey.
     const ptFor = async (id) => ev(`(()=>{const r=document.getElementById('${id}').getBoundingClientRect();
