@@ -273,11 +273,13 @@ import Testing
         let body = try #require(setup["setup"] as? [String: Any])
         #expect(body["model"] as? String == "models/gemini-4-live")
         let detection = ((body["realtimeInputConfig"] as? [String: Any])?["automaticActivityDetection"] as? [String: Any])
-        #expect(detection?["silenceDurationMs"] as? Int == 350)
+        #expect(detection?["silenceDurationMs"] as? Int == 250)
         let fast = try #require(LiveClient.setupMessage(output: .audio, voice: .charon, tools: [], resumeHandle: nil, speed: .fast)["setup"] as? [String: Any])
         let fastDetection = ((fast["realtimeInputConfig"] as? [String: Any])?["automaticActivityDetection"] as? [String: Any])
-        #expect(fastDetection?["silenceDurationMs"] as? Int == 250)
+        #expect(fastDetection?["silenceDurationMs"] as? Int == 200)
         #expect((fast["generationConfig"] as? [String: Any])?["mediaResolution"] as? String == "MEDIA_RESOLUTION_MEDIUM")
+        let thinking = ((fast["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String
+        #expect(thinking == "MINIMAL")
         #expect((body["sessionResumption"] as? [String: String])?.isEmpty == true)
     }
 
@@ -810,11 +812,39 @@ import Testing
     }
 
     @Test func asyncContract() {
-        #expect(Instant.behavior(for: "click") == "NON_BLOCKING")
+        // Mutating BLOCKING, read-only NON_BLOCKING + SILENT/WHEN_IDLE.
+        #expect(Instant.behavior(for: "click") == "BLOCKING")
+        #expect(Instant.behavior(for: "type") == "BLOCKING")
+        #expect(Instant.behavior(for: "browser_click") == "BLOCKING")
         #expect(Instant.behavior(for: "confirm") == "BLOCKING")
-        #expect(Instant.scheduling(for: "click", isLast: false) == "SILENT")
-        #expect(Instant.scheduling(for: "click", isLast: true) == "WHEN_IDLE")
+        #expect(Instant.behavior(for: "look_again") == "NON_BLOCKING")
+        #expect(Instant.behavior(for: "browser_read") == "NON_BLOCKING")
+        #expect(Instant.scheduling(for: "look_again", isLast: false) == "SILENT")
+        #expect(Instant.scheduling(for: "look_again", isLast: true) == "WHEN_IDLE")
+        #expect(Instant.scheduling(for: "click", isLast: true) == nil)
         #expect(Instant.scheduling(for: "confirm", isLast: true) == nil)
         #expect(Instant.isStop("stop") && !Instant.isStop("stop the music"))
+    }
+
+    @Test func reversibleCommands() {
+        #expect(Instant.parseIntents("scroll down").map(\.key) == ["cmd:scroll:down"])
+        #expect(Instant.parseIntents("close tab").map(\.key) == ["cmd:hotkey:cmd+w"])
+        #expect(Instant.parseIntents("switch to chrome").map(\.key) == ["open_app:chrome"])
+        #expect(Instant.parseIntents("open chrome and scroll down").map(\.key)
+            == ["open_app:chrome", "cmd:scroll:down"])
+        #expect(Instant.parseIntents("volume up").map(\.key) == ["cmd:system_key:volume_up"])
+        // Never speculative: destructive/typing/unclear waits for the model.
+        for no in ["close window", "delete this", "type hello", "send it",
+                   "scroll", "close", "pay now"] {
+            #expect(Instant.parseIntents(no).isEmpty, "\(no)")
+        }
+        // Model repeating an instantly-fired command dedupes.
+        let fired = ["cmd:hotkey:cmd+w": Date(), "cmd:scroll:down": Date()]
+        #expect(Instant.isDupe(ToolCall(id: "1", name: "hotkey",
+                                        args: ["keys": "cmd+w"]), fired: fired))
+        #expect(Instant.isDupe(ToolCall(id: "2", name: "scroll",
+                                        args: ["direction": "down"]), fired: fired))
+        #expect(!Instant.isDupe(ToolCall(id: "3", name: "hotkey",
+                                         args: ["keys": "cmd+t"]), fired: fired))
     }
 }

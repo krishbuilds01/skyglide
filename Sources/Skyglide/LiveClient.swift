@@ -136,6 +136,16 @@ final class LiveClient: NSObject {
             "generationConfig": generation,
             "systemInstruction": ["parts": [["text": Prompt.instruction]]],
             "tools": tools,
+            // Lane 1 endpointing: auto VAD + audioStreamEnd, deliberately
+            // NOT manual activityStart/activityEnd. Those are only valid
+            // with automaticActivityDetection.disabled=true (Live API
+            // reference, cloud.google.com), which would hand endpointing
+            // and barge-in to our energy-only local detector on an
+            // always-open mic: a missed endpoint hangs the turn, a false
+            // one cuts the user off, for no gain over the 200-250 ms
+            // server silence below. LocalPartials already acts on clear
+            // commands before the turn even ends. audioStreamEnd (mic
+            // gate tail) flushes cached audio when the user goes quiet.
             "realtimeInputConfig": [
                 "automaticActivityDetection": [
                     "disabled": false,
@@ -146,7 +156,7 @@ final class LiveClient: NSObject {
                     // Silence before every reply is pure wait; the client
                     // fast-path already acts on partial transcription, and
                     // END_SENSITIVITY_HIGH ends turns eagerly.
-                    "silenceDurationMs": speed == .fast ? 250 : 300,
+                    "silenceDurationMs": speed == .fast ? 200 : 250,
                     // Keep the start of the first word ("open…") intact.
                     "prefixPaddingMs": 100,
                 ],

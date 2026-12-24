@@ -124,7 +124,10 @@ enum Screen {
         return displays().first { CGDisplayBounds($0).contains(point) } ?? CGMainDisplayID()
     }
 
-    /// A display without Skyglide's own windows.
+    /// A display without Skyglide's own windows. No warm SCStream: a
+    /// continuous capture would film the idle screen around the clock
+    /// (privacy + battery) for a saving the cached SCContentFilter below
+    /// already mostly gives; frames are taken on change only, MEDIUM.
     static func capture(_ display: CGDirectDisplayID = displayUnderPointer()) async throws -> Frame {
         Frame(bounds: CGDisplayBounds(display), image: try await picture(of: display, maxSide: Settings.speedMode.screenshotSide, showsCursor: false // grounding shots: no cursor blob over the target))
     }
@@ -147,8 +150,22 @@ enum Screen {
     /// What to leave out of a picture. Looking it up takes 30 to 50 ms, half as long as the
     /// picture itself, so it is kept until the display changes.
     @MainActor private static var filters: [CGDirectDisplayID: (filter: SCContentFilter, bounds: CGRect)] = [:]
+    /// Concurrent asks for the same picture (diff frame + observe racing)
+    /// share one capture instead of paying SCScreenshotManager twice.
+    @MainActor private static var inFlight: [String: Task<CGImage, Error>] = [:]
 
     @MainActor private static func picture(of display: CGDirectDisplayID, area: CGRect? = nil, maxSide: CGFloat, showsCursor: Bool) async throws -> CGImage {
+        let key = "\(display)|\(area?.debugDescription ?? "full")|\(maxSide)|\(showsCursor)"
+        if let running = inFlight[key] { return try await running.value }
+        let task = Task { // inherits MainActor isolation
+            try await takePicture(of: display, area: area, maxSide: maxSide, showsCursor: showsCursor)
+        }
+        inFlight[key] = task
+        defer { inFlight[key] = nil }
+        return try await task.value
+    }
+
+    @MainActor private static func takePicture(of display: CGDirectDisplayID, area: CGRect?, maxSide: CGFloat, showsCursor: Bool) async throws -> CGImage {
         let bounds = CGDisplayBounds(display), area = area ?? bounds
         func take(_ filter: SCContentFilter) async throws -> CGImage {
             let scale = min(CGFloat(filter.pointPixelScale), maxSide / max(area.width, area.height))

@@ -279,6 +279,10 @@ final class Overlay {
         }
     }
 
+    /// Esc/stop during the hard gate counts as Cancel, at once — the
+    /// batch must not sit parked until the 30 s timeout.
+    func cancelConfirm() { finishConfirm(false) }
+
     private func finishConfirm(_ approved: Bool) {
         if let panel = confirmPanel { Self.fade(panel, to: 0) { panel.orderOut(nil) } }
         confirmPanel = nil

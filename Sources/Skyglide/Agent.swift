@@ -41,6 +41,7 @@ final class Agent: ObservableObject {
     private let overlay = Overlay()
     private let audio = AudioIO()
     private let wake = WakeListener()
+    private let localPartials = LocalPartials()
     private lazy var toolbox = Toolbox(overlay: overlay)
 
     private var client: LiveClient?
@@ -102,6 +103,9 @@ final class Agent: ObservableObject {
             MainActor.assumeIsolated { self?.heard(pcm, detector) }
         }
         wake.onWake = { [weak self] audio in self?.answer(audio) }
+        // Lane 0: on-device partials race the server transcription into
+        // the same grammar; dedupe makes the loser harmless.
+        localPartials.onPartial = { [weak self] text in self?.fastPath(text) }
         overlay.onStop = { [weak self] in self?.hangUp() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -161,6 +165,7 @@ final class Agent: ObservableObject {
         typedText = nil
         overlay.hide()
         wake.reset()
+        localPartials.stop()
         gate = MicGate()
         pending = []
         wasCalled = false
@@ -364,7 +369,7 @@ final class Agent: ObservableObject {
                             .map { String(decoding: $0, as: UTF8.self) } ?? "\(facts)"
                         messages.append(["role": "user",
                                          "content": "Screen: " + String(factsJSON.prefix(4000)) + ". Next JSON only."])
-                        shot = needsPicture ? try? frame.jpeg().base64EncodedString() : nil
+                        shot = needsPicture ? frame.flatMap { try? $0.jpeg() }?.base64EncodedString() : nil
                     }
                     if messages.count > 12 { messages.removeSubrange(2..<(messages.count - 8)) }
                     let text = try await LocalBrain.chat(messages: messages, shot: shot)
@@ -692,6 +697,11 @@ final class Agent: ObservableObject {
         if isWaiting { return wake.hear(pcm, isSound: detector.isSound) }
         guard phase == .ready || phase == .connecting else { return }
         if wasCalled { wake.hear(pcm, isSound: detector.isSound) }
+        // Not while the wake listener owns recognition, and never while
+        // Skyglide itself is speaking into an uncancelled mic.
+        if !wasCalled, !audio.isPlaying {
+            localPartials.hear(pcm, isSound: detector.isSound)
+        }
         let action = gate.pass(pcm, isSound: detector.isSound)
         if phase == .ready, pending.isEmpty {
             transmit(action)
@@ -769,6 +779,11 @@ final class Agent: ObservableObject {
     /// user is still talking. Fires queue through the same worker as
     /// model batches, so steps stay serial and Esc still stops them.
     private func fastPath(_ partial: String) {
+        let began = Date()
+        defer {
+            let ms = Date().timeIntervalSince(began) * 1000
+            if ms > 25 { log.error("instant parse+dispatch \(ms, format: .fixed(precision: 1), privacy: .public) ms over 25 ms target") }
+        }
         if Instant.isStop(partial), worker != nil || !queue.isEmpty {
             interruptByUser(.escape)
             return
@@ -870,17 +885,34 @@ final class Agent: ObservableObject {
                 hasFailed = true
             }
             responses.append(ToolResponse(id: call.id, name: call.name, body: body))
+            // Stream read-only results out as they land (SILENT): the
+            // model absorbs them while the rest of the batch executes,
+            // instead of everything arriving after the slowest step.
+            // Mutating BLOCKING results wait for the batch-final observe
+            // so the model never chains past a change it hasn't seen.
+            if index < calls.count - 1, Instant.readOnly.contains(call.name),
+               !call.id.hasPrefix("instant-"), self.client === client,
+               !cancelledCalls.contains(call.id) {
+                var early = responses[responses.count - 1]
+                early.scheduling = "SILENT"
+                client.sendToolResponses([early])
+                responses[responses.count - 1].body["streamed"] = true
+            }
         }
 
         // A failed step always earns the picture (JS parity): gating on the
         // last tool alone meant [click fails, write] observed nothing.
         let isInstant = calls.allSatisfy { $0.id.hasPrefix("instant-") }
-        if !Task.isCancelled, !isStopped, !hangUpAfterReply, !isInstant, let lastTried, let last = calls.last,
+        // A queued next batch means the model already planned past this
+        // screen; observing now only delays its first action. The next
+        // batch observes after itself.
+        if !Task.isCancelled, !isStopped, !hangUpAfterReply, !isInstant, queue.isEmpty,
+           let lastTried, let last = calls.last,
            hasFailed || !Toolbox.changesNothing.contains(last.name) {
             do {
                 let (frame, facts, needsPicture) = try await toolbox.observe(after: lastTried)
                 lastFrameAt = Date()
-                if needsPicture { responses[responses.count - 1].screenshot = try frame.jpeg() }
+                if needsPicture, let frame { responses[responses.count - 1].screenshot = try frame.jpeg() }
                 if !facts.isEmpty { responses[responses.count - 1].body["screen"] = facts }
             } catch {
                 responses[responses.count - 1].body["screenshot"] = "unavailable: \(error.localizedDescription)"
@@ -894,7 +926,13 @@ final class Agent: ObservableObject {
             return
         }
         guard self.client === client else { return }
-        var wanted = responses.filter { !cancelledCalls.contains($0.id) }
+        var wanted = responses.filter {
+            !cancelledCalls.contains($0.id) && $0.body["streamed"] as? Bool != true
+        }
+        // Everything streamed early (read-only batch): the final result
+        // still needs its WHEN_IDLE wake-up, so resend just that one.
+        if wanted.isEmpty, let last = responses.last,
+           !cancelledCalls.contains(last.id) { wanted = [last] }
         cancelledCalls.subtract(ids)
         guard !wanted.isEmpty else { return }
         for i in wanted.indices {
@@ -940,6 +978,7 @@ final class Agent: ObservableObject {
     }
 
     private func interruptByUser(_ reason: Halt.Reason) {
+        overlay.cancelConfirm()
         if localBusy { localTask?.cancel() }
         guard taskRunning || audio.isPlaying else { return }
         if taskRunning {

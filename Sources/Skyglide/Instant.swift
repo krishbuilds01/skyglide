@@ -1,11 +1,14 @@
 import Foundation
 
-/// Instant start: act on the first clear intent while the user is still
-/// talking, like Skydive. Partial input transcription ("open youtube go
-/// mr beast") fires open/search locally at once; the model's later tool
-/// call for the same thing is deduped. Only reversible navigation fires
-/// here — never click, type, send, pay or delete. Anything unclear waits
-/// for the model. Mirror of shared/instant.js; keep the tables in sync.
+/// Instant start (Lane 0): act on the first clear intent while the user
+/// is still talking, like Skydive. Partials race from two sources —
+/// on-device Speech (LocalPartials) and the server's inputTranscription —
+/// whichever lands first fires; the model's later tool call for the same
+/// thing is deduped. Only speculative, reversible moves fire here:
+/// open/search/scroll/switch/close-tab/zoom/volume and friends. Never
+/// click, type, send, pay, delete or close a window. Anything unclear
+/// waits for the model. Parse+dispatch target <25 ms (bench/clocks.js
+/// measures the grammar at ~0.002 ms/op on the JS mirror proxy).
 enum Instant {
     struct Intent: Equatable {
         let tool: String
@@ -48,6 +51,68 @@ enum Instant {
         "vlc", "obs", "figma", "notion", "obsidian",
     ]
 
+    /// Exact reversible commands: segment -> (tool, args). Key/label are
+    /// derived, so the model repeating the same move dedupes by tool+arg.
+    static let commands: [String: (String, [String: String])] = [
+        "scroll down": ("scroll", ["direction": "down"]),
+        "scroll up": ("scroll", ["direction": "up"]),
+        "scroll left": ("scroll", ["direction": "left"]),
+        "scroll right": ("scroll", ["direction": "right"]),
+        "scroll down a lot": ("scroll", ["direction": "down", "amount": "1200"]),
+        "scroll up a lot": ("scroll", ["direction": "up", "amount": "1200"]),
+        "page down": ("press_key", ["key": "pagedown"]),
+        "page up": ("press_key", ["key": "pageup"]),
+        "scroll to top": ("hotkey", ["keys": "cmd+up"]),
+        "scroll to bottom": ("hotkey", ["keys": "cmd+down"]),
+        "go back": ("go_back", [:]), "go forward": ("go_forward", [:]),
+        "refresh": ("hotkey", ["keys": "cmd+r"]),
+        "reload": ("hotkey", ["keys": "cmd+r"]),
+        "refresh the page": ("hotkey", ["keys": "cmd+r"]),
+        "new tab": ("hotkey", ["keys": "cmd+t"]),
+        "open new tab": ("hotkey", ["keys": "cmd+t"]),
+        "open a new tab": ("hotkey", ["keys": "cmd+t"]),
+        "close tab": ("hotkey", ["keys": "cmd+w"]),
+        "close this tab": ("hotkey", ["keys": "cmd+w"]),
+        "close the tab": ("hotkey", ["keys": "cmd+w"]),
+        "reopen tab": ("hotkey", ["keys": "cmd+shift+t"]),
+        "restore tab": ("hotkey", ["keys": "cmd+shift+t"]),
+        "next tab": ("hotkey", ["keys": "ctrl+tab"]),
+        "previous tab": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "prev tab": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "switch app": ("hotkey", ["keys": "cmd+tab"]),
+        "switch window": ("hotkey", ["keys": "cmd+`"]),
+        "zoom in": ("hotkey", ["keys": "cmd+="]),
+        "zoom out": ("hotkey", ["keys": "cmd+-"]),
+        "minimize": ("hotkey", ["keys": "cmd+m"]),
+        "minimise": ("hotkey", ["keys": "cmd+m"]),
+        "minimize window": ("hotkey", ["keys": "cmd+m"]),
+        "minimise window": ("hotkey", ["keys": "cmd+m"]),
+        "full screen": ("hotkey", ["keys": "ctrl+cmd+f"]),
+        "fullscreen": ("hotkey", ["keys": "ctrl+cmd+f"]),
+        "exit full screen": ("hotkey", ["keys": "ctrl+cmd+f"]),
+        "show desktop": ("show_desktop", [:]),
+        "go to desktop": ("show_desktop", [:]),
+        "volume up": ("system_key", ["key": "volume_up"]),
+        "volume down": ("system_key", ["key": "volume_down"]),
+        "mute": ("system_key", ["key": "mute"]),
+        "unmute": ("system_key", ["key": "mute"]),
+        "pause": ("system_key", ["key": "play_pause"]),
+        "pause music": ("system_key", ["key": "play_pause"]),
+        "next song": ("system_key", ["key": "next_track"]),
+        "next track": ("system_key", ["key": "next_track"]),
+        "previous song": ("system_key", ["key": "previous_track"]),
+        "previous track": ("system_key", ["key": "previous_track"]),
+        "undo": ("hotkey", ["keys": "cmd+z"]),
+        "redo": ("hotkey", ["keys": "cmd+shift+z"]),
+        "copy": ("hotkey", ["keys": "cmd+c"]),
+        "select all": ("hotkey", ["keys": "cmd+a"]),
+    ]
+
+    private static let domain = try! NSRegularExpression(
+        pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
+    private static let boundary = try! NSRegularExpression(
+        pattern: "\\s+(?:and then|then|and)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
+
     static func clean(_ text: String) -> String {
         var s = text.lowercased()
         while let last = s.last, ".!?,;:".contains(last) { s.removeLast() }
@@ -81,6 +146,17 @@ enum Instant {
         guard !seg.isEmpty, !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") })
         else { return nil }
 
+        if let (tool, args) = commands[seg] {
+            let mark = args["keys"] ?? args["key"] ?? args["direction"] ?? ""
+            return Intent(tool: tool, args: args,
+                          key: "cmd:\(tool):\(mark)", label: seg)
+        }
+        // "switch to chrome" / "switch to youtube": same targets as open.
+        if seg.hasPrefix("switch to ") {
+            return segmentIntent("open " + String(seg.dropFirst(10)),
+                                 complete: complete, opened: opened)
+        }
+
         for verb in ["open ", "launch ", "start ", "go to ", "goto ", "visit ",
                      "show me ", "bring up "] where seg.hasPrefix(verb) {
             var target = String(seg.dropFirst(verb.count))
@@ -90,8 +166,8 @@ enum Instant {
             }
             if let url = sitePhrases[target] { return nav(url, target) }
             if let url = sites[target] { return nav(url, target) }
-            if target.range(of: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$",
-                            options: .regularExpression) != nil {
+            if domain.firstMatch(in: target,
+                                 range: NSRange(target.startIndex..., in: target)) != nil {
                 return nav("https://\(target)", target)
             }
             if apps.contains(target) {
@@ -133,8 +209,6 @@ enum Instant {
         var parts: [String] = []
         let rest = cleaned
         // Split before go/search/play verbs and on conjunctions.
-        let boundary = try! NSRegularExpression(
-            pattern: "\\s+(?:and then|then|and)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
         var last = rest.startIndex
         for match in boundary.matches(in: rest, range: NSRange(rest.startIndex..., in: rest)) {
             guard let range = Range(match.range, in: rest) else { continue }
@@ -176,6 +250,14 @@ enum Instant {
     /// answer it without doing it again. fired = key -> fire time.
     static func isDupe(_ call: ToolCall, fired: [String: Date], now: Date = Date()) -> Bool {
         for (key, at) in fired where now.timeIntervalSince(at) <= 20 {
+            // Reversible command fired instantly; the model repeating the
+            // same tool+arg (hotkey cmd+w, scroll down, go_back) is a dupe.
+            if key.hasPrefix("cmd:") {
+                let mark = (call.args["keys"] ?? call.args["key"]
+                    ?? call.args["direction"]) as? String ?? ""
+                if key == "cmd:\(call.name):\(clean(mark))" { return true }
+                continue
+            }
             if call.name == "open_app",
                key == "open_app:\(clean(call.args["name"] as? String ?? ""))" { return true }
             guard call.name == "browser_open" || call.name == "navigate",
@@ -197,16 +279,25 @@ enum Instant {
         return false
     }
 
-    // Async tool contract (Gemini Live): acting tools NON_BLOCKING so the
-    // model keeps listening while they run; confirm/end_call BLOCKING —
-    // nothing proceeds past a hard gate or a goodbye. Scheduling rides on
-    // the response: SILENT for intermediate results, WHEN_IDLE for the
-    // batch-final one the model must continue from.
-    static let blocking: Set<String> = ["confirm", "end_call"]
+    // Async tool contract (Gemini Live, Lane 1): mutating tools BLOCKING
+    // — the model must not confirm or chain past a state change it has
+    // not seen land (confirm/end_call included: nothing proceeds past a
+    // hard gate or a goodbye). Read-only tools NON_BLOCKING so lookups
+    // stream while the model keeps listening; their scheduling is SILENT
+    // for intermediate results and WHEN_IDLE for the batch-final one the
+    // model must continue from (SILENT alone would never wake it).
+    // Scheduling is only valid on NON_BLOCKING declarations.
+    static let readOnly: Set<String> = [
+        "look_again", "look_display", "list_displays", "look_region",
+        "browser_read", "list_files", "find_files", "read_file",
+        "get_clipboard", "get_routine", "list_routines", "history",
+        "list_schedules", "highlight", "write", "clear_annotations",
+        "demo", "wait",
+    ]
     static func behavior(for name: String) -> String {
-        blocking.contains(name) ? "BLOCKING" : "NON_BLOCKING"
+        readOnly.contains(name) ? "NON_BLOCKING" : "BLOCKING"
     }
     static func scheduling(for name: String, isLast: Bool) -> String? {
-        blocking.contains(name) ? nil : isLast ? "WHEN_IDLE" : "SILENT"
+        readOnly.contains(name) ? (isLast ? "WHEN_IDLE" : "SILENT") : nil
     }
 }

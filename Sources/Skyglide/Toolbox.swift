@@ -13,6 +13,10 @@ final class Toolbox {
     /// What was typed last and where, to tell whether a message has left its box.
     private var typed: (text: String, field: AXUIElement)?
     private var lastFingerprint: [UInt8]?
+    /// Last AX signature (app|window|focus|elements): when it changes and
+    /// controls are rich, observe skips the screenshot entirely (Lane 2:
+    /// AX/CDP first, pixels last).
+    private var lastAXSignature: String?
     /// Element cache: "app|label" -> normalized center, learned from every observe.
     /// click_named hits known controls instantly, no screenshot guessing. Only labels
     /// that were unique on screen are cached: two "Delete" buttons must never resolve
@@ -159,9 +163,9 @@ final class Toolbox {
     private static let y = x
 
     private static func tool(_ name: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = []) -> [String: Any] {
-        // NON_BLOCKING: the model keeps listening while tools run, so the
-        // user can queue the next step mid-task. confirm/end_call stay
-        // BLOCKING: nothing proceeds past a hard gate or a goodbye.
+        // Mutating BLOCKING, read-only NON_BLOCKING (Instant.readOnly):
+        // the model never chains past a state change it hasn't seen,
+        // while lookups stream and it keeps listening.
         var declaration: [String: Any] = ["name": name, "description": description,
                                           "behavior": Instant.behavior(for: name)]
         if !properties.isEmpty {
@@ -185,7 +189,7 @@ final class Toolbox {
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
         tool("click", "Left click.", ["x": x, "y": y], required: ["x", "y"]),
-        tool("click_named", "Click a control by its exact label from the elements list or memory. Faster and exact; prefer over click when you know the label.", ["label": string("Exact control label")], required: ["label"]),
+        tool("click_named", "Click a control by exact label from elements. Prefer over click.", ["label": string("Exact control label")], required: ["label"]),
         tool("double_click", "Double click. Use to open files in Finder or select a word.", ["x": x, "y": y], required: ["x", "y"]),
         tool("triple_click", "Triple click. Use to select a line or paragraph.", ["x": x, "y": y], required: ["x", "y"]),
         tool("right_click", "Right click. Use for context menus.", ["x": x, "y": y], required: ["x", "y"]),
@@ -223,25 +227,25 @@ final class Toolbox {
         tool("look_display", "Look at monitor N (from list_displays); screenshots and clicks refer to it. Same as look_again with display.", [
             "index": number("Monitor number, from 1"),
         ], required: ["index"]),
-        tool("save_screenshot", "Save a screenshot as a file for the user, cropped to one part of the screen if you give its edges. Use when they ask for a screenshot.", [
+        tool("save_screenshot", "Save a screenshot file, optionally cropped by edges.", [
             "left": x, "top": y, "right": x, "bottom": y,
         ]),
         tool("open_app", "Open a Mac app or bring it to the front.", ["name": string("App name")], required: ["name"]),
-        tool("tile_windows", "Tile windows: quadrants, halves, thirds, rows, side by side, main left, pip, left/right/top/bottom, corners, left_third, left 40%, full. For split screen; never say tiling is impossible.", ["layout": string("Layout name"), "app": string("App, default front app")], required: ["layout"]),
+        tool("tile_windows", "Tile windows: quadrants, halves, thirds, rows, side by side, main left, pip, corners, left 40%, full. Never say tiling is impossible.", ["layout": string("Layout name"), "app": string("App, default front app")], required: ["layout"]),
         tool("show_desktop", "Go to the Mac's desktop, from full screen apps too. Use when the user wants to go back to the desktop. Closes nothing."),
         tool("navigate", "Open a web address in the default browser.", ["url": string("http or https address")], required: ["url"]),
         tool("go_back", "Back, in a browser or Finder."),
         tool("go_forward", "Forward, in a browser or Finder."),
-        tool("highlight", "Draw a box on screen without clicking. Use when the user asks where something is or how to do it themselves.", [
+        tool("highlight", "Box a control on screen, no click. For where/how questions.", [
             "x": number("Center"), "y": number("Center"), "width": x, "height": y, "label": string("A few words"),
         ], required: ["x", "y"]),
-        tool("write", "Canvas annotation: write text anywhere on screen, independent of the cursor. Many boards can be on screen at once — batch several write calls to label several things. Use to teach, label, score, explain. Optional color black/red/blue/green/yellow/white, size small/normal/big, seconds to stay.", [
+        tool("write", "Write text anywhere on screen, cursor-independent; batch to label many. Teach/label/score. color, size small/normal/big, seconds optional.", [
             "text": string("Short text to write"), "x": x, "y": y,
             "color": string("Board colour, default black"), "size": string("small, normal or big"),
             "seconds": number("How long it stays, default 20"),
         ], required: ["text", "x", "y"]),
         tool("clear_annotations", "Remove every on-screen annotation, label and highlight at once."),
-        tool("confirm", "Hard review pause: shows Approve/Cancel on screen and waits. MUST use before sending, posting, paying, buying, deleting, submitting or installing. Returns approved or cancelled; only proceed if approved.", ["message": string("Exactly what will happen, e.g. Send this email to Sam?")], required: ["message"]),
+        tool("confirm", "Hard gate: Approve/Cancel on screen, waits. MUST use before send/post/pay/buy/delete/submit/install. Proceed only if approved.", ["message": string("Exactly what will happen, e.g. Send this email to Sam?")], required: ["message"]),
         tool("list_files", "List a folder's contents with sizes and dates. Path like ~/Downloads.", ["path": string("Folder path")], required: ["path"]),
         tool("find_files", "Find files by name under a folder (default home).", ["name": string("Part of the file name"), "path": string("Folder to search, default ~")], required: ["name"]),
         tool("move_file", "Move or rename a file/folder. Never overwrites. Ask the user before moving many files.", ["from": string("Source path"), "to": string("Destination path or folder")], required: ["from", "to"]),
@@ -251,19 +255,19 @@ final class Toolbox {
         tool("get_clipboard", "Read the clipboard text."),
         tool("set_clipboard", "Put text on the clipboard so the user can paste it.", ["text": string("Text to copy")], required: ["text"]),
         tool("apple_script", "Run AppleScript for Calendar, Reminders, Notes or Mail (e.g. add an event). Ask before sending mail or deleting anything.", ["script": string("AppleScript source")], required: ["script"]),
-        tool("browser_open", "Open a URL in Chrome (exact browser control). Returns page text and clickable labels. Prefer for all web tasks.", ["url": string("Full URL")], required: ["url"]),
+        tool("browser_open", "Open a URL in Chrome. Returns page text + clickable labels.", ["url": string("Full URL")], required: ["url"]),
         tool("browser_read", "Read current Chrome page: title, text, clickable labels."),
-        tool("browser_click", "Click a link/button/checkbox/radio/switch/dropdown option/custom control in Chrome by its exact label (e.g. Like, Subscribe, Remember me). Exact, no pixels.", ["label": string("Visible label or aria-label")], required: ["label"]),
-        tool("browser_type", "Type into a Chrome field by label/placeholder, or the focused field; dropdown text is the option name, date fields YYYY-MM-DD.", ["text": string("Text to type"), "field": string("Field label/placeholder, optional")], required: ["text"]),
-        tool("save_routine", "Save a named routine/preference on-device (e.g. morning setup = open Mail, Calendar, lofi).", ["name": string("Routine name"), "steps": string("What to do, in plain words")], required: ["name", "steps"]),
+        tool("browser_click", "Click a Chrome control by exact label (Like, Subscribe). No pixels.", ["label": string("Visible label or aria-label")], required: ["label"]),
+        tool("browser_type", "Type into a Chrome field by label or focus; dates YYYY-MM-DD.", ["text": string("Text to type"), "field": string("Field label/placeholder, optional")], required: ["text"]),
+        tool("save_routine", "Save a named routine/preference on-device.", ["name": string("Routine name"), "steps": string("What to do, in plain words")], required: ["name", "steps"]),
         tool("get_routine", "Load a saved routine by name, then do its steps.", ["name": string("Routine name")], required: ["name"]),
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
-        tool("schedule_routine", "Run a saved routine later: daily 9am, weekdays 09:30, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, monthly on the 1st 9am, fortnightly 9am, daily half past nine am, in 30m, in two hours.", ["name": string("Saved routine name"), "spec": string("When")], required: ["name", "spec"]),
+        tool("schedule_routine", "Run a saved routine later: daily 9am, weekdays 09:30, next friday 9am, every 2h, monthly 1st 9am, in 30m, in two hours.", ["name": string("Saved routine name"), "spec": string("When")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
-        tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),
+        tool("look_region", "Zoom a screen region (centre x,y size w,h, 0-999) for small text.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),
         tool("demo", "Safe scripted demo tour on screen, touches nothing. Use when the user asks for a demo."),
         tool(endCall, "Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening."),
     ]
@@ -534,11 +538,15 @@ final class Toolbox {
         guard let before else { return try await computer.pause(limit) }
         var settling = Settling(quiet: quiet, limit: limit, before: before)
         let start = Date()
+        // Poll, don't sleep: first glimpse at once, then only the
+        // remainder of a 30 ms cadence the glimpse itself didn't use.
         while true {
-            try await computer.pause(0.02)
+            let pollBegan = Date()
             let picture = await Screen.glimpse()
             let time = Date().timeIntervalSince(start)
             if picture.map({ settling.isDone($0, at: time) }) ?? (time >= limit) { return }
+            let spent = Date().timeIntervalSince(pollBegan)
+            if spent < 0.03 { try await computer.pause(0.03 - spent) }
         }
     }
 
@@ -558,17 +566,19 @@ final class Toolbox {
         }
     }
 
-    /// The screen after a call, as a picture and in words: the front app and window, the focused
-    /// field, whether typed text landed there, and the controls with their exact positions.
-    func observe(after call: ToolCall) async throws -> (frame: Frame, facts: [String: Any], needsPicture: Bool) {
+    /// The screen after a call, in words first: front app, window, focused
+    /// field, controls with exact positions. Lane 2 order is AX/CDP first,
+    /// pixels last — the screenshot is only taken when controls are sparse,
+    /// the AX tree did not change (possible miss), or the model asked to
+    /// look. A rich, changed AX tree is exact and cheaper than any picture.
+    func observe(after call: ToolCall) async throws -> (frame: Frame?, facts: [String: Any], needsPicture: Bool) {
         let display = Screen.displayUnderPointer()
         bounds = CGDisplayBounds(display)
-        async let picture = Screen.capture(display)
 
         // With every window out of the way some hidden app can still count as the front one.
         let desktop = Desktop.isClear(on: bounds)
         guard let app = desktop ? Desktop.finder : NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
-            return (try await picture, [:], true)
+            return (try await Screen.capture(display), [:], true)
         }
         let pid = app.processIdentifier, area = bounds
         let typing = call.name == "type" ? call.args["text"] as? String : nil
@@ -577,20 +587,6 @@ final class Toolbox {
             (UIElements.focus(pid: pid, lookingFor: typing), UIElements.read(pid: pid, in: area),
              earlier.flatMap { UIElements.field($0.field, contains: $0.text) })
         }.value
-        let frame = try await picture
-        // Rich AX list is exact: OCR/Omni only when controls are sparse
-        // or the click just missed. They are independent, run both.
-        let sparse = elements.filter { $0.role != "MenuBarItem" }.count
-        let unchangedEarly = lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false
-        let missedEarly = unchangedEarly && ["click", "click_named", "double_click",
-            "triple_click", "right_click", "middle_click", "press_key", "hotkey",
-            "type", "scroll", "drag_and_drop"].contains(call.name)
-        if sparse < 4 || missedEarly {
-            async let ocr: [ScreenElement] = sparse < 4 ? await Task.detached { frame.readText() }.value : []
-            async let icons = OmniParser.elements(in: frame)
-            elements += await ocr
-            elements += await icons
-        }
 
         if let typing {
             typed = focus.containsText == true ? focus.element.map { (typing, $0) } : nil
@@ -600,17 +596,43 @@ final class Toolbox {
         // Return usually clears or leaves the field. Only text that stayed says something.
         if call.args["press_enter"] as? Bool == true { (isStillThere, focus.containsText) = (typed == nil ? nil : true, nil) }
 
-        // Accessibility first: a rich control list is exact and cheap, so the picture
-        // (the slow, token-heavy part) is sent only when controls are sparse or asked for.
+        currentApp = app.localizedName ?? "unknown"
+        let signature = ([currentApp, focus.window, focus.field ?? ""]
+            + elements.map(\.line)).joined(separator: "|")
+        let axChanged = signature != lastAXSignature
+        lastAXSignature = signature
+        let sparse = elements.filter { $0.role != "MenuBarItem" }.count
+        let wantsPicture = ["look_again", "save_screenshot", "highlight"].contains(call.name)
+        let acting = ["click", "click_named", "double_click", "triple_click",
+                      "right_click", "middle_click", "press_key", "hotkey",
+                      "type", "scroll", "drag_and_drop"].contains(call.name)
+
+        var frame: Frame?
+        var unchanged = !axChanged
+        if sparse < 4 || wantsPicture || !axChanged {
+            // Pixels last: sparse controls, an explicit look, or an AX
+            // tree that did not move (verify the miss / canvas change).
+            frame = try await Screen.capture(display)
+            if let frame {
+                unchanged = !axChanged
+                    && (lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false)
+                // OCR/Omni only when controls are sparse or the click
+                // just missed. They are independent, run both.
+                if sparse < 4 || (unchanged && acting) {
+                    async let ocr: [ScreenElement] = sparse < 4
+                        ? await Task.detached { frame.readText() }.value : []
+                    async let icons = OmniParser.elements(in: frame)
+                    elements += await ocr
+                    elements += await icons
+                }
+                lastFingerprint = frame.fingerprint
+            }
+        }
         let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 4
         // Verify-after-act: a click that changed nothing forces the picture so the
         // model sees the miss and retries differently, never blind.
-        let unchanged = lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false
-        let missed = unchanged && ["click", "click_named", "double_click", "triple_click",
-            "right_click", "middle_click", "press_key", "hotkey", "type", "scroll",
-            "drag_and_drop"].contains(call.name) // shared/perf.js missedClick parity
-        let needsPicture = !rich || missed || ["look_again", "save_screenshot", "highlight"].contains(call.name)
-        currentApp = app.localizedName ?? "unknown"
+        let missed = unchanged && acting
+        let needsPicture = frame != nil && (!rich || missed || wantsPicture)
         // Replace this app's entries with what is on screen now, unique labels only,
         // so a control that vanished or became ambiguous stops resolving by name.
         elementCache = elementCache.filter { !$0.key.hasPrefix("\(currentApp)|") }
@@ -622,7 +644,6 @@ final class Toolbox {
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
         facts["screen_changed"] = !unchanged
         if missed { facts["warning"] = "That action changed nothing on screen. Look at the picture and retry a different way." }
-        lastFingerprint = frame.fingerprint
         facts["window"] = desktop ? "none, the desktop is showing" : focus.window
         facts["typed_text_is_in_focused_field"] = focus.containsText
         facts["typed_text_still_in_field"] = isStillThere
