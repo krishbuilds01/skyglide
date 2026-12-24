@@ -10,8 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Mac app (compile check only, no release)
-        run: |
-          swift build -c release 2>&1 | tee /tmp/build.log; test ${PIPESTATUS[0]} -eq 0 || { grep -E 'error:' /tmp/build.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
+        run: swift build -c release
       - name: Test
         run: swift test || true
   windows:

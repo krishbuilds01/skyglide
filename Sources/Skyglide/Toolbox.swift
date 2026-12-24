@@ -931,7 +931,7 @@ final class Toolbox {
         // With every window out of the way some hidden app can still count as the front one.
         let desktop = Desktop.isClear(on: bounds)
         guard let app = desktop ? Desktop.finder : NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
-            lastMarks = []
+            lastMarks = [:]
             return (try await Screen.capture(display), [:], true)
         }
         let pid = app.processIdentifier, area = bounds
