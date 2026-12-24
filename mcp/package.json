@@ -1,0 +1,1 @@
+{"bin":{"skyglide-mcp":"server.js"},"description":"Skyglide MCP server — screenshot, observe, click, type for any MCP client","license":"MIT","main":"server.js","name":"skyglide-mcp","scripts":{"start":"node server.js","test":"node --test server.test.js"},"version":"1.0.0"}

@@ -190,6 +190,24 @@ server on `http://127.0.0.1:8000/parse` accepting
 picks it up automatically on Mac and Windows. Without it, everything else
 works as before.
 
+## MCP server: give any AI agent Skyglide's hands
+
+`mcp/server.js` is a zero-dependency [MCP](https://modelcontextprotocol.io)
+server (stdio) with four tools — `screenshot`, `observe` (screenshot +
+active window), `click` and `type` (coordinates 0–999, same as the app) —
+so Claude Code, Cursor or any MCP client can see and drive your computer
+on Mac, Windows and Linux. Add it to your client's MCP config:
+
+```json
+{ "mcpServers": { "skyglide": {
+  "command": "node", "args": ["/path/to/skyglide/mcp/server.js"] } } }
+```
+
+Linux needs `xdotool` plus a screenshot tool (`grim` on Wayland, `scrot`
+on X11, or ffmpeg). Mac needs Accessibility + Screen Recording permission
+for the app running the server. ⚠️ Whoever can call these tools can click
+and type as you — only connect clients you trust.
+
 ## Development
 
 Native Swift (Mac) + Electron (Windows/Linux), no third-party dependencies on Mac.

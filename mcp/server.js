@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+// Skyglide MCP server: lets any MCP client (Claude Code, Cursor, ...) see
+// and drive this computer through Skyglide's hands. Stdio JSON-RPC, zero
+// dependencies. Tools: screenshot, observe, click, type.
+// Coordinates are 0-999 across the screen, same as the Skyglide app.
+//
+// Run:  node mcp/server.js
+// Add to an MCP client config as command "node", args ["<path>/mcp/server.js"].
+// Warning: whoever can call these tools can click and type as you. Only
+// connect clients you trust, same as the app itself.
+const readline = require('readline');
+const { pickDriver, clamp999 } = require('./driver');
+
+const driver = pickDriver();
+
+const TOOLS = [
+  {
+    name: 'screenshot',
+    description: 'Take a screenshot of the main display. Returns a PNG image. Coordinates for click are 0-999 across this image.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'observe',
+    description: 'Screenshot plus the active window/app name. Use before acting, and again after a click or type to verify it worked.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'click',
+    description: 'Click at x,y (0-999 across the screen, from the screenshot).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number', description: '0 (left) to 999 (right)' },
+        y: { type: 'number', description: '0 (top) to 999 (bottom)' },
+        button: { type: 'string', enum: ['left', 'right', 'middle'] },
+        clicks: { type: 'number', description: '1, 2 (double) or 3 (triple)' },
+      },
+      required: ['x', 'y'],
+    },
+  },
+  {
+    name: 'type',
+    description: 'Type text into the focused field. Click the field first. Set press_enter to submit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        press_enter: { type: 'boolean' },
+      },
+      required: ['text'],
+    },
+  },
+];
+
+const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
+const image = (shot) => ({ type: 'image', data: shot.data, mimeType: shot.mimeType });
+
+async function callTool(name, args) {
+  const a = args || {};
+  switch (name) {
+    case 'screenshot': {
+      const shot = await driver.screenshot();
+      return { content: [image(shot)] };
+    }
+    case 'observe': {
+      const o = await driver.observe();
+      const content = [{ type: 'text', text: o.text }];
+      if (o.data) content.push(image(o));
+      return { content };
+    }
+    case 'click': {
+      if (a.x == null || a.y == null) throw new Error('click needs x and y (0-999)');
+      const clicks = Math.min(3, Math.max(1, Math.round(a.clicks || 1)));
+      const button = ['left', 'right', 'middle'].includes(a.button) ? a.button : 'left';
+      return text(await driver.click(clamp999(a.x), clamp999(a.y), button, clicks));
+    }
+    case 'type': {
+      const t = String(a.text ?? '');
+      if (!t) throw new Error('type needs text');
+      if (t.length > 10000) throw new Error('type text too long (max 10000 chars)');
+      return text(await driver.type(t, !!a.press_enter));
+    }
+    default:
+      throw new Error('unknown tool ' + name);
+  }
+}
+
+async function handle(msg) {
+  const { id, method, params } = msg;
+  const reply = (result) => ({ jsonrpc: '2.0', id, result });
+  const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+  switch (method) {
+    case 'initialize':
+      return reply({
+        protocolVersion: params?.protocolVersion || '2024-11-05',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'skyglide', version: '1.0.0' },
+      });
+    case 'notifications/initialized':
+    case 'notifications/cancelled':
+      return null; // notifications get no reply
+    case 'ping':
+      return reply({});
+    case 'tools/list':
+      return reply({ tools: TOOLS });
+    case 'tools/call': {
+      try {
+        return reply(await callTool(params?.name, params?.arguments));
+      } catch (e) {
+        // Tool errors go back as isError content so the model can retry
+        // a different way instead of the whole session dying.
+        return reply({ content: [{ type: 'text', text: 'error: ' + e.message }], isError: true });
+      }
+    }
+    default:
+      return id == null ? null : fail(-32601, 'method not found: ' + method);
+  }
+}
+
+if (require.main === module) {
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', async (line) => {
+    if (!line.trim()) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch { return; }
+    const out = await handle(msg);
+    if (out) process.stdout.write(JSON.stringify(out) + '\n');
+  });
+}
+
+module.exports = { handle, callTool, TOOLS };
