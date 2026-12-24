@@ -1178,3 +1178,36 @@ import Testing
         #expect(Computer.match("settings", in: apps)?.lastPathComponent == "System Settings.app")
     }
 }
+
+@Suite struct Cont4Tests {
+    @Test func hinglishAndScreenshotInstant() {
+        #expect(Instant.parseIntents("youtube kholo").first?.key == "nav:https://www.youtube.com")
+        #expect(Instant.parseIntents("chrome khol do").first?.tool == "open_app")
+        #expect(Instant.parseIntents("scroll neeche").first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("take screenshot").first?.tool == "save_screenshot")
+        #expect(Instant.isStop("band karo"))
+        #expect(Instant.parseIntents("youtube band karo").isEmpty)
+    }
+
+    @Test func toolResultFailureParity() {
+        #expect(ToolResult.failed("Error: nope"))
+        #expect(ToolResult.failed("  FAILED: nope"))
+        #expect(ToolResult.failed("cancelled"))
+        #expect(!ToolResult.failed("cancelled schedule \"morning\""))
+        #expect(!ToolResult.failed("Clicked Send"))
+    }
+
+    @Test func disabledControlsAreNotTargets() {
+        let save = ScreenElement(role: "Button", label: "Save", x: 100, y: 100, enabled: false)
+        let open = ScreenElement(role: "Button", label: "Open", x: 300, y: 100)
+        #expect(save.line.contains("(disabled)"))
+        #expect(Marks.select([save, open]).map(\.element.label) == ["Open"])
+        #expect(Toolbox.cacheable([save, open]).keys.sorted() == ["open"])
+    }
+
+    @Test func enterInMessagingAppGates() {
+        let call = ToolCall(id: "1", name: "press_key", args: ["key": "enter"])
+        #expect(Tiers.classify(call, frontApp: "Messages") == .confirm)
+        #expect(Tiers.classify(call, frontApp: "Chrome") == .reversible)
+    }
+}

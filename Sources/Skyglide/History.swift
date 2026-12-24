@@ -33,6 +33,14 @@ enum History {
     /// Callers are main-actor (Toolbox) or tests, so no lock is needed
     /// beyond the queue ordering the writes themselves.
     private static var cached: [Entry]?
+    // Formatters are expensive to build and were rebuilt per record
+    // and per list row.
+    private static let isoFormatter = ISO8601DateFormatter()
+    private static let clockFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
     private static let writeQueue = DispatchQueue(label: "skyglide.history")
 
     private static func load() -> [Entry] {
@@ -112,14 +120,16 @@ enum History {
                        movedTo: String?, fieldText: String? = nil) {
         // Failed/cancelled steps are not history (shared/history.js parity).
         let r = result.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !skip.contains(name), r != "cancelled",
-              !r.hasPrefix("error:"), !r.hasPrefix("not found"),
+        guard !skip.contains(name), r != "cancelled", r != "canceled",
+              !r.hasPrefix("error:"), !r.hasPrefix("failed:"),
+              !r.hasPrefix("failure:"), !r.hasPrefix("overlay gone"),
+              !r.hasPrefix("not found"),
               !r.hasPrefix("ambiguous"), !r.hasPrefix("no field"),
               !r.hasPrefix("partial:"), !r.hasPrefix("no fresh"),
               !r.hasPrefix("nothing matching"),
               !r.hasPrefix("no routine named"),
               !r.hasPrefix("cannot read") else { return }
-        var entry = Entry(at: ISO8601DateFormatter().string(from: Date()),
+        var entry = Entry(at: isoFormatter.string(from: Date()),
                           tool: name, summary: summarize(name, args))
         switch name {
         case "set_clipboard":
@@ -137,6 +147,9 @@ enum History {
                     entry.undoKind = "restore_text"
                     entry.undoText = fieldText
                 }
+            } else if args["press_enter"] as? Bool == true {
+                // Submitted/sent: backspacing now eats whatever the
+                // field held before, not the text that left it.
             } else {
                 entry.undoKind = "backspace"
                 // No +1 for press_enter (history.js parity): single-line
@@ -171,11 +184,9 @@ enum History {
         if rows.isEmpty { return "No actions yet this session" }
         // Local time: at is ISO/UTC, slicing it showed IST users a clock
         // 5.5 hours behind the one on their wall (history.js parity).
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
         return rows.map { entry in
-            let time = ISO8601DateFormatter().date(from: entry.at)
-                .map { formatter.string(from: $0) }
+            let time = isoFormatter.date(from: entry.at)
+                .map { clockFormatter.string(from: $0) }
                 ?? (entry.at.count >= 19 ? String(entry.at.dropFirst(11).prefix(8)) : entry.at)
             return "\(time) \(entry.summary)" + (entry.undoKind != nil ? " (undoable)" : "")
         }.joined(separator: "\n")

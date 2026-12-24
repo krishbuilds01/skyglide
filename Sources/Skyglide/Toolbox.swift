@@ -65,6 +65,9 @@ final class Toolbox {
     /// confirm-tier action (Send/Pay/Delete/trash/…) runs only within
     /// 3 min of the user approving, enforced here not just prompted.
     private var confirmApprovedAt = Date.distantPast
+    /// The approval was spent on the call now running, so its own
+    /// clickAt gate does not demand a second one.
+    private var confirmSpentThisCall = false
     /// Where observe tends to land next (TransitionCache), and the
     /// window whose cached controls survive the predicted switch.
     private var transitions = TransitionCache()
@@ -194,7 +197,7 @@ final class Toolbox {
         func textOnly(_ e: ScreenElement) -> Bool {
             ["StaticText", "Image", "Text"].contains(e.role)
         }
-        for element in elements {
+        for element in elements where element.enabled {
             let label = cacheKey(element.label)
             if label.isEmpty { continue }
             if let earlier = seen[label] {
@@ -282,13 +285,17 @@ final class Toolbox {
             }
             cacheWindow = window
         }
-        elementCache = elementCache.filter { $0.value.app != app }
+        // Bound growth: entries nobody can use any more (freshness is
+        // 120 s) still cost every resolve/prefix scan.
+        elementCache = elementCache.filter {
+            $0.value.app != app && Date().timeIntervalSince($0.value.at) < 600
+        }
         var seen: [String: ElementRef] = [:]
         var ambiguous: Set<String> = []
         func textOnly(_ e: ScreenElement) -> Bool {
             ["StaticText", "Image", "Text"].contains(e.role)
         }
-        for ref in refs {
+        for ref in refs where ref.element.enabled {
             let label = Self.cacheKey(ref.element.label)
             if label.isEmpty { continue }
             if let earlier = seen[label],
@@ -365,7 +372,9 @@ final class Toolbox {
         func fresh(_ hit: Cached) -> Bool {
             hit.app == name
                 && (hit.window == window || window.hasSuffix("|unknown"))
-                && Date().timeIntervalSince(hit.at) < 600
+                // 120 s, not 600: same window, scrolled content, and a
+                // remembered centre clicks whatever sits there now.
+                && Date().timeIntervalSince(hit.at) < 120
         }
         if let hit = elementCache["\(name)|\(query)"], fresh(hit) { return hit }
         guard allowPrefix, query.count >= 3 else { return nil }
@@ -651,11 +660,20 @@ final class Toolbox {
         guard AXIsProcessTrusted() else {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
         }
-        switch Tiers.classify(call, frontApp: currentApp) {
+        // Fresh front app, not the last observe's: the user may have
+        // switched to Messages since, and Enter there sends.
+        let frontApp = NSWorkspace.shared.frontmostApplication?.localizedName ?? currentApp
+        confirmSpentThisCall = false
+        switch Tiers.classify(call, frontApp: frontApp) {
         case .never:
             throw ActionError("Refused: that action is never run (shell/erase/shutdown/keychain). Do it by hand if you meant it.")
         case .confirm where Date().timeIntervalSince(confirmApprovedAt) > 180:
             throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
+        case .confirm:
+            // Single-use: approving "send this email" must not unlock
+            // every dangerous action for the next three minutes.
+            confirmApprovedAt = Date.distantPast
+            confirmSpentThisCall = true
         default:
             break
         }
@@ -744,7 +762,14 @@ final class Toolbox {
                     NSPasteboard.general.setString(saved, forType: .string)
                 }
             case "backspace":
-                try await press("backspace", times: Double(min(entry.undoCount ?? 0, 10000)))
+                // Computer.press caps one call at 50; typed text can be
+                // far longer, and the rest used to stay behind.
+                var remaining = min(entry.undoCount ?? 0, 10000)
+                while remaining > 0 {
+                    let chunk = min(50, remaining)
+                    try await press("backspace", times: Double(chunk))
+                    remaining -= chunk
+                }
             case "move_back":
                 let from = Files.url(entry.undoFrom ?? "")
                 let to = Files.url(entry.undoTo ?? "")
@@ -887,7 +912,7 @@ final class Toolbox {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(try text(args, "text"), forType: .string)
             return "Copied"
-        case "apple_script": return try appleScript(try text(args, "script"))
+        case "apple_script": return try await appleScript(try text(args, "script"))
         case "browser_open": return try await Browser.open(try text(args, "url"))
         case "browser_read": return try await Browser.readDiff()
         case "browser_click": return try await Browser.click(try text(args, "label"))
@@ -1054,7 +1079,7 @@ final class Toolbox {
         if call.args["press_enter"] as? Bool == true { (isStillThere, focus.containsText) = (typed == nil ? nil : true, nil) }
 
         currentApp = app.localizedName ?? "unknown"
-        let lines = elements.map(\.line)
+        var lines = elements.map(\.line)
         let signature = ([currentApp, focus.window ?? "", focus.field ?? ""]
             + lines).joined(separator: "|")
         let axChanged = signature != lastAXSignature
@@ -1065,12 +1090,15 @@ final class Toolbox {
                       "right_click", "middle_click", "press_key", "hotkey",
                       "type", "scroll", "drag_and_drop"].contains(call.name)
 
+        // look_region: the zoom is owed with this observe, not whenever
+        // speech next sends a frame. Consumed only on capture success.
+        let zoom = pendingRegion
         var frame: Frame?
         // A click already verified by AX value/focus change is not a
         // miss even when the element list looks the same (a checkbox
         // toggling keeps its label and place).
         var unchanged = !axChanged && !axVerified
-        if sparse < 4 || wantsPicture || unchanged {
+        if sparse < 4 || wantsPicture || unchanged || zoom != nil {
             // Pixels last: sparse controls, an explicit look, or an AX
             // tree that did not move (verify the miss / canvas change).
             frame = try await Screen.capture(display)
@@ -1090,13 +1118,17 @@ final class Toolbox {
                     refs += extra.map { ElementRef(element: $0, ax: nil, signature: "") }
                 }
                 lastFingerprint = frame.fingerprint
+                if let zoom {
+                    pendingRegion = nil
+                    frame = frame.cropped(to: zoom) ?? frame
+                }
             }
         }
         let rich = elements.filter { $0.role != "MenuBarItem" }.count >= 4
         // Verify-after-act: a click that changed nothing forces the picture so the
         // model sees the miss and retries differently, never blind.
         let missed = unchanged && acting
-        let needsPicture = frame != nil && (!rich || missed || wantsPicture)
+        let needsPicture = frame != nil && (!rich || missed || wantsPicture || zoom != nil)
         // Replace this app's entries with what is on screen now, unique
         // labels only, so a control that vanished or became ambiguous
         // stops resolving by name. Window identity rides along.
@@ -1111,17 +1143,30 @@ final class Toolbox {
         snapshotKey = snapKey
         // Set-of-Mark: badge the picture and number the elements to
         // match, so the model can click_mark instead of guessing pixels.
-        var elementLines = elements.map(\.line)
+        // Lines were built once for the signature; OCR/Omni extras
+        // appended since are the only new ones.
+        if elements.count > lines.count {
+            lines += elements[lines.count...].map(\.line)
+        }
+        var elementLines = lines
         var marksNote: String?
-        if needsPicture, let picture = frame {
+        // No badges on a zoom crop: badge centres are full-screen
+        // coordinates and would land on the wrong controls.
+        if needsPicture, zoom == nil, let picture = frame {
             let marks = Marks.select(elements)
             if !marks.isEmpty {
-                frame = picture.marked(marks)
+                // Drawing 40 badges blocked the main actor (mic chunks
+                // queue behind it); the frame is immutable, draw off it.
+                frame = await Task.detached { picture.marked(marks) }.value
                 lastMarks = [:]
                 marksWindow = windowKey
+                var refsByElement: [ScreenElement: ElementRef] = [:]
+                for ref in refs where refsByElement[ref.element] == nil {
+                    refsByElement[ref.element] = ref
+                }
                 for mark in marks {
                     let e = mark.element
-                    let ref = refs.first { $0.element == e }
+                    let ref = refsByElement[e]
                     lastMarks[mark.number] = Cached(
                         x: e.x, y: e.y, width: e.width, height: e.height,
                         role: e.role, at: Date(), app: currentApp,
@@ -1154,6 +1199,9 @@ final class Toolbox {
             facts["predicted_next"] = next
         }
         if !changedLines.isEmpty { facts["changed"] = changedLines }
+        if let zoom {
+            facts["zoom"] = "Picture is the zoomed region x \(Int(zoom.minX * 999))...\(Int(zoom.maxX * 999)), y \(Int(zoom.minY * 999))...\(Int(zoom.maxY * 999)); click coordinates are still full-screen 0-999."
+        }
         if let marksNote { facts["marks"] = marksNote }
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
         facts["screen_changed"] = !unchanged
@@ -1208,7 +1256,10 @@ final class Toolbox {
     /// arrival is never delayed by a screenshot.
     private func reach(_ args: [String: Any]) async throws -> CGPoint {
         guard optionalPoint(args) != nil else { return Screen.pointer }
-        let (target, _) = try snappedTarget(args)
+        // No snap here: scroll/mouse_down/up mean the exact area named,
+        // and snapping to a nearby control can cross into another pane.
+        // Clicks snap (clickAt path); reaching does not.
+        let target = try point(args)
         beginGlimpse()
         try await computer.move(to: target)
         return target
@@ -1226,9 +1277,12 @@ final class Toolbox {
                          button: CGMouseButton = .left, count: Int = 1) async throws {
         // Coordinate/mark clicks used to bypass the confirm tier that
         // click_named enforces: a snapped "Send message" gates too.
-        if let cached, Tiers.isDangerous(cached.label),
-           Date().timeIntervalSince(confirmApprovedAt) > 180 {
-            throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
+        if let cached, Tiers.isDangerous(cached.label), !confirmSpentThisCall {
+            guard Date().timeIntervalSince(confirmApprovedAt) <= 180 else {
+                throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
+            }
+            confirmApprovedAt = Date.distantPast
+            confirmSpentThisCall = true
         }
         beginGlimpse()
         // Even a pixel click can verify by focus change alone. Stale
@@ -1362,7 +1416,12 @@ final class Toolbox {
         return "Saved as \(file.lastPathComponent) in the folder \(folder.lastPathComponent)"
     }
 
-    private func appleScript(_ source: String) throws -> String {
+    /// Off the main actor: NSAppleScript execution and osascript both
+    /// block, and on MainActor that froze mic chunks, Esc and the
+    /// overlay for as long as Mail/Calendar felt like taking. JXA
+    /// output is drained while the process runs — reading after
+    /// waitUntilExit deadlocked once output passed the pipe buffer.
+    private func appleScript(_ source: String) async throws -> String {
         let allowed = ["Calendar", "Reminders", "Notes", "Mail", "Finder", "Music", "Spotify"]
         guard allowed.contains(where: { source.contains($0) }) else {
             throw ActionError("AppleScript is only for Calendar, Reminders, Notes, Mail, Finder, Music, Spotify")
@@ -1375,27 +1434,56 @@ final class Toolbox {
             throw ActionError("\(app) publishes no scripting definition (sdef); use click_named/type in its window instead")
         }
         if Programmatic.isJXA(source) {
-            // JXA: same allowlist, JavaScript syntax via osascript.
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-l", "JavaScript", "-e", String(source.dropFirst(5))]
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            try process.run()
-            process.waitUntilExit()
-            let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard process.terminationStatus == 0 else {
-                throw ActionError(out.isEmpty ? "JXA failed" : out)
+            let script = String(source.dropFirst(5))
+            return try await withCheckedThrowingContinuation { continuation in
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                process.arguments = ["-l", "JavaScript", "-e", script]
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                let collected = CollectedOutput()
+                pipe.fileHandleForReading.readabilityHandler = { handle in
+                    collected.append(handle.availableData)
+                }
+                process.terminationHandler = { finished in
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    collected.append(pipe.fileHandleForReading.readDataToEndOfFile())
+                    let out = String(decoding: collected.data, as: UTF8.self)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if finished.terminationStatus == 0 {
+                        continuation.resume(returning: out.isEmpty ? "done" : out)
+                    } else {
+                        continuation.resume(throwing: ActionError(out.isEmpty ? "JXA failed" : out))
+                    }
+                }
+                do {
+                    try process.run()
+                    // A hung script must not hang the batch forever.
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+                        if process.isRunning { process.terminate() }
+                    }
+                } catch {
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    continuation.resume(throwing: error)
+                }
             }
-            return out.isEmpty ? "done" : out
         }
-        var error: NSDictionary?
-        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
-        if let error { throw ActionError(error[NSAppleScript.errorMessage] as? String ?? "AppleScript failed") }
-        return result?.stringValue ?? "done"
+        return try await withCheckedThrowingContinuation { continuation in
+            Self.scriptQueue.async {
+                var error: NSDictionary?
+                let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+                if let error {
+                    continuation.resume(throwing: ActionError(
+                        error[NSAppleScript.errorMessage] as? String ?? "AppleScript failed"))
+                } else {
+                    continuation.resume(returning: result?.stringValue ?? "done")
+                }
+            }
+        }
     }
+
+    private static let scriptQueue = DispatchQueue(label: "skyglide.applescript")
 
     private func highlight(_ args: [String: Any]) throws {
         let center = try place(args, "x", "y")
@@ -1433,4 +1521,17 @@ final class Toolbox {
 extension Int {
     /// Model-supplied numbers can be anything; a plain Int(_:) traps when out of range.
     init(clamped value: Double) { self = Int(Swift.min(Swift.max(value, -1_000_000), 1_000_000)) }
+}
+
+/// Thread-safe pipe drain for JXA output.
+private final class CollectedOutput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    func append(_ chunk: Data) {
+        lock.lock(); buffer.append(chunk); lock.unlock()
+    }
+    var data: Data {
+        lock.lock(); defer { lock.unlock() }
+        return buffer
+    }
 }

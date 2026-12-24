@@ -9,7 +9,7 @@ enum Marks {
     /// Past this the badges cover the screen they are meant to explain.
     static let cap = 40
 
-    struct Mark: Equatable {
+    struct Mark: Equatable, Sendable {
         let number: Int
         let element: ScreenElement
     }
@@ -21,6 +21,7 @@ enum Marks {
         for element in elements {
             if marks.count >= cap { break }
             if element.role == "MenuBarItem" || element.role == "StaticText" { continue }
+            if !element.enabled { continue } // a badge invites a click that cannot land
             if marks.contains(where: {
                 abs($0.element.x - element.x) <= 6 && abs($0.element.y - element.y) <= 6
             }) { continue }

@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 
 /// Something on screen with its exact center, on the model's 0-999 scale.
-struct ScreenElement: Sendable, Equatable {
+struct ScreenElement: Sendable, Equatable, Hashable {
     let role: String
     let label: String
     let x: Int
@@ -11,14 +11,20 @@ struct ScreenElement: Sendable, Equatable {
     /// radius and pre-move confidence scale with how big the target is.
     let width: Int
     let height: Int
+    /// Disabled controls are named for the model but never cached,
+    /// marked or snapped to: clicking one only earns a miss.
+    let enabled: Bool
 
-    init(role: String, label: String, x: Int, y: Int, width: Int = 0, height: Int = 0) {
+    init(role: String, label: String, x: Int, y: Int, width: Int = 0, height: Int = 0,
+         enabled: Bool = true) {
         self.role = role; self.label = label; self.x = x; self.y = y
-        self.width = width; self.height = height
+        self.width = width; self.height = height; self.enabled = enabled
     }
 
     /// Compact, because up to a hundred of these go out after every action.
-    var line: String { "\(role) \"\(label)\" @\(x),\(y)" }
+    var line: String {
+        "\(role) \"\(label)\"\(enabled ? "" : " (disabled)") @\(x),\(y)"
+    }
 }
 
 /// An element plus its live AX handle, for click verification by
@@ -47,6 +53,13 @@ enum UIElements {
     private static let attributes = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute,
         kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSelectedAttribute, kAXFocusedAttribute,
+        kAXEnabledAttribute,
+    ] as [String]
+    /// Focus/signature polls need no children, position or size: copying
+    /// a window's whole child list to read its title was the poll cost.
+    private static let lightAttributes = [
+        kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+        kAXPlaceholderValueAttribute, kAXValueAttribute, kAXSelectedAttribute, kAXFocusedAttribute,
     ] as [String]
 
     /// How long an app may take to answer one question. Set on the system-wide element it counts
@@ -100,6 +113,7 @@ enum UIElements {
         var queue = [(element: app, area: bounds)]
         var next = 0
         var found: [ElementRef] = []
+        var menuBarItems = 0
         while next < queue.count, found.count < maxElements, Date() < deadline {
             var (element, area) = queue[next]
             next += 1
@@ -115,7 +129,10 @@ enum UIElements {
                 // text before BFS reached the buttons: past 40, only
                 // controls earn a slot (children still walk).
                 let textOnly = ["AXStaticText", "AXImage"].contains(node.role)
-                if interesting.contains(node.role), let label = node.label,
+                // Menu titles (File/Edit/View…) ate slots the window's
+                // own controls needed; ten is plenty to name the menus.
+                let menuFull = node.role == "AXMenuBarItem" && menuBarItems >= 10
+                if interesting.contains(node.role), let label = node.label, !menuFull,
                    !(textOnly && found.count >= 40) {
                     let center = Screen.toNormalized(CGPoint(x: visible.midX, y: visible.midY), in: bounds)
                     // A button's own caption is usually listed again as text inside it.
@@ -124,7 +141,9 @@ enum UIElements {
                                                                y: bounds.minY + visible.height), in: bounds)
                         let screenElement = ScreenElement(role: String(node.role.dropFirst(2)), label: label,
                                                           x: center.x, y: center.y,
-                                                          width: size.x, height: size.y)
+                                                          width: size.x, height: size.y,
+                                                          enabled: node.enabled)
+                        if node.role == "AXMenuBarItem" { menuBarItems += 1 }
                         found.append(ElementRef(element: screenElement, ax: element,
                                                 signature: node.signature))
                     }
@@ -173,9 +192,9 @@ enum UIElements {
         enableTree(app, pid: pid)
         var focus = Focus()
         var elementSignature = ""
-        if let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) { focus.window = Node(window).label }
+        if let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) { focus.window = Node(light: window).label }
         if let element: AXUIElement = attribute(kAXFocusedUIElementAttribute, of: app) {
-            let node = Node(element)
+            let node = Node(light: element)
             elementSignature = node.signature
             focus.element = element
             focus.field = [String(node.role.dropFirst(2)), node.label].compactMap { $0 }.joined(separator: ": ")
@@ -186,7 +205,7 @@ enum UIElements {
     }
 
     /// Whether a field still contains the given text; nil when it is gone or can't be read. Blocking.
-    static func field(_ element: AXUIElement, contains text: String) -> Bool? { Node(element).contains(text) }
+    static func field(_ element: AXUIElement, contains text: String) -> Bool? { Node(light: element).contains(text) }
 
     /// Pure signature builder (tests, and Node above).
     static func stateSignature(role: String, label: String, value: String?,
@@ -196,7 +215,7 @@ enum UIElements {
     }
 
     /// Current signature of one element. Blocking.
-    static func signature(of element: AXUIElement) -> String { Node(element).signature }
+    static func signature(of element: AXUIElement) -> String { Node(light: element).signature }
 
     /// What has focus and in which window, as one comparable string.
     /// Two AX questions, no tree walk. Blocking; call off the main thread.
@@ -204,7 +223,24 @@ enum UIElements {
         let app = application(pid)
         let window: AXUIElement? = attribute(kAXFocusedWindowAttribute, of: app)
         let element: AXUIElement? = attribute(kAXFocusedUIElementAttribute, of: app)
-        return "\(window.map { Node($0).label ?? "" } ?? "")|\(element.map { Node($0).signature } ?? "")"
+        return "\(window.map { Node(light: $0).label ?? "" } ?? "")|\(element.map { Node(light: $0).signature } ?? "")"
+    }
+
+    /// open_app on a minimized app activated it and reported success
+    /// with no window on screen. Restore one when every window is
+    /// minimized; a visible window means activation already worked.
+    static func unminimizeIfNeeded(pid: pid_t) {
+        let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: application(pid)) ?? []
+        var minimized: [AXUIElement] = []
+        for window in windows {
+            if attribute(kAXMinimizedAttribute, of: window) == true {
+                minimized.append(window)
+            } else { return } // one visible window is enough
+        }
+        if let first = minimized.first {
+            AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            AXUIElementSetAttributeValue(first, kAXMainAttribute as CFString, kCFBooleanTrue)
+        }
     }
 
     static func minimizeWindows(pid: pid_t) {
@@ -220,6 +256,7 @@ enum UIElements {
         var children: [AXUIElement] = []
         var selected = false
         var focused = false
+        var enabled = true
         var isSecure = false
         var value: String?
 
@@ -234,10 +271,15 @@ enum UIElements {
 
         static func signature(role: String, label: String, value: String?,
                               selected: Bool, focused: Bool) -> String {
+            // A text area's whole document hashed on every poll was
+            // unbounded work; prefix + length still moves on any edit
+            // that matters (bench/cont4-mac.js: 48x on 200k chars).
+            let text = value ?? ""
             var hash: UInt64 = 1469598103934665603
-            for byte in (value ?? "").utf8 {
+            for byte in text.utf8.prefix(4096) {
                 hash ^= UInt64(byte); hash &*= 1099511628211
             }
+            hash ^= UInt64(text.count); hash &*= 1099511628211
             return "\(role)|\(label)|\(hash)|\(selected)|\(focused)"
         }
 
@@ -254,6 +296,7 @@ enum UIElements {
             role = values[0] as? String ?? ""
             selected = values[9] as? Bool ?? false
             focused = values.count > 10 ? (values[10] as? Bool ?? false) : false
+            enabled = values.count > 11 ? (values[11] as? Bool ?? true) : true
             isSecure = (values[1] as? String) == "AXSecureTextField"
             // Checkboxes/sliders report NSNumber values; the signature
             // hashes it, so a toggle still registers as a change.
@@ -275,6 +318,26 @@ enum UIElements {
             if CFGetTypeID(values[6]) == AXValueGetTypeID(), CFGetTypeID(values[7]) == AXValueGetTypeID(),
                AXValueGetValue(values[6] as! AXValue, .cgPoint, &origin), AXValueGetValue(values[7] as! AXValue, .cgSize, &size) {
                 frame = CGRect(origin: origin, size: size)
+            }
+        }
+
+        /// Label/value/state only, for focus and signature polls.
+        init(light element: AXUIElement) {
+            var raw: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(element, lightAttributes as CFArray, AXCopyMultipleAttributeOptions(), &raw) == .success,
+                  let values = raw as? [AnyObject], values.count == lightAttributes.count else { return }
+            role = values[0] as? String ?? ""
+            selected = values[6] as? Bool ?? false
+            focused = values[7] as? Bool ?? false
+            isSecure = (values[1] as? String) == "AXSecureTextField"
+            value = values[5] as? String ?? (values[5] as? NSNumber)?.stringValue
+            var texts = [values[2], values[3], values[4]].compactMap { $0 as? String }
+            if role == "AXStaticText", let text = value { texts.insert(text, at: 0) }
+            if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
+                label = String(text.components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
+            } else if role.hasPrefix("AXText") || role == "AXComboBox" {
+                label = isSecure ? "password field" : "unlabeled field"
             }
         }
     }

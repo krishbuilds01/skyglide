@@ -484,7 +484,7 @@ final class Computer {
                                                timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: key << 16 | state << 8, data2: -1)
                 post(event?.cgEvent, flags: CGEventFlags(rawValue: UInt64(state << 8)))
             }
-            if n < count - 1 { try await pause(0.04) }
+            if n < count - 1 { try await pause(0.015) }
         }
     }
 
@@ -567,6 +567,8 @@ final class Computer {
         // Already running: activating directly skips LaunchServices.
         if let running = NSWorkspace.shared.runningApplications
             .first(where: { $0.bundleURL == url }), running.activate() {
+            // All windows minimized: activation alone shows nothing.
+            UIElements.unminimizeIfNeeded(pid: running.processIdentifier)
             return "Opened \(url.deletingPathExtension().lastPathComponent)"
         }
         let config = NSWorkspace.OpenConfiguration()
@@ -578,11 +580,13 @@ final class Computer {
     /// Installed apps with plain titles, rescanned at most every 2 min:
     /// listing 7 folders and re-plain-ing every title on each open_app
     /// (instant path included) was pure repeat work.
-    private var appList: (at: Date, apps: [(plain: String, url: URL)])?
+    private static var appList: (at: Date, apps: [(plain: String, url: URL)])?
 
-    private func cachedApps() -> [(plain: String, url: URL)] {
+    private func cachedApps() -> [(plain: String, url: URL)] { Self.cachedApps() }
+
+    static func cachedApps() -> [(plain: String, url: URL)] {
         if let appList, Date().timeIntervalSince(appList.at) < 120 { return appList.apps }
-        let apps = Self.scanApps()
+        let apps = scanApps()
         appList = (Date(), apps)
         return apps
     }
@@ -632,7 +636,7 @@ final class Computer {
                 .min { $0.plain.count < $1.plain.count }?.url
     }
 
-    static func findApp(_ name: String) -> URL? { match(name, in: scanApps()) }
+    static func findApp(_ name: String) -> URL? { match(name, in: cachedApps()) }
 
     func pause(_ seconds: Double) async throws {
         try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))

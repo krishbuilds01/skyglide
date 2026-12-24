@@ -106,7 +106,25 @@ enum Instant {
         "redo": ("hotkey", ["keys": "cmd+shift+z"]),
         "copy": ("hotkey", ["keys": "cmd+c"]),
         "select all": ("hotkey", ["keys": "cmd+a"]),
+        "take screenshot": ("save_screenshot", [:]),
+        "screenshot": ("save_screenshot", [:]),
+        // Hinglish, same reversible set: the user talks this way and
+        // the grammar only spoke English.
+        "scroll neeche": ("scroll", ["direction": "down"]),
+        "scroll upar": ("scroll", ["direction": "up"]),
+        "neeche scroll karo": ("scroll", ["direction": "down"]),
+        "upar scroll karo": ("scroll", ["direction": "up"]),
+        "peeche jao": ("go_back", [:]),
+        "aage jao": ("go_forward", [:]),
     ]
+
+    private static let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
+                   "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope"]
+    private static let commandStarts: Set<String> = ["open", "launch", "start", "go",
+        "goto", "visit", "search", "google", "play", "scroll", "click",
+        "tap", "press", "close", "refresh", "reload", "switch", "zoom",
+        "volume", "mute", "pause", "undo", "redo", "copy", "select",
+        "show", "bring", "look", "page", "new", "next", "previous"]
 
     private static let domain = try! NSRegularExpression(
         pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
@@ -142,10 +160,13 @@ enum Instant {
     static func segmentIntent(_ raw: String, complete: Bool, opened: String = "") -> Intent? {
         var seg = clean(raw)
         seg = stripPrefixes(seg)
-        let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
-                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope"]
         guard !seg.isEmpty, !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") })
         else { return nil }
+        // "youtube kholo" / "chrome khol do": verb last, same targets.
+        for suffix in [" khol do", " kholo", " khol"] where seg.hasSuffix(suffix) {
+            return segmentIntent("open " + String(seg.dropLast(suffix.count)),
+                                 complete: complete, opened: opened)
+        }
 
         if let (tool, args) = commands[seg] {
             let mark = args["keys"] ?? args["key"] ?? args["direction"] ?? ""
@@ -226,11 +247,6 @@ enum Instant {
         var merged: [String] = []
         for part in parts {
             let first = part.split(separator: " ").first.map(String.init) ?? ""
-            let commandStarts: Set<String> = ["open", "launch", "start", "go",
-                "goto", "visit", "search", "google", "play", "scroll", "click",
-                "tap", "press", "close", "refresh", "reload", "switch", "zoom",
-                "volume", "mute", "pause", "undo", "redo", "copy", "select",
-                "show", "bring", "look", "page", "new", "next", "previous"]
             if let last = merged.last,
                ["search ", "google ", "look up ", "play "]
                    .contains(where: last.hasPrefix),
@@ -282,8 +298,6 @@ enum Instant {
     /// not clearly naming a control.
     static func clickCandidate(_ partial: String) -> String? {
         var seg = stripPrefixes(clean(partial))
-        let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
-                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope"]
         guard !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") }) else { return nil }
         // Last click segment wins: "open chrome and click sign in".
         // (Not a plain " and " split: "click save and close" is one
@@ -335,7 +349,8 @@ enum Instant {
 
     /// Bare stop while working = barge-in, not a task for the model.
     static func isStop(_ text: String) -> Bool {
-        ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it", "ruk jao"]
+        ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
+         "ruk jao", "ruk", "band karo", "bas karo"]
             .contains(clean(text))
     }
 

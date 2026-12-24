@@ -18,12 +18,14 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
     /// A tiny gray version, to tell whether the screen changed since another frame.
     var fingerprint: [UInt8] { Self.fingerprint(of: image) }
 
+    private static let graySpace = CGColorSpaceCreateDeviceGray()
+
     static func fingerprint(of image: CGImage) -> [UInt8] {
         let width = 48, height = 30
         var pixels = [UInt8](repeating: 0, count: width * height)
         pixels.withUnsafeMutableBytes { buffer in
             let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+                                    space: graySpace, bitmapInfo: CGImageAlphaInfo.none.rawValue)
             context?.interpolationQuality = .medium
             context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
@@ -67,6 +69,20 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
                             width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
         guard let cropped = image.cropping(to: pixels) else { return nil }
         return NSBitmapImageRep(cgImage: cropped).representation(using: .jpeg, properties: [.compressionFactor: 0.6])
+    }
+
+    /// This frame cropped to a normalized region, bounds narrowed to
+    /// match, so observe can hand the model the zoom it asked for
+    /// instead of the whole screen again.
+    func cropped(to rect: CGRect) -> Frame? {
+        let pixels = CGRect(x: rect.minX * CGFloat(image.width), y: rect.minY * CGFloat(image.height),
+                            width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
+        guard let cut = image.cropping(to: pixels) else { return nil }
+        return Frame(bounds: CGRect(x: bounds.minX + rect.minX * bounds.width,
+                                    y: bounds.minY + rect.minY * bounds.height,
+                                    width: rect.width * bounds.width,
+                                    height: rect.height * bounds.height),
+                     image: cut)
     }
 
     /// Text on screen with its position, read on this Mac. For apps that expose no controls.
@@ -116,15 +132,25 @@ enum Screen {
 
     static var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
-    static func displays() -> [CGDirectDisplayID] {
+    /// Settle polls ask which display the pointer is on every 30 ms;
+    /// the display list only changes on plug/unplug. 500 ms cache,
+    /// keyed by nothing: a hot-plug is picked up on the next ask.
+    @MainActor private static var displayCache: (at: Date, ids: [CGDirectDisplayID])?
+
+    @MainActor static func displays() -> [CGDirectDisplayID] {
+        if let displayCache, Date().timeIntervalSince(displayCache.at) < 0.5 {
+            return displayCache.ids
+        }
         var count: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &count)
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
-        return Array(ids.prefix(Int(count)))
+        let list = Array(ids.prefix(Int(count)))
+        displayCache = (Date(), list)
+        return list
     }
 
-    static func displayUnderPointer() -> CGDirectDisplayID {
+    @MainActor static func displayUnderPointer() -> CGDirectDisplayID {
         let point = pointer
         return displays().first { CGDisplayBounds($0).contains(point) } ?? CGMainDisplayID()
     }
@@ -133,15 +159,16 @@ enum Screen {
     /// continuous capture would film the idle screen around the clock
     /// (privacy + battery) for a saving the cached SCContentFilter below
     /// already mostly gives; frames are taken on change only, MEDIUM.
-    static func capture(_ display: CGDirectDisplayID = displayUnderPointer()) async throws -> Frame {
+    @MainActor static func capture(_ named: CGDirectDisplayID? = nil) async throws -> Frame {
+        let display = named ?? displayUnderPointer()
         // Grounding shots hide the cursor: no blob over the target.
-        Frame(bounds: CGDisplayBounds(display),
+        return Frame(bounds: CGDisplayBounds(display),
               image: try await picture(of: display, maxSide: Settings.speedMode.screenshotSide,
                                        showsCursor: false))
     }
 
     /// A cheap, tiny look at the display the pointer is on, to notice changes.
-    static func glimpse() async -> [UInt8]? { await glimpse(on: displayUnderPointer()) }
+    @MainActor static func glimpse() async -> [UInt8]? { await glimpse(on: displayUnderPointer()) }
 
     /// Same, on a named display: the settle baseline for a click on a
     /// pinned monitor must picture that monitor, and can then be taken

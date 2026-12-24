@@ -412,6 +412,7 @@ final class Agent: ObservableObject {
                         step -= 1
                         continue
                     }
+                    retried = false // one bad reply must not poison the task
                     if !reply.say.isEmpty, Settings.screenText {
                         overlay.showCaption(reply.say)
                     }
@@ -436,13 +437,7 @@ final class Agent: ObservableObject {
                             }
                             // Failed step stops the batch, like Gemini:
                             // the next step must not send/pay/delete anyway.
-                            if result.hasPrefix("error:") || result.hasPrefix("failed:")
-                                || result.hasPrefix("not found")
-                                || result.hasPrefix("ambiguous") || result.hasPrefix("no field")
-                                || result.hasPrefix("partial:") || result.hasPrefix("No fresh")
-                                || result.hasPrefix("Nothing matching")
-                                || result.hasPrefix("No routine named")
-                                || result.hasPrefix("Cannot read") {
+                            if ToolResult.failed(result) {
                                 batchFailed = true
                                 break
                             }
@@ -561,7 +556,7 @@ final class Agent: ObservableObject {
         client.connect(apiKey: key, output: output, voice: Settings.voice, tools: Toolbox.declarations, resumeHandle: resumeHandle, speed: Settings.speedMode)
         prewarmFrame = nil
         Task { [weak self] in
-            guard let frame = try? await Screen.capture() else { return }
+            guard let frame = try? await Screen.capture(Screen.displayUnderPointer()) else { return }
             self?.prewarmFrame = (frame, Date())
         }
     }
@@ -709,8 +704,15 @@ final class Agent: ObservableObject {
             runNext()
         case .toolCallsCancelled(let ids):
             cancelledCalls.formUnion(ids)
-            worker?.cancel()
-            taskRunning = false
+            // A cancelled queued batch used to run anyway: only its
+            // response was suppressed. Drop it from the queue, and
+            // only interrupt the worker if it is running those calls.
+            queue = queue.map { batch in batch.filter { !ids.contains($0.id) } }
+                .filter { !$0.isEmpty }
+            if running.contains(where: { ids.contains($0.id) }) {
+                worker?.cancel()
+            }
+            if worker == nil, queue.isEmpty { taskRunning = false }
             hangUpAfterReply = false
         case .resumeHandle(let handle):
             resumeHandle = handle
@@ -796,7 +798,7 @@ final class Agent: ObservableObject {
         capturing = true
         lastFrameAt = Date()
         defer { capturing = false }
-        guard let frame = try? await Screen.capture() else { return }
+        guard let frame = try? await Screen.capture(Screen.displayUnderPointer()) else { return }
         await sendFrame(frame, alreadyCapturing: true)
     }
 
@@ -859,6 +861,10 @@ final class Agent: ObservableObject {
         // Pre-move toward a named click target + AX prefetch, in
         // parallel with the model hearing the rest of the sentence.
         toolbox.notePartial(partial, busy: worker != nil || !queue.isEmpty || localBusy)
+        // Prune by age here too: local partials can fire searches
+        // before any server transcript resets the window, and stale
+        // keys then blocked the cap and grew without bound.
+        instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 }
         for intent in Instant.parseIntents(partial) where instantFired[intent.key] == nil {
             // A growing search query refires as it grows, but cap it.
             if intent.key.hasPrefix("search:"),
@@ -924,7 +930,9 @@ final class Agent: ObservableObject {
                 // It would hit whatever is there instead, like typing into the wrong app.
                 if hasFailed { throw ActionError("Not done, because the step before it failed.") }
                 lastTried = call
-                if !call.id.hasPrefix("instant-"), Instant.isDupe(call, fired: instantFired) {
+                if cancelledCalls.contains(call.id) {
+                    throw CancellationError()
+                } else if !call.id.hasPrefix("instant-"), Instant.isDupe(call, fired: instantFired) {
                     // Already opened instantly while the user spoke.
                     body = ["result": "already done instantly while the user was speaking; continue from the current screen, do not reopen"]
                 } else {
@@ -932,21 +940,8 @@ final class Agent: ObservableObject {
                 }
                 // Cancelled confirm / not found / ambiguous: the next
                 // step (send/pay/delete) must not run anyway.
-                // Case-insensitive like shared/perf.js toolFailed:
-                // "Error:" from a helper is still a failure (but
-                // "cancelled schedule ..." is a success, exact only).
-                if let raw = body["result"] as? String {
-                    let result = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    if result == "cancelled" || result == "canceled" ||
-                       result.hasPrefix("error:") || result.hasPrefix("failed:") ||
-                       result.hasPrefix("failure:") ||
-                       result.hasPrefix("not found") || result.hasPrefix("ambiguous") ||
-                       result.hasPrefix("no field") || result.hasPrefix("partial:") ||
-                       result.hasPrefix("no fresh") || result.hasPrefix("nothing matching") ||
-                       result.hasPrefix("no routine named") ||
-                       result.hasPrefix("cannot read") || result.hasPrefix("overlay gone") {
-                        hasFailed = true
-                    }
+                if let raw = body["result"] as? String, ToolResult.failed(raw) {
+                    hasFailed = true
                 }
             } catch is CancellationError {
                 toolbox.computer.releaseAll()

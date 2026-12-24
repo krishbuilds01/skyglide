@@ -72,11 +72,26 @@ enum SmartTurn {
         return (size ?? 0) > 1_000_000
     }
 
+    #if canImport(CoreML)
+    /// Loaded once: MLModel(contentsOf:) per call re-read ~17 MB from
+    /// disk and recompiled the graph on the audio path.
+    private static var cachedModel: MLModel?
+    private static var cachedAt: URL?
+    private static func model() -> MLModel? {
+        if let cachedModel, cachedAt == modelURL { return cachedModel }
+        guard isAvailable, let loaded = try? MLModel(contentsOf: modelURL)
+        else { return nil }
+        cachedModel = loaded
+        cachedAt = modelURL
+        return loaded
+    }
+    #endif
+
     /// Turn-complete probability for up to 8 s of 16 kHz PCM16, or nil
     /// when no usable model is installed (the normal case today).
     static func probability(pcm16k: Data) -> Double? {
         #if canImport(CoreML)
-        guard isAvailable, let model = try? MLModel(contentsOf: modelURL),
+        guard let model = model(),
               let input = model.modelDescription.inputDescriptionsByName.keys.first,
               let array = try? MLMultiArray(shape: [1, 128000], dataType: .float32)
         else { return nil }
@@ -173,6 +188,23 @@ enum Tiers {
     }
 }
 
+// MARK: Tool result failure
+
+/// One classifier for Gemini batches, the local loop and history:
+/// the three copies drifted, and the local loop's narrower,
+/// case-sensitive list let a failed step's successor run anyway.
+enum ToolResult {
+    static func failed(_ raw: String) -> Bool {
+        let result = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Exact only: "cancelled schedule …" is a success.
+        if result == "cancelled" || result == "canceled" { return true }
+        return ["error:", "failed:", "failure:", "not found", "ambiguous",
+                "no field", "partial:", "no fresh", "nothing matching",
+                "no routine named", "cannot read", "overlay gone"]
+            .contains(where: result.hasPrefix)
+    }
+}
+
 // MARK: Observation chunking
 
 /// Elements go out in chunks under a character budget: clickable
@@ -194,11 +226,15 @@ enum Observation {
             if line.hasPrefix("MenuBarItem") { return 1 }
             return 0
         }
+        // Rank once per line, not once per sort comparison
+        // (bench/cont4-mac.js: 3.5x on 88 lines).
         let ordered = lines.enumerated()
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map { (rank: rank($0.element), offset: $0.offset, line: $0.element) }
+            .sorted { ($0.rank, $0.offset) < ($1.rank, $1.offset) }
         var kept: [String] = []
         var used = 0
-        for (_, line) in ordered {
+        for entry in ordered {
+            let line = entry.line
             if used + line.count > budget, !kept.isEmpty { continue }
             kept.append(line)
             used += line.count + 1
