@@ -149,6 +149,14 @@ enum Instant {
         "dev to": "https://dev.to",
         "hugging face": "https://huggingface.co",
         "docker hub": "https://hub.docker.com",
+        // Speech splits the name: "open you tube" / "chat gpt".
+        "you tube": "https://www.youtube.com",
+        "chat gpt": "https://chatgpt.com",
+        "git hub": "https://github.com",
+        "linked in": "https://www.linkedin.com",
+        "face book": "https://www.facebook.com",
+        "insta gram": "https://www.instagram.com",
+        "snap chat": "https://www.snapchat.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -176,6 +184,7 @@ enum Instant {
         "microsoft outlook", "microsoft onedrive", "onedrive",
         "dropbox", "google drive app", "adobe photoshop", "photoshop",
         "illustrator", "premiere pro", "after effects", "lightroom",
+        "whats app",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -458,7 +467,8 @@ enum Instant {
          // Jaao/kar-do spellings of the same bare stop.
          "ruk jaao", "band kar do", "stop kar do",
          "cancel kar do", "bas kar do", "ruk jao na",
-         "stop na", "band karo na"]
+         "stop na", "band karo na",
+         "arre ruk jao", "arre stop", "oye stop", "arre band karo"]
 
     private static let kholSuffixes = [" khol do", " kholo", " khol",
                                        // "youtube open karo" too.
@@ -560,7 +570,10 @@ enum Instant {
     /// the end is not part of the command or the target. One suffix
     /// check per form, only when the segment can end with one.
     private static let tailForms = [" please", " pleasee", " pls",
-                                    " for me", " thank you", " thanks"]
+                                    " for me", " thank you", " thanks",
+                                    // "open youtube na" / "scroll
+                                    // down yaar": filler, not target.
+                                    " na", " toh", " yaar"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
@@ -637,6 +650,11 @@ enum Instant {
                   ["times", "baar"].contains(words[1]) {
             count = number(words[0])
             base = words.dropFirst(2).joined(separator: " ")
+        }
+        // "volume up karo 3 times": karo is not part of the base.
+        for suffix in [" kar do", " karo"]
+        where base?.hasSuffix(suffix) == true {
+            base = String(base!.dropLast(suffix.count))
         }
         guard let base, let count, (1...20).contains(count),
               let (tool, raw) = commands[base],
@@ -718,6 +736,18 @@ enum Instant {
             return Intent(tool: tool, args: args,
                           key: "cmd:\(tool):\(mark)", label: seg)
         }
+        // "scroll down karo" / "volume up kar do": karo on an
+        // exact reversible command is the same command.
+        for suffix in [" kar do", " karo"] where seg.hasSuffix(suffix) {
+            let base = String(seg.dropLast(suffix.count))
+            if let (tool, args) = commands[base] {
+                let mark = (args["keys"] ?? args["key"]
+                    ?? args["direction"] ?? "")
+                    + ":" + (args["times"] ?? args["amount"] ?? "")
+                return Intent(tool: tool, args: args,
+                              key: "cmd:\(tool):\(mark)", label: seg)
+            }
+        }
         if let counted = countedIntent(seg) { return counted }
         if let tab = tabIntent(seg) { return tab }
         // "youtube kholo" / "chrome khol do": verb last, same targets.
@@ -754,6 +784,14 @@ enum Instant {
             where query.hasSuffix(suffix) {
                 query = String(query.dropLast(suffix.count))
             }
+            // "youtube pe search karo cats": the verb up front is
+            // not part of the query it searches for.
+            for prefix in ["search kar do ", "search karo ",
+                           "search ", "play karo ", "play ",
+                           "chalao ", "google karo ", "google "]
+            where query.hasPrefix(prefix) {
+                query = String(query.dropFirst(prefix.count)); break
+            }
             if !query.isEmpty { return search(query, "google") }
             return nil
         }
@@ -781,6 +819,20 @@ enum Instant {
             }
             if let url = sitePhrases[target] { return nav(url, target) }
             if let url = sites[target] { return nav(url, target) }
+            // "open you-tube" / "chat-gpt" / "vs-code": the hyphen
+            // is speech punctuation, not part of the name. A dotted
+            // host keeps its hyphens and goes to the domain check.
+            if target.contains("-"), !target.contains("."),
+               !target.contains("/"), !target.contains(":") {
+                let joined = target.replacingOccurrences(of: "-", with: "")
+                if let url = sites[joined] { return nav(url, joined) }
+                if apps.contains(joined) {
+                    return Intent(tool: "open_app",
+                                  args: ["name": joined],
+                                  key: "open_app:\(joined)",
+                                  label: joined)
+                }
+            }
             if domain.firstMatch(in: target,
                                  range: NSRange(target.startIndex..., in: target)) != nil {
                 // Dev/LAN hosts and non-TLS ports are http, like
@@ -868,6 +920,14 @@ enum Instant {
             where query.hasSuffix(suffix) {
                 query = String(query.dropLast(suffix.count))
             }
+            // "youtube pe search karo cats": the verb up front is
+            // not part of the query it searches for.
+            for prefix in ["search kar do ", "search karo ",
+                           "search ", "play karo ", "play ",
+                           "chalao ", "google karo ", "google "]
+            where query.hasPrefix(prefix) {
+                query = String(query.dropFirst(prefix.count)); break
+            }
             if !query.isEmpty { return search(query, "youtube") }
             return nil
         }
@@ -894,6 +954,19 @@ enum Instant {
             return nil
         }
 
+        // "play karo arijit" / "chalao arijit": verb first, the
+        // same YouTube search "arijit chalao" already fires.
+        for prefix in ["play karo ", "play kar do ", "chalao ",
+                       "lagao "]
+        where seg.hasPrefix(prefix) {
+            let query = String(seg.dropFirst(prefix.count))
+            if !query.isEmpty,
+               !["gaana", "video", "music", "song", "songs"]
+                   .contains(query) {
+                return search(query, "youtube")
+            }
+            return nil
+        }
         if seg.hasPrefix("play ") {
             var query = String(seg.dropFirst(5))
             var onYouTube = query.hasSuffix(" on youtube")
@@ -954,8 +1027,10 @@ enum Instant {
             let first = part.firstIndex(of: " ")
                 .map { String(part[..<$0]) } ?? part
             if let last = merged.last,
-               (last == "youtube" || last == "google"),
-               part.hasPrefix("search ") {
+               (last == "youtube" || last == "google"
+                || last == "youtube pe" || last == "youtube par"
+                || last == "google pe" || last == "google par"),
+               part.hasPrefix("search ") || part.hasPrefix("play ") {
                 // Boundary split "youtube | search cats": one
                 // site-first search, not a Google search for cats.
                 merged[merged.count - 1] = last + " " + part
@@ -1012,7 +1087,7 @@ enum Instant {
     /// questions, negations, keys ("press enter") and anything that is
     /// not clearly naming a control.
     static func clickCandidate(_ partial: String, cleaned preCleaned: String? = nil) -> String? {
-        var seg = stripPrefixes(preCleaned ?? clean(partial))
+        var seg = stripTail(stripPrefixes(preCleaned ?? clean(partial)))
         guard !isBlocked(seg) else { return nil }
         // Last click segment wins: "open chrome and click sign in".
         // (Not a plain " and " split: "click save and close" is one
@@ -1021,14 +1096,16 @@ enum Instant {
         // No separator, no second command: skip the 6x3 backwards
         // range searches on every plain partial.
         if seg.contains(" and ") || seg.contains(" then ") || seg.contains(", ")
-            || seg.contains(" aur ") || seg.contains(" phir "),
+            || seg.contains(" aur ") || seg.contains(" phir ")
+            || seg.contains(" fir ") || seg.contains(" uske baad "),
            !verbs.contains(where: { seg.hasPrefix($0) }) {
             // Only a verb after a separator starts a new command:
             // "click the press release" is one label, while
             // "open chrome and click sign in" is two.
             var latest: Range<String.Index>?
             for verb in verbs {
-                for sep in [" and ", " then ", ", ", " aur ", " phir "] {
+                for sep in [" and ", " then ", ", ", " aur ", " phir ",
+                            " fir ", " uske baad "] {
                     if let range = seg.range(of: sep + verb, options: .backwards),
                        latest == nil || range.lowerBound > latest!.lowerBound {
                         latest = Range(uncheckedBounds: (
@@ -1049,8 +1126,9 @@ enum Instant {
             return cleanLabel(String(seg.dropFirst(verb.count)))
         }
         // "click karo settings": verb first, Hinglish.
-        for prefix in ["click kar do ", "click karo ", "tap karo ",
-                       "dabao ", "dabado "]
+        for prefix in ["click kar do ", "click karo na ",
+                       "click karo ", "tap karo ",
+                       "dabao na ", "dabao ", "dabado "]
         where seg.hasPrefix(prefix) {
             return cleanLabel(String(seg.dropFirst(prefix.count)))
         }

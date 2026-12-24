@@ -3312,4 +3312,65 @@ import Testing
         #expect(Schedules.parse("sattar minute baad") != nil)
         #expect(Schedules.parse("sau minute baad") != nil)
     }
+
+    @Test func cont35KaroCommandSplitNamesHarSubah() throws {
+        // Karo on an exact command, na/yaar tail filler.
+        #expect(Instant.parseIntents("scroll down karo")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("volume up kar do")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("volume up karo 3 times")
+            .first?.args["times"] == "3")
+        #expect(Instant.parseIntents("open youtube na")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("scroll down yaar")
+            .first?.args["direction"] == "down")
+        // Split and hyphen names speech makes of one name.
+        #expect(Instant.parseIntents("open you tube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open chat gpt")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open you-tube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open whats app")
+            .first?.tool == "open_app")
+        // Site-first verb-first search keeps the site, drops
+        // the verb from the query.
+        #expect(Instant.parseIntents("youtube pe search karo cats")
+            .first?.args["url"]?
+            .contains("youtube.com/results") == true)
+        #expect(Instant.parseIntents("youtube pe search karo cats")
+            .first?.label == "cats")
+        #expect(Instant.parseIntents("play karo arijit")
+            .first?.label == "arijit")
+        #expect(Instant.parseIntents("chalao arijit")
+            .first?.label == "arijit")
+        #expect(Instant.clickCandidate("settings dabao please")
+            == "settings")
+        #expect(Instant.clickCandidate("click karo na settings")
+            == "settings")
+        #expect(Instant.clickCandidate(
+            "open chrome uske baad click save") == "save")
+        #expect(Instant.isStop("arre ruk jao"))
+        #expect(Instant.isStop("stop yaar"))
+        // Wake greetings and mishears.
+        #expect(WakeListener.wordsAfterCall(
+            in: "salaam skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "ram ram skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skygliding open chrome") == ["open", "chrome"])
+        // Schedules: har daypart, din/hafte/mahine baad,
+        // agle hafte weekday, is weekday.
+        #expect(Schedules.parse("har subah 9 baje") != nil)
+        #expect(Schedules.parse("har shaam 6 baje") != nil)
+        #expect(Schedules.parse("har raat 9 baje") != nil)
+        #expect(Schedules.parse("do din baad") != nil)
+        #expect(Schedules.parse("ek hafte baad") != nil)
+        #expect(Schedules.parse("ek mahine baad") != nil)
+        #expect(Schedules.parse("agle hafte somvaar subah 9 baje")
+            != nil)
+        #expect(Schedules.parse("is somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse("mahine ki 1 tareekh 9am") != nil)
+    }
 }

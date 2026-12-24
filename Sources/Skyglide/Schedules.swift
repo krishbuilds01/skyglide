@@ -203,6 +203,12 @@ enum Schedules {
                           ["roz", "din"].contains(parts[index + 1]) {
                     mapped.append("daily"); index += 1
                 } else if part == "har", index + 1 < parts.count,
+                          Self.hinglishDayparts[parts[index + 1]] != nil
+                            || Self.daypartTime[parts[index + 1]] != nil {
+                    // "har subah 9 baje" / "har shaam 6 baje":
+                    // daily, and the daypart says am or pm.
+                    mapped.append("daily")
+                } else if part == "har", index + 1 < parts.count,
                           Self.dayNames.contains(parts[index + 1]) {
                     // "har somvaar subah 9 baje" is every Monday.
                     mapped.append("weekly")
@@ -240,8 +246,15 @@ enum Schedules {
                           ["hafte", "hafta"].contains(parts[index + 1]) {
                     mapped.append("weekly"); index += 1
                 } else if ["mahine", "mahina"].contains(part) {
-                    // "mahine ki 1 tareekh 9am" is monthly on the 1st.
-                    mapped.append("monthly")
+                    // "mahine ki 1 tareekh 9am" is monthly on the
+                    // 1st, but "ek mahine baad" is in a month.
+                    let counted = mapped.last.map {
+                        Int($0) != nil || Self.wordNums[$0] != nil
+                    } ?? false
+                    let after = index + 1 < parts.count
+                        && parts[index + 1] == "baad"
+                    mapped.append(counted || after
+                                  ? "month" : "monthly")
                 } else if part == "ki", mapped.last == "monthly" {
                     // the ki in "mahine ki 1 tareekh" is grammar
                 } else if part == "har", index + 1 < parts.count,
@@ -255,6 +268,16 @@ enum Schedules {
                     mapped.append("next")
                 } else if ["ghante", "ghanta"].contains(part) {
                     mapped.append("hour")
+                } else if part == "din" {
+                    // "do din baad" is in 2 days (har din above).
+                    mapped.append("day")
+                } else if ["hafte", "hafta"].contains(part) {
+                    // "ek hafte baad" is in a week (har hafte and
+                    // agle hafte are handled around this).
+                    mapped.append("week")
+                } else if part == "is" || part == "iss" {
+                    // "is somvaar subah 9" is this Monday.
+                    mapped.append("this")
                 } else if ["aadha", "aadhe", "aadhi"].contains(part) {
                     mapped.append("half")
                 } else if ["tareekh", "tarikh"].contains(part) {
@@ -276,6 +299,12 @@ enum Schedules {
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
         if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {
             parts = [parts[1], parts[0]]
+        }
+        // "agle hafte somvaar subah 9": next week that weekday
+        // is the next occurrence the parser below already knows.
+        if parts.count >= 3, parts[0] == "next", parts[1] == "week",
+           Self.dayNames.contains(parts[2]) {
+            parts.remove(at: 1)
         }
         // "after 30 minutes" is "in 30m" (JS parity).
         if parts.first == "after" { parts[0] = "in" }

@@ -115,10 +115,12 @@ final class WakeListener {
     private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play", "oye", "suno", "suniye", "please", "heyy", "hii", "yo",
         "namaste", "um", "uh", "erm", "okayy", "hallo", "eh", "aey", "bhai",
         "heya", "hiya", "acha", "accha", "namaskar", "helloo",
-        "heyyy", "hiii"]
+        "heyyy", "hiii",
+        "salaam", "adaab", "ram"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
-        "skyglided", "skyglied", "skyglider", "skyglidee"]
+        "skyglided", "skyglied", "skyglider", "skyglidee",
+        "skyglydes", "skygliding", "skylights"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
