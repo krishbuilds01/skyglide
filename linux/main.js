@@ -7,11 +7,16 @@ const path = require('path'); const fs = require('fs');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions } = require('./tools');
 // History+undo is shared with Windows; if packaging ever drops it, the app
 // still runs, just without history (never crash over a log file).
-let history = null;
+let history = null, schedules = null, regionMod = null, demoMod = null;
 try {
   history = require('../shared/history')
     .createHistory(path.join(require('os').homedir(), '.skyglide-history.json'));
+  schedules = require('../shared/schedule')
+    .createSchedules(path.join(require('os').homedir(), '.skyglide-schedules.json'));
+  regionMod = require('../shared/region');
+  demoMod = require('../shared/demo');
 } catch {}
+let pendingRegion = null; // next observe() returns this zoomed crop
 
 let panel, overlay, tray, bar, overlayTimer, connected = false, speedSide = 1024;
 let controlCache = new Map(), lastThumb = null, omniFailedAt = 0;
@@ -113,6 +118,35 @@ async function performUndo(u) {
 async function tool(name, a) {
   if (name === 'history') return history ? history.list(a.count) : 'error: history unavailable';
   if (name === 'undo') return history ? history.undoLast(performUndo) : 'error: history unavailable';
+  if (name === 'list_schedules') return schedules ? schedules.list() : 'error: schedules unavailable';
+  if (name === 'cancel_schedule') return schedules ? schedules.cancel(a.name) : 'error: schedules unavailable';
+  if (name === 'schedule_routine') {
+    if (!schedules) return 'error: schedules unavailable';
+    // Only routines the user saved on purpose can run unattended later.
+    let all = {};
+    try { all = JSON.parse(fs.readFileSync(
+      path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8')); } catch {}
+    if (!all[String(a.name || '').toLowerCase()])
+      return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
+    return schedules.add(a.name, a.spec);
+  }
+  if (name === 'look_region') {
+    if (!regionMod) return 'error: region zoom unavailable';
+    pendingRegion = regionMod.clampRegion(a);
+    return 'zooming into region x ' + pendingRegion.x + '...' +
+      (pendingRegion.x + pendingRegion.w) + ', y ' + pendingRegion.y + '...' +
+      (pendingRegion.y + pendingRegion.h) + ' — look_again to see it';
+  }
+  if (name === 'demo') {
+    if (!demoMod) return 'error: demo unavailable';
+    return demoMod.runDemo(
+      (n, args) => toolInner(n, args), sleep,
+      (text) => {
+        if (overlay && !overlay.isDestroyed()) {
+          overlay.webContents.send('caption', text); overlay.showInactive();
+        }
+      });
+  }
   const before = history ? await captureBefore(name, a) : {};
   const result = await toolInner(name, a);
   if (history) history.record(name, a, result, before);
@@ -120,6 +154,12 @@ async function tool(name, a) {
 }
 
 async function toolInner(name, a) {
+  // Missing coords used to click the top-left corner and report success.
+  const needXY = ['click','double_click','triple_click','right_click','middle_click','move','drag_and_drop','highlight','write'];
+  if (needXY.includes(name) && (!Number.isFinite(a.x) || !Number.isFinite(a.y)))
+    return 'error: ' + name + ' needs x and y (0-999) — look_again first';
+  if (name === 'drag_and_drop' && (!Number.isFinite(a.destination_x) || !Number.isFinite(a.destination_y)))
+    return 'error: drag_and_drop needs destination_x and destination_y';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
@@ -135,29 +175,27 @@ async function toolInner(name, a) {
       // No AT-SPI control list on Linux yet (too heavy to do well); only
       // OmniParser-named icons land in the cache. Honest error otherwise.
       const c = controlCache.get(String(a.label || '').toLowerCase());
-      if (!c || Date.now() - c.at > 600000) return 'error: no control named "' + a.label + '" on Linux — look_again and click by coordinates';
+      if (!c || Date.now() - c.at > 120000) return 'error: no control named "' + a.label + '" on Linux — look_again and click by coordinates';
       showCursor(c.x, c.y);
       return ok(await xdo(clickArgs(X(c.x), Y(c.y), 1, 1)), 'clicked ' + c.label);
     }
     case 'move': return ok(await xdo(['mousemove', String(X(a.x)), String(Y(a.y))]), 'moved');
     case 'drag_and_drop': {
-      const r = await xdo(['mousemove', String(X(a.x)), String(Y(a.y)), 'mousedown', '1']);
-      if (r.startsWith('error:')) return r;
-      await sleep(120);
-      await xdo(['mousemove', String(X(a.destination_x)), String(Y(a.destination_y))]);
-      await sleep(120);
-      return ok(await xdo(['mouseup', '1']), 'dragged');
+      // One xdotool process, not three: each spawn costs ~40ms.
+      const r = await xdo(['mousemove', String(X(a.x)), String(Y(a.y)), 'mousedown', '1',
+        'sleep', '0.12', 'mousemove', String(X(a.destination_x)), String(Y(a.destination_y)),
+        'sleep', '0.12', 'mouseup', '1']);
+      return ok(r, 'dragged');
     }
     case 'type': {
-      if (a.x != null && a.y != null) {
-        const r = await xdo(clickArgs(X(a.x), Y(a.y), 1, 1));
-        if (r.startsWith('error:')) return r;
-      }
-      if (a.clear_first) await xdo(['key', 'ctrl+a']);
+      // Click + clear + type + enter in ONE xdotool run (was up to 4 spawns).
+      const args = [];
+      if (a.x != null && a.y != null) args.push(...clickArgs(X(a.x), Y(a.y), 1, 1));
+      if (a.clear_first) args.push('key', 'ctrl+a');
       // xdotool type is exact text; --clearmodifiers avoids stuck modifiers.
-      let r = await xdo(['type', '--clearmodifiers', '--delay', '0', '--', String(a.text ?? '')]);
-      if (!r.startsWith('error:') && a.press_enter) r = await xdo(['key', 'Return']);
-      return ok(r, 'typed');
+      args.push('type', '--clearmodifiers', '--delay', '0', '--', String(a.text ?? ''));
+      if (a.press_enter) args.push('key', 'Return');
+      return ok(await xdo(args), 'typed');
     }
     case 'hotkey': case 'press_key': {
       const combo = keyCombo(a.keys || a.key);
@@ -166,24 +204,33 @@ async function toolInner(name, a) {
       const args = ['key', '--repeat', String(times), '--delay', '30', combo];
       return ok(await xdo(args), 'pressed');
     }
-    case 'scroll':
-      return ok(await xdo(scrollArgs(X(a.x ?? 500), Y(a.y ?? 500), a.direction || 'down', a.amount)), 'scrolled');
-    case 'tile_windows': return tileWindows(String(a.layout || 'quadrants').toLowerCase(), String(a.app || ''));
+    case 'scroll': {
+      const dir = String(a.direction || 'down').toLowerCase();
+      if (!['up','down','left','right'].includes(dir))
+        return 'error: scroll direction must be up/down/left/right, not "' + a.direction + '"';
+      return ok(await xdo(scrollArgs(X(a.x ?? 500), Y(a.y ?? 500), dir, a.amount)), 'scrolled');
+    }
+    case 'tile_windows': return tileWindows(
+      String(a.layout || 'quadrants').toLowerCase().replace(/[\s-]+/g, '_'), String(a.app || ''));
     case 'open_app': {
       // PATH binary first, then a .desktop id via gtk-launch. Verify one
       // exists instead of reporting "opening" for an app that never starts.
       const name = String(a.name || '').trim();
       if (!name) return 'error: no app name given';
-      const inPath = await run('sh', ['-c', 'command -v -- "$1"', 'sh', name]);
-      if (inPath && !inPath.startsWith('error:')) {
-        spawn(name, [], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
-        return 'opening ' + name;
+      // "Firefox" is how people say it; the binary is lowercase firefox.
+      for (const bin of [name, name.toLowerCase()]) {
+        const inPath = await run('sh', ['-c', 'command -v -- "$1"', 'sh', bin]);
+        if (inPath && !inPath.startsWith('error:')) {
+          spawn(bin, [], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+          return 'opening ' + name;
+        }
       }
       const launched = await run('gtk-launch', [name]);
       if (!launched.startsWith('error:')) return 'opening ' + name;
       return 'error: no app "' + name + '" found — use its binary or .desktop name (e.g. firefox, org.gnome.Nautilus)';
     }
     case 'navigate': {
+      if (!String(a.url || '').trim()) return 'error: navigate needs a url';
       if (/^[a-z][a-z0-9+.-]*:/i.test(a.url) && !/^https?:\/\//i.test(a.url)) return 'error: only http and https links can be opened';
       const url = /^https?:\/\//i.test(a.url) ? a.url : 'https://' + a.url;
       if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
@@ -204,7 +251,7 @@ async function toolInner(name, a) {
     }
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
-    case 'set_clipboard': clipboard.writeText(String(a.text)); return 'Copied';
+    case 'set_clipboard': clipboard.writeText(String(a.text ?? '')); return 'Copied';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
     case 'save_routine': case 'get_routine': case 'list_routines': {
@@ -247,10 +294,8 @@ async function tileWindows(layout, appName) {
     (!appName || w.title.toLowerCase().includes(appName.toLowerCase())));
   if (!wins.length) return 'error: no windows found to tile' + (appName ? ' for ' + appName : '');
   const n = Math.min(wins.length, regs.length);
-  for (let i = 0; i < n; i++) {
-    const [x, y, w, h] = regs[i];
-    await run('wmctrl', ['-i', '-r', wins[i].id, '-e', `0,${x},${y},${w},${h}`]);
-  }
+  await Promise.all(regs.slice(0, n).map(([x, y, w, h], i) =>
+    run('wmctrl', ['-i', '-r', wins[i].id, '-e', `0,${x},${y},${w},${h}`])));
   return n < regs.length
     ? `partial: tiled ${n} window(s) into ${layout}; ${regs.length - n} more window(s) needed - open them (ctrl+n) and tile again`
     : `tiled ${n} window(s): ${layout}`;
@@ -273,23 +318,36 @@ function cdpRun(url, expr) {
     cdpWs.onopen = send;
     cdpWs.onmessage = (m) => {
       const j = JSON.parse(m.data); const p = cdpPending.get(j.id);
-      if (p) { cdpPending.delete(j.id); clearTimeout(p.bail); p.resolve(j.result?.result?.value ?? 'done'); }
+      if (!p) return;
+      cdpPending.delete(j.id); clearTimeout(p.bail);
+      // A page exception used to resolve as 'done' — the model believed it.
+      p.resolve(j.result?.exceptionDetails
+        ? 'error: page script failed — browser_read to see the page'
+        : j.result?.result?.value ?? 'done');
     };
-    cdpWs.onerror = () => {
+    const failAll = () => {
       for (const p of cdpPending.values()) { clearTimeout(p.bail); p.resolve('error: browser error'); }
       cdpPending.clear();
     };
+    cdpWs.onerror = failAll;
+    cdpWs.onclose = failAll; // Chrome died: fail now, not at the 10s bail
   });
 }
 async function browser(name, a) {
+  if (name === 'browser_click' && !String(a.label || '').trim())
+    return 'error: browser_click needs a label'; // empty matched first icon
   if (name === 'browser_open') {
+    if (!String(a.url || '').trim()) return 'error: browser_open needs a url';
     if (/^[a-z][a-z0-9+.-]*:/i.test(a.url || '') && !/^https?:\/\//i.test(a.url || ''))
       return 'error: only http and https links can be opened';
     const url = /^https?:\/\//i.test(a.url || '') ? a.url : 'https://' + a.url;
     if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
     a = { ...a, url };
   }
-  const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list')).json(); } catch { return null; } };
+  const list = async () => { try {
+    return await (await fetch('http://127.0.0.1:9222/json/list',
+      { signal: AbortSignal.timeout(2000) })).json();
+  } catch { return null; } };
   let targets = await list();
   if (!targets) {
     // Fail fast when no Chromium-family browser exists instead of polling
@@ -300,9 +358,14 @@ async function browser(name, a) {
     if (!bin || bin.startsWith('error:'))
       return 'error: no Chrome/Chromium found for browser tools — install chromium, or use navigate + keyboard';
     const args = ['--remote-debugging-port=9222',
-      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'];
-    spawn(bin.split('\n')[0], args, { detached: true, stdio: 'ignore' }).unref();
-    for (let i = 0; i < 20 && !targets; i++) { await sleep(500); targets = await list(); }
+      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'),
+      '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage'];
+    // Root (containers) cannot use the sandbox and Chrome refuses to start;
+    // normal users keep it.
+    if (process.getuid && process.getuid() === 0) args.push('--no-sandbox');
+    spawn(bin.split('\n')[0], args, { detached: true, stdio: 'ignore' })
+      .on('error', () => {}).unref();
+    for (let i = 0; i < 100 && !targets; i++) { await sleep(100); targets = await list(); }
   }
   const page = targets?.find((t) => t.type === 'page');
   if (!page) return 'error: Chrome/Chromium did not open';
@@ -328,14 +391,18 @@ async function browser(name, a) {
   const runJs = (expr) => cdpRun(page.webSocketDebuggerUrl, expr);
   const result = await runJs(js);
   if (name === 'browser_open') {
-    for (let i = 0; i < 20; i++) {
-      await sleep(200);
+    for (let i = 0; i < 80; i++) {
+      await sleep(50);
       if (await runJs('document.readyState') === 'complete') break;
     }
     return browser('browser_read', {});
   }
   if (name === 'browser_click' && !String(result).startsWith('not found')) {
-    await sleep(400);
+    // Poll for load instead of a flat 400ms: instant clicks return instant.
+    for (let i = 0; i < 8; i++) {
+      await sleep(50);
+      if (await runJs('document.readyState') === 'complete') break;
+    }
     const page2 = await runJs("document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,800)");
     return result + '\n' + page2;
   }
@@ -400,6 +467,26 @@ async function omniElements(shotBase64) {
   } catch { omniFailedAt = Date.now(); return []; }
 }
 async function observe() {
+  if (pendingRegion && regionMod) {
+    const region = pendingRegion; pendingRegion = null;
+    try {
+      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: display.size.width, height: display.size.height },
+      });
+      const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+      if (source) {
+        const size = source.thumbnail.getSize();
+        let crop = source.thumbnail.crop(regionMod.toPixels(region, size.width, size.height));
+        const cs = crop.getSize();
+        if (cs.width < 1024) // upscale small text so the model can read it
+          crop = crop.resize({ width: 1024, height: Math.round(cs.height * 1024 / cs.width) });
+        return { text: regionMod.regionNote(region), shot: crop.toJPEG(80).toString('base64') };
+      }
+    } catch {}
+    // Fall through to a normal observation rather than failing the task.
+  }
   const pic = await screenshot();
   let text = pic?.note || '';
   const icons = await omniElements(pic?.shot);
@@ -493,6 +580,28 @@ app.whenReady().then(() => {
     tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
   } catch {}
   try { globalShortcut.register('Alt+Shift+Space', toggleBar); } catch {}
+  // Scheduled routines: check every 30 s, fire through the same command
+  // path as the type box (confirm gate still applies inside the task).
+  setInterval(() => {
+    if (!schedules) return;
+    for (const e of schedules.due(new Date())) {
+      let steps = '';
+      try {
+        steps = JSON.parse(fs.readFileSync(
+          path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8'))[e.name] || '';
+      } catch {}
+      try {
+        const { Notification } = require('electron');
+        if (Notification.isSupported())
+          new Notification({ title: 'Skyglide', body: 'Running scheduled routine "' + e.name + '"' }).show();
+      } catch {}
+      if (panel && !panel.isDestroyed()) {
+        panel.show();
+        panel.webContents.send('command',
+          'Run my saved routine "' + e.name + '" now: ' + steps);
+      }
+    }
+  }, 30000);
 });
 function toggleBar() {
   if (!bar || bar.isDestroyed()) return;

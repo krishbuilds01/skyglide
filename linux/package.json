@@ -18,7 +18,10 @@
       "overlay.html",
       "commandbar.html",
       "icon.png",
-      "../shared/history.js"
+      "../shared/history.js",
+      "../shared/schedule.js",
+      "../shared/region.js",
+      "../shared/demo.js"
     ],
     "linux": {
       "category": "Utility",

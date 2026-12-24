@@ -1,0 +1,62 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { parseSpec, nextRun, createSchedules } = require('./schedule');
+
+// 2026-12-24 is a Thursday.
+const thu = (h, m) => new Date(2026, 11, 24, h, m);
+
+test('parseSpec accepts the documented forms, rejects the rest', () => {
+  assert.deepEqual(parseSpec('daily 09:00'), { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('Weekdays 9:30'), { kind: 'weekdays', h: 9, min: 30 });
+  assert.deepEqual(parseSpec('weekly mon 18:00'), { kind: 'weekly', day: 1, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('every 2h'), { kind: 'every', ms: 7200000 });
+  assert.deepEqual(parseSpec('in 30m'), { kind: 'once', ms: 1800000 });
+  for (const bad of ['', 'daily 25:00', 'daily 9', 'monthly 09:00', 'every 0m',
+    'every 999h', 'tomorrow', 'weekly funday 09:00'])
+    assert.equal(parseSpec(bad), null, bad);
+});
+
+test('nextRun lands on the right day', () => {
+  assert.equal(nextRun('daily 09:00', thu(8, 0)).getDate(), 24); // today
+  assert.equal(nextRun('daily 09:00', thu(9, 0)).getDate(), 25); // strictly after
+  // Friday 2026-12-25 10:00 -> weekdays 09:00 is Monday 28th.
+  const fri = new Date(2026, 11, 25, 10, 0);
+  const wd = nextRun('weekdays 09:00', fri);
+  assert.equal(wd.getDay(), 1); assert.equal(wd.getDate(), 28);
+  const wk = nextRun('weekly mon 18:00', thu(8, 0));
+  assert.equal(wk.getDay(), 1); assert.equal(wk.getHours(), 18);
+  assert.equal(nextRun('in 30m', thu(8, 0)).getTime() - thu(8, 0).getTime(), 1800000);
+  assert.equal(nextRun('nonsense', thu(8, 0)), null);
+});
+
+test('store: add, list, due fires once, one-shot drops, cancel', () => {
+  const file = path.join(os.tmpdir(), 'skyglide-sched-' + process.pid + '-' + Math.random() + '.json');
+  const s = createSchedules(file);
+  assert.match(s.add('Morning', 'daily 09:00', thu(8, 0)), /scheduled "morning".*2026-12-24 09:00/);
+  assert.match(s.add('morning', 'weekdays 10:00', thu(8, 0)), /weekdays/); // replaces
+  assert.equal(s.entries.length, 1);
+  assert.match(s.add('x', 'whenever', thu(8, 0)), /^error: schedule format/);
+  assert.match(s.add('', 'daily 09:00', thu(8, 0)), /^error:/);
+  s.add('stretch', 'in 30m', thu(8, 0));
+  assert.match(s.list(), /stretch — in 30m/);
+
+  // Nothing due at 08:15; stretch due at 08:30 and then gone.
+  assert.deepEqual(s.due(thu(8, 15)), []);
+  assert.deepEqual(s.due(thu(8, 30)).map((e) => e.name), ['stretch']);
+  assert.deepEqual(s.due(thu(8, 31)), []);
+  // Morning missed by hours (app was closed): fires once, rescheduled.
+  assert.deepEqual(s.due(thu(15, 0)).map((e) => e.name), ['morning']);
+  assert.deepEqual(s.due(thu(15, 1)), []);
+  assert.match(s.list(), /morning — weekdays 10:00, next 2026-12-25 10:00/);
+
+  // Persistence + cancel.
+  const s2 = createSchedules(file);
+  assert.equal(s2.entries.length, 1);
+  assert.match(s2.cancel('morning'), /cancelled/);
+  assert.match(s2.cancel('morning'), /^error: no schedule/);
+  assert.equal(s2.list(), 'No routines scheduled');
+  fs.rmSync(file, { force: true });
+});

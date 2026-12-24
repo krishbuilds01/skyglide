@@ -41,3 +41,6 @@ jobs:
           node --check mcp/server.js && node --check mcp/driver.js
           node --test mcp/server.test.js
           node --test shared/history.test.js
+          node --test shared/schedule.test.js
+          node --test shared/region-demo.test.js
+          node bench/bench.js

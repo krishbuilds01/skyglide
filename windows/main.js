@@ -5,6 +5,19 @@ const path = require('path'); const fs = require('fs');
 const { createPs } = require('./ps');
 const os = require('os');
 const { isNewer, pickWindowsAsset, updateScript } = require('./util');
+// History/undo/schedules/region/demo are shared with Linux; if packaging
+// ever drops them the app still runs, just without those tools.
+let history = null, schedules = null, regionMod = null, demoMod = null;
+try {
+  history = require('../shared/history')
+    .createHistory(path.join(os.homedir(), '.skyglide-history.json'));
+  schedules = require('../shared/schedule')
+    .createSchedules(path.join(os.homedir(), '.skyglide-schedules.json'));
+  regionMod = require('../shared/region');
+  demoMod = require('../shared/demo');
+} catch {}
+let pendingRegion = null;
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let panel, overlay, tray, bar, overlayTimer;
 // Paid once per PowerShell process, not once per click.
@@ -51,7 +64,101 @@ function showCursor(x, y) {
   }, 5000);
 }
 
+// Capture what an undo would need to put back, before the tool runs.
+async function captureBefore(name, a) {
+  try {
+    if (name === 'set_clipboard') return { clipboard: clipboard.readText() };
+    if (name === 'save_routine' && a.name) {
+      const file = path.join(app.getPath('home'), '.skyglide-memory.json');
+      const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
+    }
+    if (name === 'type' && a.clear_first) {
+      const saved = clipboard.readText();
+      if (a.x != null && a.y != null) await toolInner('click', { x: a.x, y: a.y });
+      await toolInner('hotkey', { keys: 'ctrl+a' }); await sleepMs(60);
+      await toolInner('hotkey', { keys: 'ctrl+c' }); await sleepMs(60);
+      const fieldText = clipboard.readText();
+      clipboard.writeText(saved);
+      return { fieldText };
+    }
+  } catch {}
+  return {};
+}
+
+async function performUndo(u) {
+  switch (u.kind) {
+    case 'clipboard': clipboard.writeText(u.text); return 'clipboard restored';
+    case 'routine': {
+      const file = path.join(app.getPath('home'), '.skyglide-memory.json');
+      let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (u.steps == null) delete all[u.name]; else all[u.name] = u.steps;
+      fs.writeFileSync(file, JSON.stringify(all));
+      return 'routine restored';
+    }
+    case 'backspace': {
+      const n = Math.min(10000, u.count);
+      const r = await ps(`1..${n} | % { [In]::keybd_event(8,0,0,0); [In]::keybd_event(8,0,2,0) }`);
+      return r.startsWith('error:') ? r : 'typed text deleted';
+    }
+    case 'restore_text': {
+      const saved = clipboard.readText();
+      clipboard.writeText(u.text);
+      await toolInner('hotkey', { keys: 'ctrl+a' }); await sleepMs(60);
+      const r = await toolInner('hotkey', { keys: 'ctrl+v' }); await sleepMs(60);
+      clipboard.writeText(saved);
+      return r.startsWith('error:') ? r : 'field text restored';
+    }
+    case 'move_back':
+      try {
+        if (fs.existsSync(u.to)) return 'error: ' + u.to + ' exists again, not overwriting';
+        fs.renameSync(u.from, u.to); return 'moved back to ' + u.to;
+      } catch (e) { return 'error: ' + e.message; }
+    case 'remove_empty_folder':
+      try { fs.rmdirSync(u.path); return 'folder removed'; }
+      catch (e) { return 'error: ' + e.message; }
+    default: return 'error: cannot undo ' + u.kind;
+  }
+}
+
 async function tool(name, a) {
+  if (name === 'history') return history ? history.list(a.count) : 'error: history unavailable';
+  if (name === 'undo') return history ? history.undoLast(performUndo) : 'error: history unavailable';
+  if (name === 'list_schedules') return schedules ? schedules.list() : 'error: schedules unavailable';
+  if (name === 'cancel_schedule') return schedules ? schedules.cancel(a.name) : 'error: schedules unavailable';
+  if (name === 'schedule_routine') {
+    if (!schedules) return 'error: schedules unavailable';
+    let all = {};
+    try { all = JSON.parse(fs.readFileSync(
+      path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8')); } catch {}
+    if (!all[String(a.name || '').toLowerCase()])
+      return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
+    return schedules.add(a.name, a.spec);
+  }
+  if (name === 'look_region') {
+    if (!regionMod) return 'error: region zoom unavailable';
+    pendingRegion = regionMod.clampRegion(a);
+    return 'zooming into region x ' + pendingRegion.x + '...' +
+      (pendingRegion.x + pendingRegion.w) + ', y ' + pendingRegion.y + '...' +
+      (pendingRegion.y + pendingRegion.h) + ' — look_again to see it';
+  }
+  if (name === 'demo') {
+    if (!demoMod) return 'error: demo unavailable';
+    return demoMod.runDemo(
+      (n, args) => toolInner(n, args), sleepMs,
+      (text) => {
+        if (overlay && !overlay.isDestroyed()) {
+          overlay.webContents.send('caption', text); overlay.showInactive();
+        }
+      });
+  }
+  const before = history ? await captureBefore(name, a) : {};
+  const result = await toolInner(name, a);
+  if (history) history.record(name, a, result, before);
+  return result;
+}
+
+async function toolInner(name, a) {
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
@@ -481,6 +588,25 @@ async function omniElements(shotBase64) {
   } catch { omniFailedAt = Date.now(); return []; }
 }
 async function observe(forceShot, actedName) {
+  if (pendingRegion && regionMod) {
+    const region = pendingRegion; pendingRegion = null;
+    try {
+      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: display.size.width, height: display.size.height },
+      });
+      const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+      if (source) {
+        const size = source.thumbnail.getSize();
+        let crop = source.thumbnail.crop(regionMod.toPixels(region, size.width, size.height));
+        const cs = crop.getSize();
+        if (cs.width < 1024)
+          crop = crop.resize({ width: 1024, height: Math.round(cs.height * 1024 / cs.width) });
+        return { text: regionMod.regionNote(region), shot: crop.toJPEG(80).toString('base64') };
+      }
+    } catch {}
+  }
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   const controls = [];
   if (!forceShot) {
@@ -626,6 +752,28 @@ app.whenReady().then(() => {
   } catch {}
   try { globalShortcut.register('Alt+Shift+Space', toggleBar); } catch {}
   ps('1').catch(() => {});
+  // Scheduled routines: 30 s check, fire via the panel command path
+  // (confirm gate still applies inside the task).
+  setInterval(() => {
+    if (!schedules) return;
+    for (const e of schedules.due(new Date())) {
+      let steps = '';
+      try {
+        steps = JSON.parse(fs.readFileSync(
+          path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8'))[e.name] || '';
+      } catch {}
+      try {
+        const { Notification } = require('electron');
+        if (Notification.isSupported())
+          new Notification({ title: 'Skyglide', body: 'Running scheduled routine "' + e.name + '"' }).show();
+      } catch {}
+      if (panel && !panel.isDestroyed()) {
+        panel.show();
+        panel.webContents.send('command',
+          'Run my saved routine "' + e.name + '" now: ' + steps);
+      }
+    }
+  }, 30000);
 });
 function toggleBar() {
   if (!bar || bar.isDestroyed()) return;

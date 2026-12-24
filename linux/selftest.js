@@ -1,12 +1,18 @@
-// Live self-test: Xvfb + real Electron + mock Ollama, no key, no network.
+// Live self-test: Xvfb + real Electron + mock Ollama + mock YouTube in a
+// real Chromium (system Chrome, or a cached Playwright/Puppeteer Chromium
+// shimmed onto PATH), no key, no network. Every step is timed; the summary
+// line is the speed scoreboard to compare before/after a change.
 // Run: node selftest.js   (spawns Xvfb itself when DISPLAY is unset)
+// Real-Chrome and tiling sections only run under the Xvfb we spawned, so a
+// developer's real Chrome/desktop is never hijacked.
 // Prints one line per check with timings; exit 1 if any check fails.
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const http = require('http'); const fs = require('fs'); const os = require('os'); const path = require('path');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let fails = 0;
+let fails = 0, checks = 0;
 function check(name, ok, detail) {
+  checks++;
   console.log((ok ? 'ok   ' : 'FAIL ') + name + (detail ? ' — ' + detail : ''));
   if (!ok) fails++;
 }
@@ -16,7 +22,8 @@ async function timed(name, fn) {
   return v;
 }
 
-// Mock Ollama on the real Ollama port, plus a mock search page for CDP timing.
+// Mock Ollama on the real Ollama port, plus a mock YouTube for the CDP flow:
+// search results -> video page -> Like -> comment -> file download.
 let ollamaCalls = 0;
 const mock = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => body += c); req.on('end', () => {
@@ -24,9 +31,9 @@ const mock = http.createServer((req, res) => {
     if (req.url === '/api/chat') {
       ollamaCalls++;
       const j = JSON.parse(body || '{}');
-      if (j.model === 'slow-model') // Esc must abort this wait, not sit 8 s
-        return setTimeout(() => res.end(JSON.stringify(
-          { message: { content: '{"say":"slow done","tools":[],"done":true}' } })), 8000);
+      if (j.model === 'slow-model') // Esc/Stop must abort this, not sit 8 s
+        return setTimeout(() => { try { res.end(JSON.stringify(
+          { message: { content: '{"say":"slow done","tools":[],"done":true}' } })); } catch {} }, 8000);
       const sawShot = JSON.stringify(j).includes('"images"');
       const reply = ollamaCalls === 1
         ? { say: 'Copying', tools: [{ name: 'set_clipboard', args: { text: 'selftest-clip' } }], done: false }
@@ -34,16 +41,61 @@ const mock = http.createServer((req, res) => {
       reply._sawShot = sawShot;
       return res.end(JSON.stringify({ message: { content: JSON.stringify(reply) } }));
     }
-    if (req.url.startsWith('/results')) {
-      res.setHeader('Content-Type', 'text/html');
+    res.setHeader('Content-Type', 'text/html');
+    if (req.url.startsWith('/results'))
       return res.end('<title>mock search</title><input aria-label="Search" placeholder="Search">' +
-        '<button>First video</button><button>Like</button>');
+        '<a href="/watch?v=1">Lo-fi beats to focus to</a><br>' +
+        '<a href="/watch?v=2">Second video nobody clicks</a>');
+    if (req.url.startsWith('/watch'))
+      return res.end(`<title>Lo-fi beats - MockTube</title><h1>Lo-fi beats to focus to</h1>
+        <button aria-label="Like" aria-pressed="false" onclick="this.textContent='Liked';
+          this.setAttribute('aria-label','Liked');this.setAttribute('aria-pressed','true')">Like</button>
+        <button onclick="document.getElementById('box').style.display='block'">Add a comment</button>
+        <div id="box" style="display:none"><textarea placeholder="Add a comment..."></textarea>
+        <button onclick="document.getElementById('comments').textContent=
+          document.querySelector('textarea').value">Comment</button></div>
+        <div id="comments"></div>
+        <a href="/notes.txt" download="notes.txt">Download notes</a>
+        <div style="height:3000px"></div>`);
+    if (req.url === '/notes.txt') {
+      res.setHeader('Content-Type', 'text/plain');
+      return res.end('skyglide notes file\n');
     }
     res.statusCode = 404; res.end('{}');
   });
 });
 
+// System Chrome if present, else a cached Chromium from Playwright/Puppeteer.
+function findChrome() {
+  const sys = spawnSync('sh', ['-c',
+    'command -v google-chrome || command -v google-chrome-stable || ' +
+    'command -v chromium || command -v chromium-browser || command -v brave-browser'],
+    { encoding: 'utf8' });
+  if (sys.status === 0 && sys.stdout.trim()) return { bin: sys.stdout.trim(), system: true };
+  const roots = [path.join(os.homedir(), '.cache', 'ms-playwright'),
+    path.join(os.homedir(), '.cache', 'puppeteer')];
+  for (const root of roots) {
+    let dirs = []; try { dirs = fs.readdirSync(root); } catch { continue; }
+    for (const d of dirs.sort().reverse()) {
+      for (const rel of ['chrome-headless-shell-linux64/chrome-headless-shell',
+        'chrome-linux/chrome', 'chrome-linux64/chrome']) {
+        const p = path.join(root, d, rel);
+        if (fs.existsSync(p)) return { bin: p, system: false };
+      }
+      // puppeteer layout: chrome/<rev>/chrome-linux64/chrome
+      try {
+        for (const rev of fs.readdirSync(path.join(root, d))) {
+          const p = path.join(root, d, rev, 'chrome-linux64', 'chrome');
+          if (fs.existsSync(p)) return { bin: p, system: false };
+        }
+      } catch {}
+    }
+  }
+  return null;
+}
+
 async function main() {
+  const tAll = Date.now();
   await new Promise((r) => mock.listen(11434, '127.0.0.1', r));
   let xvfb = null, display = process.env.DISPLAY;
   if (!display) {
@@ -52,38 +104,51 @@ async function main() {
     await sleep(700);
   }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-selftest-'));
+  const chrome = findChrome();
+  let pathEnv = process.env.PATH;
+  if (chrome && !chrome.system) { // shim cached Chromium as google-chrome
+    fs.mkdirSync(path.join(home, 'bin'));
+    fs.symlinkSync(chrome.bin, path.join(home, 'bin', 'google-chrome'));
+    pathEnv = path.join(home, 'bin') + ':' + pathEnv;
+  }
+  console.log('info chrome: ' + (chrome ? chrome.bin : 'none found'));
   const port = 19000 + process.pid % 900;
   const t0 = Date.now();
   const app = spawn(require('electron'), ['.', '--no-sandbox', '--disable-gpu',
     '--remote-debugging-port=' + port, '--user-data-dir=' + path.join(home, 'ud')],
     { cwd: __dirname, detached: true,
-      env: { ...process.env, DISPLAY: display, HOME: home }, stdio: 'ignore' });
+      env: { ...process.env, DISPLAY: display, HOME: home, PATH: pathEnv }, stdio: 'ignore' });
+  const extraProcs = [];
   try {
     // Wait for the panel target, then talk CDP to it.
+    const targets = async () =>
+      (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json());
     let page = null;
     for (let i = 0; i < 60 && !page; i++) {
       await sleep(250);
-      try {
-        const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-        page = list.find((t) => t.url.includes('panel.html'));
-      } catch {}
+      try { page = (await targets()).find((t) => t.url.includes('panel.html')); } catch {}
     }
     check('panel launches', !!page, (Date.now() - t0) + 'ms to CDP target');
     if (!page) return;
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((r) => ws.onopen = r);
-    let id = 0; const pending = new Map();
-    ws.onmessage = (m) => { const j = JSON.parse(m.data); const p = pending.get(j.id);
-      if (p) { pending.delete(j.id); p(j); } };
-    const cdp = (method, params = {}) => new Promise((r) => {
-      const i = ++id; pending.set(i, r);
-      ws.send(JSON.stringify({ id: i, method, params }));
-    });
-    const ev = async (expr) => {
-      const j = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
-      if (j.result?.exceptionDetails) throw new Error(JSON.stringify(j.result.exceptionDetails).slice(0, 300));
-      return j.result?.result?.value;
-    };
+    async function cdpClient(url) {
+      const ws = new WebSocket(url);
+      await new Promise((r) => ws.onopen = r);
+      let id = 0; const pending = new Map();
+      ws.onmessage = (m) => { const j = JSON.parse(m.data); const p = pending.get(j.id);
+        if (p) { pending.delete(j.id); p(j); } };
+      const cdp = (method, params = {}) => new Promise((r) => {
+        const i = ++id; pending.set(i, r);
+        ws.send(JSON.stringify({ id: i, method, params }));
+      });
+      const ev = async (expr) => {
+        const j = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+        if (j.result?.exceptionDetails) throw new Error(JSON.stringify(j.result.exceptionDetails).slice(0, 300));
+        return j.result?.result?.value;
+      };
+      return { ws, cdp, ev };
+    }
+    const { ws, cdp, ev } = await cdpClient(page.webSocketDebuggerUrl);
+    const inv = (n, a) => ev(`require('electron').ipcRenderer.invoke('tool',${JSON.stringify(n)},${JSON.stringify(a)})`);
     await timed('panel DOM ready', async () => {
       for (let i = 0; i < 40; i++) {
         if (await ev("document.getElementById('status')?.textContent")) break;
@@ -96,15 +161,24 @@ async function main() {
       await ev("document.getElementById('ver').textContent"));
     check('fresh key field is empty', await ev("document.getElementById('key').value") === '',
       JSON.stringify(await ev("document.getElementById('key').value")));
-    // No Chrome in this VM: browser tools must fail fast, not poll 10 s.
-    const { spawnSync } = require('child_process');
-    if (spawnSync('sh', ['-c', 'command -v google-chrome || command -v chromium || command -v chromium-browser || command -v brave-browser']).status !== 0) {
+    if (!chrome) { // browser tools must fail fast, not poll 10 s
       const t = Date.now();
-      const r = await ev("require('electron').ipcRenderer.invoke('tool','browser_read',{})");
+      const r = await inv('browser_read', {});
       check('browser tool fails fast without Chrome',
         String(r).startsWith('error: no Chrome') && Date.now() - t < 3000,
         (Date.now() - t) + 'ms: ' + r);
     }
+    // Guards: bad args error honestly instead of acting on a wrong target.
+    check('click without coords errors', String(await inv('click', {})).startsWith('error:'));
+    check('drag without destination errors',
+      String(await inv('drag_and_drop', { x: 1, y: 1 })).startsWith('error:'));
+    check('scroll bad direction errors',
+      String(await inv('scroll', { direction: 'banana' })).startsWith('error:'));
+    check('navigate empty url errors', String(await inv('navigate', {})).startsWith('error:'));
+    check('browser_click empty label errors',
+      String(await inv('browser_click', { label: '' })).startsWith('error:'));
+    check('browser_open empty url errors',
+      String(await inv('browser_open', {})).startsWith('error:'));
 
     // Screenshot of the panel itself + the app's own screen capture.
     const shot = await timed('CDP screenshot', () => cdp('Page.captureScreenshot', { format: 'png' }));
@@ -115,27 +189,58 @@ async function main() {
       () => ev("require('electron').ipcRenderer.invoke('observe',{})"));
     check('screen capture returns jpeg', !!cap.shot && cap.shot.length > 1000,
       cap.shot ? Math.round(cap.shot.length * 3 / 4) + ' bytes' : 'none');
+    const cap2 = await timed('observe again (diff path)',
+      () => ev("require('electron').ipcRenderer.invoke('observe',{})"));
+    check('second observe ok', !!cap2.shot);
 
     // Real xdotool input into the panel: click the key field, type, hotkey.
-    const pt = await ev(`(()=>{const r=document.getElementById('key').getBoundingClientRect();
+    const ptFor = async (id) => ev(`(()=>{const r=document.getElementById('${id}').getBoundingClientRect();
       return {x:Math.round((screenX+r.left+r.width/2)/1280*999),
-              y:Math.round((screenY+r.top+r.height/2)/800*999)};})()`);
-    await timed('tool click', () => ev(
-      `require('electron').ipcRenderer.invoke('tool','click',${JSON.stringify(pt)})`));
+              y:Math.round((screenY+r.top+r.height/2)/800*999),
+              l:Math.round((screenX+r.left+6)/1280*999),
+              r:Math.round((screenX+r.right-6)/1280*999)};})()`);
+    const pt = await ptFor('key');
+    await timed('tool click', () => inv('click', pt));
     await sleep(200);
     check('click focuses key field', await ev("document.activeElement.id") === 'key');
-    const typeRes = await timed('tool type', () => ev(
-      "require('electron').ipcRenderer.invoke('tool','type',{text:'hello-skyglide'})"));
-    console.log('     type result:', typeRes);
-    check('typed text lands', await ev("document.getElementById('key').value") === 'hello-skyglide', JSON.stringify(await ev("document.getElementById('key').value")) + ' focus=' + await ev('document.activeElement.id'));
-    await ev("require('electron').ipcRenderer.invoke('tool','hotkey',{keys:'ctrl+a'})");
-    await ev("require('electron').ipcRenderer.invoke('tool','type',{text:'replaced'})");
+    const typeRes = await timed('tool type', () => inv('type', { text: 'hello-skyglide' }));
+    check('typed text lands', await ev("document.getElementById('key').value") === 'hello-skyglide',
+      typeRes + ' focus=' + await ev('document.activeElement.id'));
+    await inv('hotkey', { keys: 'ctrl+a' });
+    await inv('type', { text: 'replaced' });
     check('ctrl+a + type replaces', await ev("document.getElementById('key').value") === 'replaced');
-    const scroll = await timed('tool scroll', () => ev(
-      "require('electron').ipcRenderer.invoke('tool','scroll',{x:500,y:500,direction:'down',amount:200})"));
-    check('scroll tool ok', scroll === 'scrolled', scroll);
-    const bad = await ev("require('electron').ipcRenderer.invoke('tool','hotkey',{keys:'banana'})");
+    // One-shot type: click + clear + type + enter in a single xdotool run.
+    const tType2 = Date.now();
+    await inv('type', { x: pt.x, y: pt.y, clear_first: true, text: 'one-shot', press_enter: false });
+    check('type click+clear+text one-shot',
+      (await ev("document.getElementById('key').value")) === 'one-shot',
+      (Date.now() - tType2) + 'ms');
+    // Drag selects text in the field; double/triple/right/move/keys act.
+    await inv('hotkey', { keys: 'ctrl+a' });
+    await inv('type', { text: 'drag-select-me' });
+    const dragT = Date.now();
+    const dragRes = await inv('drag_and_drop',
+      { x: pt.l, y: pt.y, destination_x: pt.r, destination_y: pt.y });
+    const sel = await ev("(()=>{const k=document.getElementById('key');return k.selectionEnd-k.selectionStart;})()");
+    check('drag selects text', dragRes === 'dragged' && sel > 0,
+      (Date.now() - dragT) + 'ms selected=' + sel);
+    check('double_click ok', (await inv('double_click', pt)) === 'clicked');
+    check('triple_click ok', (await inv('triple_click', pt)) === 'clicked');
+    check('right_click ok', (await inv('right_click', pt)) === 'clicked');
+    await inv('press_key', { key: 'escape' });
+    check('move ok', (await inv('move', { x: 100, y: 100 })) === 'moved');
+    check('press_key tab ok', (await inv('press_key', { key: 'tab' })) === 'pressed');
+    check('hotkey ctrl+shift+t ok', (await inv('hotkey', { keys: 'ctrl+shift+t' })) === 'pressed');
+    const bad = await inv('hotkey', { keys: 'banana' });
     check('unknown key errors honestly', String(bad).startsWith('error:'), bad);
+    // Scroll really scrolls: make the panel tall, wheel over it, read scrollY.
+    await ev("document.body.style.minHeight='3000px';scrollTo(0,0)");
+    const scroll = await timed('tool scroll', () =>
+      inv('scroll', { x: pt.x, y: 500, direction: 'down', amount: 500 }));
+    await sleep(300);
+    const scrollY = await ev('window.scrollY');
+    check('scroll tool scrolls panel', scroll === 'scrolled' && scrollY > 0, 'scrollY=' + scrollY);
+    await ev("document.body.style.minHeight='';scrollTo(0,0)");
 
     // Voice preview must stay clickable with no cache (it fetches on click).
     await ev("document.getElementById('key').value='';localStorage.clear();location.reload()");
@@ -158,7 +263,7 @@ async function main() {
     }
     check('local LLM task completes, status kept', status.includes('Done from local'),
       status + ' (' + (Date.now() - tLocal) + 'ms, ' + ollamaCalls + ' model calls)');
-    const clip = await ev("require('electron').ipcRenderer.invoke('tool','get_clipboard',{})");
+    const clip = await inv('get_clipboard', {});
     check('local tool actually ran (clipboard)', clip === 'selftest-clip', clip);
 
     // Regression: quota-meter removal once left a dangling if that gated
@@ -170,29 +275,91 @@ async function main() {
     }
     // browser_open must refuse javascript:/file: before touching Chrome.
     for (const url of ['javascript:alert(1)', 'file:///etc/passwd']) {
-      const r = await ev(`require('electron').ipcRenderer.invoke('tool','browser_open',{url:${JSON.stringify(url)}})`);
+      const r = await inv('browser_open', { url });
       check('browser_open refuses ' + url.split(':')[0] + ':', String(r).startsWith('error: only http'), r);
     }
-    // Routines round-trip + honest errors on missing name/steps.
-    const inv = (n, a) => ev(`require('electron').ipcRenderer.invoke('tool',${JSON.stringify(n)},${JSON.stringify(a)})`);
+    // Routines / smart memory: round-trip, list, fuzzy, overwrite, disk,
+    // corrupt-file recovery, honest errors on missing name/steps.
     check('routine save', (await inv('save_routine', { name: 'morning', steps: 'open mail' })) === 'saved: morning');
     check('routine get', (await inv('get_routine', { name: 'morning' })) === 'open mail');
+    check('routine list', String(await inv('list_routines', {})).includes('morning'));
+    check('routine fuzzy get', String(await inv('get_routine', { name: 'morning mail' })).includes('open mail'));
+    check('routine overwrite', (await inv('save_routine', { name: 'morning', steps: 'open mail and calendar' })) === 'saved: morning'
+      && (await inv('get_routine', { name: 'morning' })) === 'open mail and calendar');
+    const memFile = path.join(home, '.skyglide-memory.json');
+    check('routine file on disk', JSON.parse(fs.readFileSync(memFile, 'utf8')).morning === 'open mail and calendar');
     check('routine missing name errors', String(await inv('save_routine', { steps: 'x' })).startsWith('error:'));
     check('routine missing steps errors', String(await inv('save_routine', { name: 'x' })).startsWith('error:'));
-    // History + undo: clipboard change is logged and reversible.
-    await inv('set_clipboard', { text: 'hist-a' });
-    await inv('set_clipboard', { text: 'hist-b' });
-    const hist = await inv('history', {});
-    check('history logs actions', String(hist).includes('copied 6 chars to clipboard (undoable)'), String(hist).split('\n')[0]);
-    check('undo restores clipboard', String(await inv('undo', {})).startsWith('undid:')
-      && (await inv('get_clipboard', {})) === 'hist-a');
+    fs.writeFileSync(memFile, 'not json{{{');
+    check('routine corrupt file honest', String(await inv('get_routine', { name: 'morning' })).includes('No routine'));
+    check('routine save recovers corrupt file',
+      (await inv('save_routine', { name: 'morning', steps: 'open mail' })) === 'saved: morning');
     const tOpen = Date.now();
     const noApp = await inv('open_app', { name: 'skyglide-no-such-app-xyz' });
     check('open_app unknown app errors honestly', String(noApp).startsWith('error: no app'),
       (Date.now() - tOpen) + 'ms: ' + noApp);
 
-    // Esc aborts a hung local-model wait fast.
+    // Canvas / guide mode: write + highlight land on the overlay, clear wipes.
+    const overlayTarget = (await targets()).find((t) => t.url.includes('overlay.html'));
+    check('overlay target exists', !!overlayTarget);
+    if (overlayTarget) {
+      const ov = await cdpClient(overlayTarget.webSocketDebuggerUrl);
+      const tCanvas = Date.now();
+      await inv('write', { text: 'Step 1: click Like', x: 200, y: 200, color: 'blue' });
+      await inv('write', { text: 'Step 2: comment', x: 200, y: 320, size: 'big' });
+      await inv('highlight', { x: 500, y: 400, width: 200, height: 80 });
+      await sleep(300);
+      const boards = await ov.ev("document.querySelectorAll('.board').length");
+      const boxes = await ov.ev("document.querySelectorAll('.box').length");
+      const boardText = await ov.ev("document.querySelector('.board')?.textContent");
+      check('canvas write+highlight on overlay', boards === 2 && boxes === 1 && boardText.includes('Step 1'),
+        (Date.now() - tCanvas) + 'ms boards=' + boards + ' boxes=' + boxes);
+      const ovShot = await ov.cdp('Page.captureScreenshot', { format: 'png' });
+      const ovPng = Buffer.from(ovShot.result.data, 'base64');
+      fs.writeFileSync(path.join(os.tmpdir(), 'skyglide-overlay.png'), ovPng);
+      check('overlay screenshot', ovPng.length > 3000, ovPng.length + ' bytes -> /tmp/skyglide-overlay.png');
+      await inv('clear_annotations', {});
+      await sleep(200);
+      check('clear_annotations wipes canvas',
+        (await ov.ev("document.querySelectorAll('.board,.box').length")) === 0);
+      ov.ws.close();
+    }
+
+    // Confirm: native dialog, default is Cancel; Left+Enter approves.
+    if (xvfb) {
+      const xkey = (...keys) => spawnSync('xdotool', ['key', ...keys],
+        { env: { ...process.env, DISPLAY: display } });
+      for (const [label, keys, want] of [['Cancel', ['Return'], 'cancelled'],
+          ['Approve', ['Left', 'Return'], 'approved']]) {
+        await ev(`window._c=null;require('electron').ipcRenderer.invoke('tool','confirm',
+          {message:'post the comment?'}).then(r=>window._c=r);'started'`);
+        await sleep(800);
+        xkey(...keys);
+        let got = null;
+        for (let i = 0; i < 25 && !got; i++) { await sleep(200); got = await ev('window._c'); }
+        check('confirm ' + label, got === want, String(got));
+      }
+    }
+
+    // Overlay Stop button aborts a hung local wait; Esc does too.
     await ev("document.getElementById('localModel').value='slow-model'");
+    if (overlayTarget) {
+      const ov = await cdpClient(overlayTarget.webSocketDebuggerUrl);
+      const tStop = Date.now();
+      await ev("require('electron').ipcRenderer.send('command','slow task')");
+      await sleep(900);
+      const stopShown = await ov.ev("document.getElementById('stop').style.display");
+      await ov.ev("document.getElementById('stop').click()");
+      let s = '';
+      for (let i = 0; i < 20; i++) {
+        await sleep(200);
+        s = await ev("document.getElementById('status').textContent");
+        if (s.includes('Stopped')) break;
+      }
+      check('overlay Stop aborts local wait', stopShown === 'block' && s.includes('Stopped'),
+        s + ' (' + (Date.now() - tStop) + 'ms)');
+      ov.ws.close();
+    }
     const tEsc = Date.now();
     await ev("require('electron').ipcRenderer.send('command','slow task')");
     await sleep(700);
@@ -207,11 +374,15 @@ async function main() {
       escStatus + ' (' + (Date.now() - tEsc) + 'ms)');
     await ev("document.getElementById('localModel').value='qwen2.5vl'");
 
-    // Secure key: saved via main, survives reload, never in localStorage.
-    // Cache fake previews first so reload does not fetch TTS with a fake key.
+    // Secure key: saved via main, survives reload, never in localStorage,
+    // file mode 600.
     await ev(`['Charon','Orus','Puck','Kore','Aoede','Zephyr']
       .forEach(n=>localStorage['preview_'+n]='AAAA');
       require('electron').ipcRenderer.invoke('key-set','test-key-123')`);
+    const keyFile = path.join(home, 'ud', 'gemini-key.bin');
+    check('key file mode 600', fs.existsSync(keyFile)
+      && (fs.statSync(keyFile).mode & 0o777) === 0o600,
+      fs.existsSync(keyFile) ? (fs.statSync(keyFile).mode & 0o777).toString(8) : 'missing');
     await ev("location.reload()");
     await sleep(1500);
     check('key restored from secure storage after reload',
@@ -221,7 +392,92 @@ async function main() {
       (await ev("localStorage.getItem('key')")) === null);
     await ev("require('electron').ipcRenderer.invoke('key-set','')");
 
-    // Browser CDP timing against a local mock search page (YouTube-shaped).
+    // Panel light + dark screenshots (prefers-color-scheme emulation).
+    const schemeShot = async (scheme) => {
+      await cdp('Emulation.setEmulatedMedia',
+        { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+      await sleep(250);
+      const color = await ev("getComputedStyle(document.querySelector('.panel')).color");
+      const s = await cdp('Page.captureScreenshot', { format: 'png' });
+      const buf = Buffer.from(s.result.data, 'base64');
+      fs.writeFileSync(path.join(os.tmpdir(), 'skyglide-panel-' + scheme + '.png'), buf);
+      return { color, bytes: buf.length };
+    };
+    const light = await schemeShot('light');
+    const dark = await schemeShot('dark');
+    check('panel light/dark differ', light.color !== dark.color && light.bytes > 5000 && dark.bytes > 5000,
+      'light ' + light.color + ' ' + light.bytes + 'B, dark ' + dark.color + ' ' + dark.bytes + 'B');
+    await cdp('Emulation.setEmulatedMedia', { features: [] });
+
+    // Mock YouTube in real Chromium via the browser tools, timed end to end:
+    // search -> first video -> Like -> comment -> download a file.
+    if (chrome && xvfb) {
+      spawnSync('pkill', ['-f', 'skyglide-chrome']); // stale profile from a prior run
+      await sleep(300);
+      const tFlow = Date.now();
+      const opened = await timed('browser_open search', () =>
+        inv('browser_open', { url: 'http://127.0.0.1:11434/results?search_query=lofi' }));
+      check('search page read back', String(opened).includes('Lo-fi beats to focus to'),
+        String(opened).slice(0, 80));
+      const vid = await timed('browser_click video', () =>
+        inv('browser_click', { label: 'Lo-fi beats to focus to' }));
+      check('video page opens', String(vid).includes('MockTube'), String(vid).slice(0, 80));
+      const like = await timed('browser_click Like', () => inv('browser_click', { label: 'Like' }));
+      check('Like verified in page text', String(like).includes('Liked'), String(like).slice(0, 80));
+      await timed('browser_click Add a comment', () => inv('browser_click', { label: 'Add a comment' }));
+      const typed = await timed('browser_type comment', () =>
+        inv('browser_type', { field: 'comment', text: 'great video from skyglide' }));
+      check('comment typed', String(typed).includes('great video'), String(typed).slice(0, 80));
+      const posted = await timed('browser_click Comment', () => inv('browser_click', { label: 'Comment' }));
+      check('comment posted verified', String(posted).includes('great video from skyglide'),
+        String(posted).slice(0, 120));
+      const read = await timed('browser_read', () => inv('browser_read', {}));
+      check('browser_read sees title+comment',
+        String(read).includes('MockTube') && String(read).includes('great video'));
+      await timed('browser_click Download notes', () => inv('browser_click', { label: 'Download notes' }));
+      let dl = '';
+      for (let i = 0; i < 20 && !dl; i++) {
+        await sleep(200);
+        const f = path.join(home, 'Downloads', 'notes.txt');
+        if (fs.existsSync(f)) dl = fs.readFileSync(f, 'utf8');
+      }
+      check('file task: download lands on disk', dl.includes('skyglide notes'), JSON.stringify(dl));
+      console.log('time mock YouTube flow total: ' + (Date.now() - tFlow) + 'ms');
+      spawnSync('pkill', ['-f', 'skyglide-chrome']);
+    } else {
+      console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));
+    }
+
+    // Tiling: openbox + 4 xterms under our Xvfb, quadrants via wmctrl.
+    const has = (bin) => spawnSync('sh', ['-c', 'command -v ' + bin]).status === 0;
+    if (xvfb && has('openbox') && has('xterm')) {
+      const env = { ...process.env, DISPLAY: display, HOME: home };
+      extraProcs.push(spawn('openbox', [], { env, stdio: 'ignore' }));
+      await sleep(900);
+      for (let i = 1; i <= 4; i++)
+        extraProcs.push(spawn('xterm', ['-T', 'Tile' + i, '-e', 'sleep', '60'], { env, stdio: 'ignore' }));
+      await sleep(1200);
+      const tTile = Date.now();
+      const tiled = await inv('tile_windows', { layout: 'quadrants', app: 'Tile' });
+      await sleep(600);
+      const list = spawnSync('wmctrl', ['-lG'], { env, encoding: 'utf8' }).stdout;
+      const wins = list.split('\n').filter((l) => /Tile\d/.test(l)).map((l) => {
+        const m = l.match(/^\S+\s+-?\d+\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)/);
+        return m ? { x: +m[1], y: +m[2], w: +m[3], h: +m[4] } : null;
+      }).filter(Boolean);
+      const quads = new Set(wins.map((w) => (w.x > 320 ? 'R' : 'L') + (w.y > 200 ? 'B' : 'T')));
+      check('tile quadrants under openbox',
+        String(tiled).startsWith('tiled 4') && wins.length === 4 && quads.size === 4
+          && wins.every((w) => w.w > 500 && w.w < 760 && hOk(w)),
+        (Date.now() - tTile) + 'ms ' + tiled + ' ' + JSON.stringify(wins));
+      function hOk(w) { return w.h > 280 && w.h < 520; }
+      const halves = await inv('tile_windows', { layout: 'halves', app: 'Tile' });
+      check('tile halves partial honest', String(halves).startsWith('tiled 2'), String(halves));
+    } else {
+      console.log('skip tiling — ' + (!xvfb ? 'real DISPLAY' : 'openbox/xterm not installed'));
+    }
+
+    // Browser CDP timing against a local mock search page (panel window).
     const tCdp = Date.now();
     await ev("location.href='http://127.0.0.1:11434/results?search_query=test'");
     let title = '';
@@ -233,10 +489,14 @@ async function main() {
     check('CDP page load (mock search)', title === 'mock search', (Date.now() - tCdp) + 'ms');
     ws.close();
   } finally {
+    for (const p of extraProcs) try { p.kill('SIGKILL'); } catch {}
+    spawnSync('pkill', ['-f', 'skyglide-chrome']);
     try { process.kill(-app.pid, 'SIGKILL'); } catch { app.kill('SIGKILL'); }
     if (xvfb) xvfb.kill(); mock.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
+  console.log('summary ' + checks + ' checks, ' + fails + ' failed, ' +
+    (Date.now() - tAll) + 'ms total');
   console.log(fails ? fails + ' check(s) FAILED' : 'all checks passed');
   process.exit(fails ? 1 : 0);
 }

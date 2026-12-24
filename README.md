@@ -82,6 +82,13 @@ Skydive does not have:
 - Hard Approve/Cancel gate before send / pay / delete / submit / install
 - Split-screen tiling: "split Chrome into 4" → quadrants
 - Routines & preferences remembered on-device, found by meaning
+- Scheduled routines: "every weekday at 9, run my morning routine"
+  (daily / weekdays / weekly / every 2h / in 30m, on-device)
+- Task history with undo: "what did you just do?" / "undo that" —
+  clipboard, routines and typed text reverse; clicks honestly don't
+- Region zoom: "what does that small text say?" crops and upscales
+  just that part of the screen instead of a bigger screenshot
+- Demo mode: a safe scripted tour on your screen, touches nothing
 - One-tap updates on Mac
 - Key in macOS Keychain, no server in between, **no telemetry**
 

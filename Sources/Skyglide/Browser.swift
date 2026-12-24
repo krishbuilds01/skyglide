@@ -57,8 +57,26 @@ enum Browser {
         throw ActionError("Browser did not answer")
     }
 
+    /// Only http/https may be navigated to. A javascript: or file: URL set
+    /// via location.href would run in the page or read local files, so it
+    /// is refused here in code, same as Linux/Windows browser_open.
+    static func webURL(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil,
+           trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
+            return nil
+        }
+        let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
+            ? trimmed : "https://" + trimmed
+        guard let url = URL(string: full), let host = url.host, !host.isEmpty else { return nil }
+        return full
+    }
+
     static func open(_ url: String) async throws -> String {
-        _ = try await eval("location.href = \(quoted(url)); 'opening'")
+        guard let full = webURL(url) else {
+            throw ActionError("Only http and https links can be opened")
+        }
+        _ = try await eval("location.href = \(quoted(full)); 'opening'")
         // Poll until the page is usable instead of a fixed 2.5s wait.
         for _ in 0..<20 {
             try await Task.sleep(nanoseconds: 200_000_000)

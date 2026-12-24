@@ -35,10 +35,16 @@ function fakeDriver() {
   };
 }
 
+// Cached 60 s: display size rarely changes, and a process spawn per click
+// was half the click latency (162 ms measured, two xdotool spawns).
+let sizeCache = null, sizeAt = 0;
 async function linuxSize() {
+  if (sizeCache && Date.now() - sizeAt < 60000) return sizeCache;
   const out = await run('xdotool', ['getdisplaygeometry']);
   const m = String(out || '').match(/(\d+)\s+(\d+)/);
-  return m ? { w: +m[1], h: +m[2] } : { w: 1920, h: 1080 };
+  sizeCache = m ? { w: +m[1], h: +m[2] } : { w: 1920, h: 1080 };
+  sizeAt = Date.now();
+  return sizeCache;
 }
 
 function linuxDriver() {

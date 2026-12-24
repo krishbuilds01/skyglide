@@ -11,11 +11,22 @@ enum Routines {
         return (try? JSONSerialization.jsonObject(with: data) as? [String: String]) ?? [:]
     }
     static func save(_ name: String, _ steps: String) -> String {
+        // Same guards as Linux/Windows: a nameless or empty routine saved
+        // silently is a routine the user can never find or run.
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return "error: routine needs a name"
+        }
+        guard !steps.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return "error: routine needs steps"
+        }
         var all = load(); all[name.lowercased()] = steps
         if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file) }
         return "saved: \(name)"
     }
     static func get(_ name: String) -> String {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return "error: routine needs a name"
+        }
         let all = load()
         if let exact = all[name.lowercased()] { return exact }
         // Smart memory: find the routine by meaning, not exact name, using

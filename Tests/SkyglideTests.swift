@@ -432,3 +432,26 @@ import Testing
         #expect(found.allSatisfy { (0...999).contains($0.x) && (0...999).contains($0.y) })
     }
 }
+
+@Suite struct BrowserURLGuardTests {
+    /// javascript:/file: via location.href would run in the page or read
+    /// local files; only http/https may navigate (Linux/Windows parity).
+    @Test func onlyWebURLsPass() {
+        #expect(Browser.webURL("youtube.com") == "https://youtube.com")
+        #expect(Browser.webURL("https://example.com/x?q=1") == "https://example.com/x?q=1")
+        #expect(Browser.webURL("http://127.0.0.1:8000") == "http://127.0.0.1:8000")
+        #expect(Browser.webURL("javascript:alert(1)") == nil)
+        #expect(Browser.webURL("file:///etc/passwd") == nil)
+        #expect(Browser.webURL("data:text/html,hi") == nil)
+        #expect(Browser.webURL("") == nil)
+    }
+}
+
+@Suite struct RoutineGuardTests {
+    @Test func emptyNameOrStepsRefused() {
+        #expect(Routines.save("", "open mail") == "error: routine needs a name")
+        #expect(Routines.save("  ", "open mail") == "error: routine needs a name")
+        #expect(Routines.save("morning", "") == "error: routine needs steps")
+        #expect(Routines.get("") == "error: routine needs a name")
+    }
+}
