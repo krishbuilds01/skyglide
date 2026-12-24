@@ -133,6 +133,7 @@ enum Keys {
         "\u{21E5}": "tab", "\u{2191}": "up",
         "\u{2193}": "down", "\u{2190}": "left",
         "\u{2192}": "right", "\u{2423}": "space",
+        "\u{23CE}": "enter", "\u{2327}": "clear",
     ]
 
     /// Parses "cmd+shift+t", "enter" or "cmd++".

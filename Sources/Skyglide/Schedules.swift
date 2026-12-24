@@ -49,11 +49,19 @@ enum Schedules {
     // every stored spec; bench/cont12-mac.js).
     private static let dayNames: Set<String> = ["sun", "sunday", "mon",
         "monday", "tue", "tues", "tuesday", "wed", "wednesday", "thu",
-        "thur", "thurs", "thursday", "fri", "friday", "sat", "saturday"]
+        "thur", "thurs", "thursday", "fri", "friday", "sat", "saturday",
+        // Hindi weekday names, said Hinglish: "agle somvaar".
+        "ravivaar", "ravivar", "somvaar", "somvar", "mangalvaar",
+        "mangalvar", "budhvaar", "budhvar", "guruvaar", "guruvar",
+        "shukravaar", "shukravar", "shanivaar", "shanivar"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
-        "fri": 6, "friday": 6, "sat": 7, "saturday": 7]
+        "fri": 6, "friday": 6, "sat": 7, "saturday": 7,
+        "ravivaar": 1, "ravivar": 1, "somvaar": 2, "somvar": 2,
+        "mangalvaar": 3, "mangalvar": 3, "budhvaar": 4, "budhvar": 4,
+        "guruvaar": 5, "guruvar": 5, "shukravaar": 6, "shukravar": 6,
+        "shanivaar": 7, "shanivar": 7]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
@@ -188,12 +196,37 @@ enum Schedules {
                     mapped.append("tonight")
                 } else if part == "roz" || part == "rozana" {
                     mapped.append("daily")
+                } else if part == "har", index + 1 < parts.count,
+                          ["hafte", "hafta"].contains(parts[index + 1]) {
+                    mapped.append("weekly"); index += 1
+                } else if part == "har", index + 1 < parts.count,
+                          ["ghante", "ghanta"].contains(parts[index + 1]) {
+                    mapped.append("every"); mapped.append("hour")
+                    index += 1
+                } else if part == "har", index + 1 < parts.count,
+                          ["mahine", "mahina"].contains(parts[index + 1]) {
+                    mapped.append("monthly"); index += 1
+                } else if ["agle", "agli", "agla"].contains(part) {
+                    mapped.append("next")
+                } else if ["ghante", "ghanta"].contains(part) {
+                    mapped.append("hour")
+                } else if ["aadha", "aadhe", "aadhi"].contains(part) {
+                    mapped.append("half")
+                } else if ["tareekh", "tarikh"].contains(part) {
+                    // "1 tareekh" is the 1st of the month.
+                    if let last = mapped.last, Int(last) != nil {
+                        mapped[mapped.count - 1] = last + "st"
+                    }
                 } else {
                     mapped.append(Self.hinglishDayparts[part] ?? part)
                 }
                 index += 1
             }
             parts = mapped
+        }
+        // "30 minute baad" / "ek ghante baad": after, said last.
+        if parts.count >= 2, parts.last == "baad" {
+            parts = ["in"] + Array(parts.dropLast())
         }
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
         if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {
@@ -407,7 +440,7 @@ enum Schedules {
         let daypart = Self.daypartTime
         if parts.count == 2, let when = daypart[parts[1]],
            ["tomorrow", "daily", "weekday", "weekdays",
-            "weekend", "weekends"].contains(parts[0]) {
+            "weekend", "weekends", "parso"].contains(parts[0]) {
             parts = [parts[0], when]
         }
         if parts.count == 2, parts[0] == "every",
@@ -526,6 +559,11 @@ enum Schedules {
             guard let day = Self.dayMap[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .onceDay(day: day, hour: hour, minute: minute)
+        }
+        // "parso subah 9 baje": day after tomorrow, one shot.
+        if parts.count == 2, parts[0] == "parso" {
+            guard let (hour, minute) = time(parts[1]) else { return nil }
+            return .onceIn(days: 2, months: 0, hour: hour, minute: minute)
         }
         if parts.count == 2, (parts[0] == "tomorrow" || parts[0] == "tonight") {
             guard let (hour, minute) = time(parts[1]) else { return nil }

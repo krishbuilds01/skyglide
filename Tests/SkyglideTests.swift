@@ -3136,4 +3136,69 @@ import Testing
             ["key": "volume_up", "repeat": 2])["times"] as? Int == 2)
         #expect(norm("click", ["x": 1, "count": 2])["times"] == nil)
     }
+    @Test func cont32VerbFirstAndHindiDays() throws {
+        // Verb-first Hinglish open/search.
+        #expect(Instant.parseIntents("kholo youtube").first?.tool
+            == "browser_open")
+        #expect(Instant.parseIntents("khol do chrome").first?.tool
+            == "open_app")
+        #expect(Instant.parseIntents("search karo mr beast")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents(
+            "google pe cats search karo").first?.args["url"]?
+            .contains("google.com/search") == true)
+        #expect(Instant.parseIntents(
+            "search karo fish and chips").first?.args["url"]?
+            .contains("fish+and+chips") == true)
+        // Plain increase/louder + badha-do forms.
+        #expect(Instant.parseIntents("increase volume")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("louder")
+            .first?.args["times"] == "2")
+        #expect(Instant.parseIntents("volume badha do")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("neeche scroll")
+            .first?.args["direction"] == "down")
+        // Counted by-form and Hinglish tab ordinals.
+        #expect(Instant.parseIntents("volume up by 3")
+            .first?.args["times"] == "3")
+        #expect(Instant.parseIntents("scroll down by three")
+            .first?.args["amount"] == "1500")
+        #expect(Instant.parseIntents("teesra tab")
+            .first?.args["keys"] == "cmd+3")
+        #expect(Instant.parseIntents("tab number 4")
+            .first?.args["keys"] == "cmd+4")
+        #expect(Instant.parseIntents("aakhri tab")
+            .first?.args["keys"] == "cmd+9")
+        // Click pre-move: pe-label and click-karo forms.
+        #expect(Instant.clickCandidate("settings pe dabao")
+            == "settings")
+        #expect(Instant.clickCandidate("click karo save")
+            == "save")
+        // Wake: ji filler, skylight and sky-guide mishears.
+        #expect(WakeListener.wordsAfterCall(
+            in: "okay ji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skylight open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky guide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skylight is on") == nil)
+        // Hindi weekdays, parso, har hafte/ghante, baad, tareekh.
+        #expect(Schedules.parse("agle somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse("har hafte shukravaar shaam 6 baje")
+            != nil)
+        #expect(Schedules.parse("parso subah 9 baje") != nil)
+        #expect(Schedules.parse("parso shaam") != nil)
+        #expect(Schedules.parse("har ghante") != nil)
+        #expect(Schedules.parse("30 minute baad") != nil)
+        #expect(Schedules.parse("ek ghante baad") != nil)
+        #expect(Schedules.parse("aadha ghanta baad") != nil)
+        #expect(Schedules.parse("har mahine 1 tareekh 9am") != nil)
+        #expect(Schedules.parse("agle hafte 9am") != nil)
+        // Return symbol from shortcut lists.
+        #expect(try Keys.parse("\u{2318}\u{23CE}")
+            == Keys.parse("cmd+enter"))
+    }
 }

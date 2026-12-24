@@ -115,7 +115,10 @@ final class WakeListener {
     private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play", "oye", "suno", "suniye", "please", "heyy", "hii", "yo",
         "namaste", "um", "uh", "erm", "okayy", "hallo", "eh", "aey", "bhai"]
     /// Spelled another way, it has to come right after a greeting.
-    private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide"]
+    private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid"]
+    // Built once, not a Set literal per partial per alternative.
+    private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
+        "you", "um", "uh", "please", "ji"]
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
@@ -209,7 +212,7 @@ final class WakeListener {
             // "sky glides" / "sky glyde" are the name split in two.
             // "sky light" is what some voices make of the name.
             if raw[index] == "sky", index + 1 < raw.count,
-               ["glide", "glides", "glyde", "glydes", "light"].contains(raw[index + 1]) {
+               ["glide", "glides", "glyde", "glydes", "light", "guide"].contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
                 words.append(raw[index]); index += 1
@@ -219,8 +222,7 @@ final class WakeListener {
         // name ("hey there you skyglide", "ok so then skyglide",
         // "hey um skyglide"); a real word there ("hey there
         // friend skyglide") is still not a call.
-        let fillers: Set<String> = ["there", "so", "then", "now",
-            "you", "um", "uh", "please"]
+        let fillers = Self.fillers
         guard let call = words.indices.first(where: {
             // A variant at a sentence start ("Skylide, open…")
             // is the call; mid-sentence it still needs a greeting.

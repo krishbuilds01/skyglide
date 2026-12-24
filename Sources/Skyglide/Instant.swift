@@ -357,6 +357,29 @@ enum Instant {
         "nayi window kholo": ("hotkey", ["keys": "cmd+n"]),
         "history kholo": ("hotkey", ["keys": "cmd+y"]),
         "downloads kholo": ("hotkey", ["keys": "cmd+shift+j"]),
+        // Said plainly all day, all missed: increase/louder and
+        // the badha-do / kam-kar-do Hinglish forms.
+        "increase volume": ("system_key", ["key": "volume_up", "times": "2"]),
+        "decrease volume": ("system_key", ["key": "volume_down", "times": "2"]),
+        "turn up volume": ("system_key", ["key": "volume_up", "times": "2"]),
+        "turn down volume": ("system_key", ["key": "volume_down", "times": "2"]),
+        "turn volume up": ("system_key", ["key": "volume_up", "times": "2"]),
+        "turn volume down": ("system_key", ["key": "volume_down", "times": "2"]),
+        "louder": ("system_key", ["key": "volume_up", "times": "2"]),
+        "quieter": ("system_key", ["key": "volume_down", "times": "2"]),
+        "softer": ("system_key", ["key": "volume_down", "times": "2"]),
+        "increase brightness": ("system_key", ["key": "brightness_up", "times": "2"]),
+        "decrease brightness": ("system_key", ["key": "brightness_down", "times": "2"]),
+        "volume badha do": ("system_key", ["key": "volume_up", "times": "2"]),
+        "volume kam kar do": ("system_key", ["key": "volume_down", "times": "2"]),
+        "aawaz badha do": ("system_key", ["key": "volume_up", "times": "2"]),
+        "aawaz kam kar do": ("system_key", ["key": "volume_down", "times": "2"]),
+        "brightness badha do": ("system_key", ["key": "brightness_up", "times": "2"]),
+        "brightness kam kar do": ("system_key", ["key": "brightness_down", "times": "2"]),
+        "neeche scroll": ("scroll", ["direction": "down"]),
+        "upar scroll": ("scroll", ["direction": "up"]),
+        "tab band kar do": ("hotkey", ["keys": "cmd+w"]),
+        "naya tab khol do": ("hotkey", ["keys": "cmd+t"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -388,7 +411,7 @@ enum Instant {
     private static let labelSuffixes = [" button", " link", " icon", " tab", " please", " for me",
                                " in the sidebar", " on the left", " on the right",
                                " at the top", " at the bottom", " on the top",
-                               " on the bottom"]
+                               " on the bottom", " pe", " par"]
     private static let keyLabels: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
                                      "backspace", "delete", "up", "down", "left", "right",
                                      // "press page down" is a key, not a
@@ -411,7 +434,8 @@ enum Instant {
     private static let dabaoSuffixes = [" pe click karo", " par click karo",
                                         " click karo", " dabao", " dabado"]
     private static let labelPrefixes = ["the ", "on the ", "on "]
-    private static let mergeVerbs = ["search ", "google ", "look up ", "play "]
+    private static let mergeVerbs = ["search ", "google ", "look up ", "play ",
+                                     "search karo ", "google karo "]
 
     private static let domain = try! NSRegularExpression(
         pattern: "^((localhost|[a-z0-9-]+(\\.[a-z0-9-]+)+|[a-z0-9-]+:[0-9]{1,5})(:[0-9]{1,5})?)(/\\S*)?$")
@@ -516,6 +540,11 @@ enum Instant {
         "first": 1, "second": 2, "third": 3, "fourth": 4,
         "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
         "ninth": 9,
+        // "teesra tab" is the third tab, said Hinglish.
+        "pehla": 1, "doosra": 2, "dusra": 2, "teesra": 3,
+        "tisra": 3, "chautha": 4, "paanchva": 5, "panchva": 5,
+        "chhatha": 6, "saatva": 7, "aathva": 8, "nauva": 9,
+        "aakhri": 9, "akhri": 9,
     ]
 
     /// "volume up 3 times" / "scroll down twice" / "volume badhao
@@ -536,6 +565,10 @@ enum Instant {
         } else if words.count >= 3,
                   ["times", "time", "baar"].contains(words[words.count - 1]) {
             count = number(words[words.count - 2])
+            base = words.dropLast(2).joined(separator: " ")
+        } else if words.count >= 3, words[words.count - 2] == "by" {
+            // "volume up by 3" / "scroll down by three".
+            count = number(words[words.count - 1])
             base = words.dropLast(2).joined(separator: " ")
         } else if words.count >= 3,
                   ["times", "baar"].contains(words[1]) {
@@ -581,6 +614,9 @@ enum Instant {
             n = number(words[1])
         } else if words.count == 2, words[1] == "tab" {
             n = number(words[0])
+        } else if words.count == 3, words[0] == "tab",
+                  words[1] == "number" {
+            n = number(words[2]) // "tab number 3"
         } else if words.count >= 3,
                   words[words.count - 2] == "tab" {
             n = number(words[words.count - 1])
@@ -612,6 +648,33 @@ enum Instant {
         for suffix in kholSuffixes where seg.hasSuffix(suffix) {
             return segmentIntent(cleaned: "open " + String(seg.dropLast(suffix.count)),
                                  complete: complete, opened: opened)
+        }
+        // Verb-first Hinglish: "kholo youtube", "khol do chrome"
+        // is the same open with the verb up front.
+        for prefix in ["kholo ", "khol do ", "khol "] where seg.hasPrefix(prefix) {
+            return segmentIntent(cleaned: "open " + String(seg.dropFirst(prefix.count)),
+                                 complete: complete, opened: opened)
+        }
+        // "search karo cats" / "google karo cats": verb first.
+        for (prefix, site) in [("search karo ", opened),
+                               ("google karo ", "google")]
+        where seg.hasPrefix(prefix) {
+            let query = String(seg.dropFirst(prefix.count))
+            if !query.isEmpty {
+                return search(query, site == "youtube"
+                    ? "youtube" : "google")
+            }
+            return nil
+        }
+        // "google pe cats search karo": site first, verb last.
+        if seg.hasPrefix("google pe ") || seg.hasPrefix("google par ") {
+            var query = String(seg.dropFirst(seg.hasPrefix("google pe ") ? 10 : 11))
+            for suffix in chalaoSuffixes
+            where query.hasSuffix(suffix) {
+                query = String(query.dropLast(suffix.count))
+            }
+            if !query.isEmpty { return search(query, "google") }
+            return nil
         }
         // "switch to chrome" / "switch to youtube": same targets as open.
         if seg.hasPrefix("switch to ") {
@@ -897,6 +960,11 @@ enum Instant {
         }
         for verb in clickVerbForms where seg.hasPrefix(verb) {
             return cleanLabel(String(seg.dropFirst(verb.count)))
+        }
+        // "click karo settings": verb first, Hinglish.
+        for prefix in ["click karo ", "tap karo "]
+        where seg.hasPrefix(prefix) {
+            return cleanLabel(String(seg.dropFirst(prefix.count)))
         }
         return nil
     }
