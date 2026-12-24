@@ -171,7 +171,9 @@ final class WakeListener {
         // "buaaji/taaiji skyglide" is a call too.
         "buaaji", "phuphiji", "taaiji", "taayaji", "khalaji", "naati", "naatin", "ustaadji", "maulana", "imam", "granthi", "pujari", "babaji", "saalaji", "fufiji", "maulviji", "paadriji", "aacharyaji", "buaa", "taai", "parnaati",
         // "taaijii/jeeju skyglide" is a call too.
-        "taaijii", "khaliji", "mousiji", "naaniji", "bhatijaa", "bhatijii", "potaa", "potii", "jeeju", "jiju", "bahnoi", "bahenoi", "bahan", "daadii", "naanaa", "naanii", "chaachaa", "chaachii", "maamaa", "maamii", "khaalaa", "khaaluu", "phuphii", "taayii"]
+        "taaijii", "khaliji", "mousiji", "naaniji", "bhatijaa", "bhatijii", "potaa", "potii", "jeeju", "jiju", "bahnoi", "bahenoi", "bahan", "daadii", "naanaa", "naanii", "chaachaa", "chaachii", "maamaa", "maamii", "khaalaa", "khaaluu", "phuphii", "taayii",
+        // "chaachiji/maamiji skyglide" is a call too.
+        "chaachiji", "maamiji", "naanaji", "taaujii", "buaajii", "khalaajii", "mausijii", "phuphijii", "jeejajii", "bahanji", "bahenji", "bhaiyaa", "didii", "jiji", "jijii", "saalaa", "saalii", "bhabhii", "mausii", "daadijii", "taayajii", "khaalujii", "maamaajii", "chaachaajii"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -199,7 +201,8 @@ final class WakeListener {
         "skygladdii", "skyglaadii", "skygladii",
         "skygladdiii", "skyglaadiii", "skygladiii",
         "skygladdiiii", "skyglaadiiii", "skygladiiii",
-        "skygladdiiiii", "skyglaadiiiii", "skygladiiiii"]
+        "skygladdiiiii", "skyglaadiiiii", "skygladiiiii",
+        "skygladdiiiiii", "skyglaadiiiiii", "skygladiiiiii"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -327,7 +330,8 @@ final class WakeListener {
                 "gladdii", "glaadii", "gladii",
                 "gladdiii", "glaadiii", "gladiii",
                 "gladdiiii", "glaadiiii", "gladiiii",
-                "gladdiiiii", "glaadiiiii", "gladiiiii"]
+                "gladdiiiii", "glaadiiiii", "gladiiiii",
+                "gladdiiiiii", "glaadiiiiii", "gladiiiiii"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
