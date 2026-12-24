@@ -179,7 +179,8 @@ test('browser JS: ambiguous duplicates and password fields refused', () => {
 test('toolFailed stops batches on cancelled/not-found/ambiguous', () => {
   for (const r of ['cancelled', 'error: x', 'not found: Like',
     'ambiguous: two "Save"', 'no field found', 'partial: tiled 1',
-    'No routine named x', 'Nothing matching "x"', 'overlay gone'])
+    'No routine named x', 'Nothing matching "x"', 'overlay gone',
+    'No fresh, unique control named Save', 'Cannot read /x'])
     assert.equal(p.toolFailed(r), true, r);
   for (const r of ['clicked', 'approved', 'typed', 'tiled 4 window(s): quadrants',
     'cancelled schedule "morning"', 'No routines scheduled', ''])
@@ -264,6 +265,23 @@ test('coord-less controls never win; small caps honoured; ctrl+enter settles', (
 
 test('generated browser JS parses (template escapes intact)', () => {
   for (const js of [p.browserClickJs('x'), p.browserTypeJs('f', 't'),
-      p.browserReadJs(3000), p.browserReadJs(800)])
+      p.browserReadJs(3000), p.browserReadJs(800), p.pageStateJs])
     assert.doesNotThrow(() => new Function('return ' + js));
+});
+
+test('browser JS: custom/shadow controls, exact field, format honesty', () => {
+  const click = p.browserClickJs('x');
+  for (const sel of ['[role=option]', '[role=menuitemcheckbox]',
+    'input[type=image]', 'input[type=reset]', '[tabindex]', 'shadowRoot'])
+    assert.ok(click.includes(sel), sel);
+  const type = p.browserTypeJs('Email', 'a@b.c');
+  assert.match(type, /shadowRoot/);
+  assert.match(type, /maxlength/);
+  assert.match(type, /partial: field holds first/);
+  assert.match(type, /YYYY-MM-DD/);
+  const read = p.browserReadJs(3000);
+  assert.match(read, /shadowRoot/);
+  assert.match(read, /counts/); // duplicate labels shown with counts
+  assert.doesNotMatch(p.pageStateJs, /innerText/); // poll must not force layout
+  assert.match(p.pageStateJs, /createTreeWalker/);
 });

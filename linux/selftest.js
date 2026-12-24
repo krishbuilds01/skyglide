@@ -60,7 +60,15 @@ const mock = http.createServer((req, res) => {
     if (req.url === '/dup')
       return res.end('<title>dup</title><button>Save</button>' +
         '<div style="height:300px"></div><button>Save</button>' +
-        '<input type="password" aria-label="Password" placeholder="Password">');
+        '<input type="password" aria-label="Password" placeholder="Password">' +
+        '<div tabindex="0" onclick="this.textContent=\'Custom done\'">Custom Action</div>' +
+        '<div role="option" aria-selected="false" onclick="this.setAttribute(\'aria-selected\',\'true\')">Blue Option</div>' +
+        '<div id="sh"></div><script>sh.attachShadow({mode:"open"}).innerHTML=' +
+        '"<button onclick=\\"this.textContent=\'Shadow done\'\\">Shadow Action</button>"</script>' +
+        '<label for="em">Email</label><input id="em" type="email">' +
+        '<label for="em2">Email address</label><input id="em2" type="email">' +
+        '<label for="dt">Date</label><input id="dt" type="date">' +
+        '<label for="cd">Code</label><input id="cd" maxlength="4">');
     if (req.url === '/notes.txt') {
       res.setHeader('Content-Type', 'text/plain');
       return res.end('skyglide notes file\n');
@@ -605,6 +613,20 @@ async function main() {
       check('browser_click duplicate Save ambiguous', String(amb).startsWith('ambiguous'), String(amb).slice(0, 80));
       const pw = await inv('browser_type', { field: 'password', text: 'hunter2' });
       check('browser_type password refused', String(pw).includes('password field'), String(pw).slice(0, 80));
+      const cust = await inv('browser_click', { label: 'Custom Action' });
+      check('browser_click tabindex custom', String(cust).startsWith('clicked'), String(cust).slice(0, 60));
+      const opt = await inv('browser_click', { label: 'Blue Option' });
+      check('browser_click role=option', String(opt).startsWith('clicked'), String(opt).slice(0, 60));
+      const sh = await inv('browser_click', { label: 'Shadow Action' });
+      check('browser_click shadow DOM', String(sh).startsWith('clicked'), String(sh).slice(0, 60));
+      const em = await inv('browser_type', { field: 'Email', text: 'a@b.com' });
+      check('browser_type exact Email wins', String(em).startsWith('typed'), String(em).slice(0, 60));
+      const dt = await inv('browser_type', { field: 'Date', text: '24 Dec 2026' });
+      check('browser_type date words convert', String(dt).includes('2026-12-24'), String(dt).slice(0, 60));
+      const cd = await inv('browser_type', { field: 'Code', text: '123456' });
+      check('browser_type maxlength partial', String(cd).startsWith('partial:'), String(cd).slice(0, 60));
+      const rd = await inv('browser_read', {});
+      check('browser_read duplicate count', String(rd).includes('Save \u00d72'), String(rd).slice(-160));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));

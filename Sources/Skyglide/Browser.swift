@@ -137,7 +137,7 @@ enum Browser {
         if href != before { return ((parts[2] as? Int) ?? 0) > 0 || ready == "complete" }
         return poll >= 6 && ready == "complete"
     }
-    static let pageStateJs = "JSON.stringify([location.href,document.readyState,document.body?document.body.innerText.length:0])"
+    static let pageStateJs = #"""JSON.stringify([location.href,document.readyState,(()=>{if(!document.body)return 0;const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const p=n.parentElement;if(p&&/^(SCRIPT|STYLE|NOSCRIPT)$/.test(p.tagName))continue;if(n.textContent.trim())return 1}return 0})()])"""#
 
     static func open(_ url: String) async throws -> String {
         guard let full = webURL(url) else {
@@ -160,21 +160,31 @@ enum Browser {
     static func read() async throws -> String {
         // Same page text + Clickable labels JS as shared/perf.js.
         try await eval(#"""
-        (()=>{const head=document.title+' | '+location.href+'\n'+
+(()=>{const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};const head=document.title+' | '+location.href+'\n'+
     (document.body?document.body.innerText.slice(0,3000):'');
-  const els=[...document.querySelectorAll('a,button,[role=button],[role=checkbox],[role=radio],[role=switch],input,textarea,select,summary')]
+  // Same targets browser_click/type can act on (custom tabindex, options,
+  // shadow buttons, fields), same visibility rules: listing an opacity:0
+  // ghost or hiding a duplicate "Save" sent the model into a refusal.
+  const els=collect("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex=\"-1\"]),[onclick],input,textarea,[contenteditable],[role=textbox]")
     .filter(e=>{if(e.type==='password'||e.type==='hidden'||e.disabled)return false;
-      const r=e.getBoundingClientRect();return r.width>1&&r.height>1;})
+      if(e.closest('[aria-hidden="true"]'))return false;
+      const r=e.getBoundingClientRect();if(r.width<=1||r.height<=1)return false;
+      const st=getComputedStyle(e);
+      return st.display!=='none'&&st.visibility!=='hidden'&&+st.opacity>0.05;})
     .map(e=>{const lab=(()=>{const l=e.labels&&e.labels[0];if(!l)return '';
         const c=l.cloneNode(true);
         c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());
         return c.textContent;})();
       return (e.getAttribute('aria-label')||lab||
         (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,80))||
-        e.placeholder||(/^(submit|button)$/.test(e.type||'')?e.value:'')||'')
+        e.placeholder||(/^(submit|button|reset)$/.test(e.type||'')?e.value:'')||
+        e.alt||e.title||e.name||'')
         .trim().replace(/\s+/g,' ').slice(0,60);})
     .filter(Boolean);
-  return head+'\nClickable: '+[...new Set(els)].slice(0,60).join(' | ');})()
+  const counts=new Map();
+  els.forEach(x=>counts.set(x,(counts.get(x)||0)+1));
+  return head+'\nClickable: '+[...counts].slice(0,60)
+    .map(([x,n])=>n>1?x+' ×'+n:x).join(' | ');})()
 """#)
     }
 
@@ -186,7 +196,7 @@ enum Browser {
         // Same scored, visible-only, wait-for-change JS as shared/perf.js:
         // returns in ~50ms with verify text instead of a fixed 400ms sleep.
         let result = try await eval(#"""
-        (async()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+(async()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label)));
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
@@ -214,9 +224,15 @@ enum Browser {
       .filter(Boolean).join(' ');
     return [e.getAttribute('aria-label'),by,lab,
       e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200),
-      /^(submit|button)$/.test(e.type||'')?e.value:'',e.title]
+      /^(submit|button|reset)$/.test(e.type||'')?e.value:'',
+      e.placeholder,e.alt,e.title]
       .filter(Boolean).map(norm);};
-  const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=checkbox],input[type=radio],select,summary')]
+  const els=collect("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex=\"-1\"]),[onclick]")
+    // A tabindex/onclick container wrapping half the page is not a button:
+    // only short-text custom controls count, semantic ones always do.
+    .filter(e=>!/^(BODY|HTML)$/.test(e.tagName)&&
+      (e.matches('a,button,input,select,summary,[role]')||
+       (e.textContent||'').trim().length<=160))
     .map(e=>{const best=names(e).map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
       return{e,n:best[1],s:best[0]};})
     .filter(o=>o.s>=42)
@@ -241,15 +257,17 @@ enum Browser {
   let mutated=false,lastMut=0;
   const obs=new MutationObserver(()=>{mutated=true;lastMut=Date.now();});
   if(document.body)obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
-  const state0=typeof h.checked==='boolean'?h.checked
-    :h.getAttribute('aria-checked')??h.getAttribute('aria-pressed');
+  const root=els[0].t.getRootNode&&els[0].t.getRootNode();
+  if(root&&root!==document)obs.observe(root,{subtree:true,childList:true,attributes:true,characterData:true});
+  const state0=/^(checkbox|radio)$/.test(h.type||'')?h.checked
+    :h.getAttribute('aria-checked')??h.getAttribute('aria-pressed')??h.getAttribute('aria-selected');
   h.focus&&h.focus();els[0].t.click();
   // A toggle that flipped is verified already: waiting 400ms for a DOM
   // mutation that may never come was the whole click latency.
-  const state1=typeof h.checked==='boolean'?h.checked
-    :h.getAttribute('aria-checked')??h.getAttribute('aria-pressed');
+  const state1=/^(checkbox|radio)$/.test(h.type||'')?h.checked
+    :h.getAttribute('aria-checked')??h.getAttribute('aria-pressed')??h.getAttribute('aria-selected');
   if(state0!==state1&&state1!=null){obs.disconnect();
-    return 'clicked '+els[0].n+(typeof h.checked==='boolean'
+    return 'clicked '+els[0].n+(/^(checkbox|radio)$/.test(h.type||'')
       ?' (checked='+h.checked+')':' (pressed='+state1+')')+
       '\n'+document.title+' | '+location.href+
       '\n'+(document.body?document.body.innerText.slice(0,600):'');}
@@ -276,7 +294,7 @@ enum Browser {
   obs.disconnect();
   const did=changed;
   const pressed=h.getAttribute('aria-pressed')??h.getAttribute('aria-checked');
-  const checked=typeof h.checked==='boolean'?' (checked='+h.checked+')'
+  const checked=/^(checkbox|radio)$/.test(h.type||'')?' (checked='+h.checked+')'
     :pressed!=null?' (pressed='+pressed+')':'';
   return 'clicked '+els[0].n+checked+
     (did||checked?'':' (no page change seen)')+'\n'+document.title+' | '+location.href+
@@ -301,7 +319,7 @@ enum Browser {
     static func type(_ text: String, into label: String?) async throws -> String {
         // Same scored field match + React-safe set + verify as shared/perf.js.
         try await eval(#"""
-        (()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+(()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label ?? "")));
   const text=\#(quoted(text));
   const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
@@ -316,12 +334,16 @@ enum Browser {
       const by=(e.getAttribute('aria-labelledby')||'').split(/\s+/)
         .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
         .filter(Boolean).join(' ');
-      return norm([e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
+      return [e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id]
+        .filter(Boolean).map(norm);};
     // Word bands only: mid-word contains typed into "username" for "name".
-    const scored=[...document.querySelectorAll('input,textarea,select,[contenteditable]')]
+    // Each name scored alone, like browser_click: joining them made an
+    // exact "Email" field tie with "Email address" and refuse both.
+    const scored=collect('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]')
       .filter(e=>editable(e)||e.type==='password'||(e.tagName==='SELECT'&&!e.disabled))
-      .map(e=>{const n=lab(e);
-        const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
+      .map(e=>{const s=Math.max(0,...lab(e).map(n=>
+          n===w?100:n.startsWith(w)?84-Math.min(9,(n.length-w.length)/12)
+          :(' '+n).includes(' '+w)?72:0));
         return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
     // Two equally-good fields (billing vs shipping Email): typing into a
     // guessed one is worse than saying so, like ambiguous browser_click.
@@ -360,15 +382,44 @@ enum Browser {
     return got&&got.value===scored[0].o.value
       ?'selected: '+got.text.trim()
       :'error: dropdown did not take "'+text+'"';}
-  if(f.isContentEditable){document.execCommand('selectAll');
-    document.execCommand('insertText',false,text);}
-  else{const proto=f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto,'value').set.call(f,text);
+  // Programmatic set bypasses maxlength (real typing stops there): mimic
+  // typing and say partial, or the form later rejects text we claimed typed.
+  const capped=f.maxLength>0&&text.length>f.maxLength
+    ?text.slice(0,f.maxLength):text;
+  const set=v=>{const proto=f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto,'value').set.call(f,v);
     f.dispatchEvent(new Event('input',{bubbles:true}));
-    f.dispatchEvent(new Event('change',{bubbles:true}));}
-  const got=String(f.value??f.innerText??'');
+    f.dispatchEvent(new Event('change',{bubbles:true}));};
+  if(f.isContentEditable){f.focus();document.execCommand('selectAll');
+    document.execCommand('insertText',false,text);
+    // Shadow-DOM editors: execCommand acts on the host document selection.
+    if(String(f.innerText??'').trim()!==text.trim()){
+      f.textContent=text;
+      f.dispatchEvent(new Event('input',{bubbles:true}));}}
+  else set(capped);
+  let got=String(f.value??f.innerText??'');
+  if(got!==capped&&f.tagName==='INPUT'){
+    // "24 Dec 2026" / "2:30 pm" / "1,000": convert what is unambiguous,
+    // refuse the rest with the format instead of a vague mismatch.
+    const d=/[a-z]/i.test(text)?new Date(text):null;
+    const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
+      '-'+String(d.getDate()).padStart(2,'0'):null;
+    const tm=text.match(/^(d{1,2}):(d{2})s*(am|pm)$/i);
+    const conv=f.type==='date'?iso
+      :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
+        .padStart(2,'0')+':'+tm[2]
+      :f.type==='number'?text.replace(/[,s]/g,''):null;
+    if(conv){set(conv);got=String(f.value??'');
+      if(got===conv)return 'typed: '+got.slice(0,120);}}
+  if(got===capped&&capped!==text)
+    return 'partial: field holds first '+capped.length+
+      ' chars (maxlength '+f.maxLength+'), the rest was not typed';
+  const hint={date:'YYYY-MM-DD',time:'HH:MM (24h)',month:'YYYY-MM',
+    week:'YYYY-Www','datetime-local':'YYYY-MM-DDTHH:MM',number:'a number',
+    color:'#rrggbb'}[f.type];
   return got===text?'typed: '+got.slice(0,120)
-    :'error: field now holds "'+got.slice(0,80)+'", not the text sent';})()
+    :'error: field now holds "'+got.slice(0,80)+'", not the text sent'+
+      (hint?' — this '+f.type+' field needs '+hint:'');})()
 """#)
     }
 

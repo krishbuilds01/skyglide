@@ -186,6 +186,18 @@ async function cdpBench() {
     !/e\.innerText/.test(perf.browserClickJs('x')) ? 'textContent, ~25ms on 2001 buttons' : 'innerText', '');
   row('toggle click wait', '400ms no-mutation wait',
     /state0!==state1/.test(perf.browserClickJs('x')) ? 'returns on checked flip' : 'waits', '');
+  row('browser_click custom/option/shadow', 'not found (semantic only)',
+    /menuitemcheckbox/.test(perf.browserClickJs('x')) &&
+    /shadowRoot/.test(perf.browserClickJs('x'))
+      ? 'tabindex/option/menu/shadow matched' : 'missing', '');
+  row('browser_type exact Email vs Email address', 'ambiguous, neither typed',
+    /Math\.max\(0,\.\.\.lab/.test(perf.browserTypeJs('Email', 'a@b.c'))
+      ? 'exact field wins' : 'joined names', '');
+  row('browser_open poll on big page', 'innerText.length forces layout/50ms',
+    !/innerText/.test(perf.pageStateJs) ? 'TreeWalker first-text probe' : 'innerText', '');
+  row('failed click_named/find on Mac', 'batch continued, step recorded',
+    perf.toolFailed('No fresh, unique control') &&
+    perf.toolFailed('Nothing matching "x"') ? 'batch stops (all platforms)' : 'broken', '');
 }
 
 function guiBenches() {

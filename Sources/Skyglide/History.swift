@@ -82,7 +82,10 @@ enum History {
         guard !skip.contains(name), result != "cancelled",
               !result.hasPrefix("error:"), !result.hasPrefix("not found"),
               !result.hasPrefix("ambiguous"), !result.hasPrefix("no field"),
-              !result.hasPrefix("partial:") else { return }
+              !result.hasPrefix("partial:"), !result.hasPrefix("No fresh"),
+              !result.hasPrefix("Nothing matching"),
+              !result.hasPrefix("No routine named"),
+              !result.hasPrefix("Cannot read") else { return }
         var entry = Entry(at: ISO8601DateFormatter().string(from: Date()),
                           tool: name, summary: summarize(name, args))
         switch name {

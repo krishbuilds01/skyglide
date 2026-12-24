@@ -484,6 +484,21 @@ import Testing
         #expect(!Browser.pageReady(#"["https://a/","complete",10]"#, before: "https://a/", poll: 2))
         #expect(Browser.pageReady(#"["https://a/","complete",10]"#, before: "https://a/", poll: 6))
     }
+
+    @Test func pageStatePollDoesNotForceLayout() {
+        // innerText.length laid out the whole page every 50ms poll.
+        #expect(!Browser.pageStateJs.contains("innerText"))
+        #expect(Browser.pageStateJs.contains("createTreeWalker"))
+    }
+}
+
+@Suite struct FilesGuardTests {
+    @Test func findNeedsNameAndRealFolder() {
+        #expect(Files.find("", in: "~") == "error: find needs a name")
+        #expect(Files.find("  ", in: "~") == "error: find needs a name")
+        #expect(Files.find("x", in: "~/skyglide-no-such-folder-aa")
+            .hasPrefix("error: no such folder"))
+    }
 }
 
 @Suite struct RoutineGuardTests {

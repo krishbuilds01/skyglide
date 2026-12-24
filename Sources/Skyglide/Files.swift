@@ -16,11 +16,12 @@ enum Files {
     static func list(_ path: String) throws -> String {
         let dir = url(path)
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
+        let iso = ISO8601DateFormatter() // one formatter, not one per row
         let rows = items.map { item -> (dir: Bool, line: String) in
             let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let kind = v?.isDirectory == true ? "folder" : "\(v?.fileSize ?? 0) bytes"
             let date = v?.contentModificationDate.map {
-                String(ISO8601DateFormatter().string(from: $0).prefix(10))
+                String(iso.string(from: $0).prefix(10))
             } ?? ""
             return (v?.isDirectory == true,
                     "\(item.lastPathComponent) (\(kind), \(date))")
@@ -31,8 +32,15 @@ enum Files {
     }
 
     static func find(_ name: String, in path: String) -> String {
+        // Empty name contains-matches every file (JS find guards this).
+        if name.trimmingCharacters(in: .whitespaces).isEmpty {
+            return "error: find needs a name"
+        }
         var hits: [String] = []
         let root = url(path)
+        guard fm.fileExists(atPath: root.path) else {
+            return "error: no such folder \(root.path)"
+        }
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
@@ -57,7 +65,14 @@ enum Files {
         if fm.fileExists(atPath: dest.path, isDirectory: &isDir), isDir.boolValue {
             dest = dest.appendingPathComponent(url(from).lastPathComponent)
         }
-        guard !fm.fileExists(atPath: dest.path) else { throw ActionError("\(dest.path) already exists, not overwriting") }
+        // fileExists follows links: a broken symlink at dest looked absent.
+        let destTaken = (try? fm.attributesOfItem(atPath: dest.path)) != nil
+        guard !destTaken else { throw ActionError("\(dest.path) already exists, not overwriting") }
+        let srcPath = url(from).standardizedFileURL.path
+        let destPath = dest.standardizedFileURL.path
+        guard destPath != srcPath, !destPath.hasPrefix(srcPath + "/") else {
+            throw ActionError("cannot move \(from) into itself")
+        }
         try fm.moveItem(at: url(from), to: dest)
         return "Moved to \(dest.path)"
     }
@@ -81,11 +96,26 @@ enum Files {
     }
 
     static func read(_ path: String) throws -> String {
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: url(path).path, isDirectory: &isDir), isDir.boolValue {
+            throw ActionError("\(url(path).path) is a folder — list_files it")
+        }
         // Head only: a huge file was loaded whole to take 8000 chars.
         let handle = try FileHandle(forReadingFrom: url(path))
         defer { try? handle.close() }
-        let data = handle.readData(ofLength: 32000)
-        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+        var data = handle.readData(ofLength: 32000)
+        if data.isEmpty { return "(empty file)" }
+        guard !data.contains(0) else {
+            throw ActionError("\(url(path).path) looks binary, not text")
+        }
+        // The 32k cut can split a UTF-8 codepoint: trim the partial tail
+        // instead of calling a large unicode text file binary.
+        var text = String(data: data, encoding: .utf8)
+        while text == nil, data.count > 31990 {
+            data.removeLast()
+            text = String(data: data, encoding: .utf8)
+        }
+        guard let text else {
             throw ActionError("\(url(path).path) looks binary, not text")
         }
         return String(text.prefix(8000))

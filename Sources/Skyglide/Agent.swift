@@ -398,7 +398,10 @@ final class Agent: ObservableObject {
                             // the next step must not send/pay/delete anyway.
                             if result.hasPrefix("error:") || result.hasPrefix("not found")
                                 || result.hasPrefix("ambiguous") || result.hasPrefix("no field")
-                                || result.hasPrefix("partial:") {
+                                || result.hasPrefix("partial:") || result.hasPrefix("No fresh")
+                                || result.hasPrefix("Nothing matching")
+                                || result.hasPrefix("No routine named")
+                                || result.hasPrefix("Cannot read") {
                                 batchFailed = true
                                 break
                             }
@@ -795,7 +798,10 @@ final class Agent: ObservableObject {
                 if let result = body["result"] as? String,
                    result == "cancelled" || result.hasPrefix("error:") ||
                    result.hasPrefix("not found") || result.hasPrefix("ambiguous") ||
-                   result.hasPrefix("no field") || result.hasPrefix("partial:") {
+                   result.hasPrefix("no field") || result.hasPrefix("partial:") ||
+                   result.hasPrefix("No fresh") || result.hasPrefix("Nothing matching") ||
+                   result.hasPrefix("No routine named") ||
+                   result.hasPrefix("Cannot read") {
                     hasFailed = true
                 }
             } catch is CancellationError {

@@ -89,7 +89,7 @@ function createHistory(file) {
       // Failed/cancelled steps are not history (and carry no undo).
       const r = String(result ?? '');
       if (SKIP.has(name) || r.startsWith('error:') || r === 'cancelled' ||
-          /^(not found|ambiguous|no field|partial:)/.test(r)) return null;
+          /^(not found|ambiguous|no field|partial:|No fresh|Nothing matching|No routine named|Cannot read)/.test(r)) return null;
       const entry = {
         at: new Date().toISOString(),
         tool: name,
