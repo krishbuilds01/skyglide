@@ -132,7 +132,7 @@ enum Browser {
         let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
         // A local dev server is http: https://localhost:3000 fails TLS.
         // LAN/mDNS hosts too (router/NAS), shared/perf.js parity.
-        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|127\\.\\d+|0x7f[0-9a-f]*|0177\\.\\d+\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+|0\\.0\\.0\\.0|\\[(::1|0:0:0:0:0:0:0:1)\\]|[a-z0-9-]+\\.local)([:/?#]|$)",
+        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|127\\.\\d+|0x7f[0-9a-f]*|0177\\.\\d+\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+|0\\.0\\.0\\.0|\\[(::1|0:0:0:0:0:0:0:1)\\]|([a-z0-9-]+\\.)*localhost\\.?|[a-z0-9-]+\\.local\\.?)([:/?#]|$)",
                                options: [.regularExpression, .caseInsensitive]) != nil
         let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
             ? trimmed : (local ? "http://" : "https://") + bare
@@ -219,7 +219,7 @@ enum Browser {
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
     if(e.disabled||e.getAttribute('aria-disabled')==='true')return false;
-    if(e.closest('[aria-hidden="true"]'))return false;
+    if(e.closest('[aria-hidden="true"],[inert]'))return false;
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const score=c=>{if(!c)return 0;if(c===w)return 100;
@@ -245,12 +245,24 @@ enum Browser {
       /^(submit|button|reset)$/.test(e.type||'')?e.value:'',
       e.placeholder,e.alt,e.title]
       .filter(Boolean).map(norm);};
+  // Cheap prefilter before names() (shared/perf.js parity): scoring
+  // every element cost ~60ms on a 4000-button page, the probe ~7ms.
+  const probe=w.split(' ')[0].slice(0,3);
+  const maybe=e=>{if(e.getAttribute('aria-labelledby'))return true;
+    const hay=((e.getAttribute('aria-label')||'')+' '+
+      (e.labels&&e.labels[0]?e.labels[0].textContent:'')+' '+
+      (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200))+' '+
+      (e.value||'')+' '+(e.placeholder||'')+' '+(e.alt||'')+' '+(e.title||''))
+      .toLowerCase();
+    return /[^\x00-\x7F]/.test(hay)||/[^\x00-\x7F]/.test(w)||hay.includes(probe)||
+      (w.includes('and')&&hay.includes('&'));};
   const els=collect("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex=\"-1\"]),[onclick]")
     // A tabindex/onclick container wrapping half the page is not a button:
     // only short-text custom controls count, semantic ones always do.
     .filter(e=>!/^(BODY|HTML)$/.test(e.tagName)&&
       (e.matches('a,button,input,select,summary,[role]')||
        (e.textContent||'').trim().length<=160))
+    .filter(maybe)
     .map(e=>{const best=names(e).map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
       return{e,n:best[1],s:best[0]};})
     .filter(o=>o.s>=42)
@@ -419,14 +431,18 @@ enum Browser {
   if(got!==capped&&f.tagName==='INPUT'){
     // "24 Dec 2026" / "2:30 pm" / "1,000": convert what is unambiguous,
     // refuse the rest with the format instead of a vague mismatch.
+    // 24/12/2026 is dd/mm in most of the world; only when unambiguous.
+    const dm=text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    const dmy=dm&&+dm[1]>12&&+dm[2]>=1&&+dm[2]<=12
+      ?dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
     const d=/[a-z]/i.test(text)?new Date(text):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
-    const tm=text.match(/^(d{1,2}):(d{2})s*(am|pm)$/i);
-    const conv=f.type==='date'?iso
+    const tm=text.match(/^(1[0-2]|0?[1-9]):([0-5]\d)\s*(am|pm)$/i);
+    const conv=f.type==='date'?(dmy||iso)
       :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
         .padStart(2,'0')+':'+tm[2]
-      :f.type==='number'?text.replace(/[,s]/g,''):null;
+      :f.type==='number'?text.replace(/[,\s]/g,''):null;
     if(conv){set(conv);got=String(f.value??'');
       if(got===conv)return 'typed: '+got.slice(0,120);}}
   if(got===capped&&capped!==text)

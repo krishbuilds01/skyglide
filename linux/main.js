@@ -217,7 +217,12 @@ async function performUndo(u) {
       const to = filesMod ? filesMod.expand(u.to) : u.to;
       try {
         if (fs.existsSync(to)) return 'error: ' + to + ' exists again, not overwriting';
-        fs.renameSync(from, to); return 'moved back to ' + to;
+        fs.renameSync(from, to);
+        // Un-trashing left the .trashinfo behind: the desktop Trash UI
+        // kept showing a ghost entry for a file that is back home.
+        const info = from.replace(/\/files\/([^/]+)$/, '/info/$1.trashinfo');
+        if (info !== from) try { fs.rmSync(info, { force: true }); } catch {}
+        return 'moved back to ' + to;
       } catch (e) { return 'error: ' + e.message; }
     }
     case 'remove_empty_folder':
@@ -424,7 +429,7 @@ async function toolInner(name, a) {
       if (!name) return 'error: no app name given';
       // open_app spawns a PATH binary: "shutdown"/"reboot" are not apps,
       // and bare `shutdown` powers off in a minute on systemd.
-      if (/^(shutdown|reboot|poweroff|halt|init|systemctl|loginctl|gnome-session-quit|pkill|killall|dbus-send|qdbus)$/i.test(name))
+      if (/^(shutdown|reboot|poweroff|halt|init|systemctl|loginctl|gnome-session-quit|pkill|killall|dbus-send|qdbus|pkexec|sudo|doas|xkill)$/i.test(name))
         return 'error: "' + name + '" is a system power command, not an app — ask the user to do that themselves';
       // A path is not an app name: spawning /tmp/whatever the screen
       // suggested is how a prompt injection runs code. PATH/.desktop only.
@@ -580,8 +585,8 @@ async function tileWindows(layout, appName) {
   if (list.startsWith('error:')) return list;
   const wins = list.split('\n').filter(Boolean).map((line) => {
     const m = line.match(/^(\S+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\S+\s+(.*)$/);
-    return m ? { id: m[1], title: m[7] } : null;
-  }).filter((w) => w && !/skyglide/i.test(w.title) &&
+    return m ? { id: m[1], desktop: +m[2], title: m[7] } : null; // desktop -1 = sticky, on every workspace: tiling it moves it everywhere
+  }).filter((w) => w && w.desktop !== -1 && !/skyglide/i.test(w.title) &&
     (!appName || w.title.toLowerCase().includes(appName.toLowerCase())));
   if (!wins.length) return 'error: no windows found to tile' + (appName ? ' for ' + appName : '');
   const n = Math.min(wins.length, regs.length);

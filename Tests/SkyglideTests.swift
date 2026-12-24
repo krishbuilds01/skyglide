@@ -640,3 +640,11 @@ import Testing
         #expect(Browser.webURL("::1:3000/x") == "http://[::1]:3000/x")
     }
 }
+
+@Suite struct WorkerAMTests {
+    @Test func localhostFormsAndPortZero() {
+        #expect(Browser.webURL("sub.localhost:3000") == "http://sub.localhost:3000")
+        #expect(Browser.webURL("localhost.:3000") == "http://localhost.:3000")
+        #expect(Browser.webURL("example.com:0") == nil)
+    }
+}

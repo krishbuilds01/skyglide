@@ -63,8 +63,11 @@ enum Files {
             seen += 1
             if seen > 20000 { capped = true; break }
             if item.path.contains("/Library/") { walk.skipDescendants(); continue }
-            if item.lastPathComponent.localizedCaseInsensitiveContains(
-                name.trimmingCharacters(in: .whitespaces)) {
+            // "sub/report" is a path fragment: match the path too, a
+            // file name alone never contains a slash (JS parity).
+            let needle = name.trimmingCharacters(in: .whitespaces)
+            if item.lastPathComponent.localizedCaseInsensitiveContains(needle) ||
+                item.path.localizedCaseInsensitiveContains(needle) {
                 hits.append(item.path)
                 if hits.count >= 50 { break }
             }
@@ -157,7 +160,24 @@ enum Files {
                     ? String(clean.prefix(8000)) + "\n[truncated, first 8000 characters]" : clean
             }
         }
-        guard !data.contains(0) else {
+        if data.contains(0) {
+            // UTF-16 without a BOM (PowerShell > file): NULs on one side
+            // of almost every pair is text, not binary (JS parity).
+            var odd = 0, even = 0
+            let pairs = data.count / 2
+            for i in stride(from: 0, to: pairs * 2, by: 2) {
+                if data[i] == 0 { even += 1 }
+                if data[i + 1] == 0 { odd += 1 }
+            }
+            let enc: String.Encoding? =
+                pairs > 4 && Double(odd) > Double(pairs) * 0.7 && Double(even) < Double(pairs) * 0.1
+                ? .utf16LittleEndian
+                : pairs > 4 && Double(even) > Double(pairs) * 0.7 && Double(odd) < Double(pairs) * 0.1
+                ? .utf16BigEndian : nil
+            if let enc, let text = String(data: data, encoding: enc), !text.isEmpty {
+                return text.count > 8000
+                    ? String(text.prefix(8000)) + "\n[truncated, first 8000 characters]" : text
+            }
             throw ActionError("\(url(path).path) looks binary, not text")
         }
         // The 32k cut can split a UTF-8 codepoint: trim the partial tail

@@ -348,3 +348,11 @@ test('small cap, localhost forms, missed-click set', () => {
     assert.equal(p.missedClick(n), true, n);
   assert.equal(p.missedClick('write'), false);
 });
+
+test('port 0 refused, click prefilter + dd/mm date in generated JS', () => {
+  assert.equal(p.webUrl('example.com:0'), null);
+  assert.equal(p.webUrl('http://localhost:0'), null);
+  assert.match(p.browserClickJs('Like'), /const maybe=/);
+  assert.match(p.browserClickJs('Like'), /\.filter\(maybe\)/);
+  assert.match(p.browserTypeJs('Date', '24/12/2026'), /dmy/);
+});

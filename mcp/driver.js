@@ -254,7 +254,10 @@ function macDriver() {
         '-': 27, '=': 24, ',': 43, '.': 47, '/': 44, ';': 41, "'": 39,
         '`': 50, '\\': 42, '[': 33, ']': 30 };
       for (let i = 1; i <= 12; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111][i - 1];
-      const using = names.filter((n) => mods[n]).map((n) => mods[n]);
+      // plus is shift+equal (code 24 alone types '='); duplicate
+      // modifiers (ctrl+control) made System Events refuse the combo.
+      if (names.includes('plus') && !names.includes('shift')) names.push('shift');
+      const using = [...new Set(names.filter((n) => mods[n]).map((n) => mods[n]))];
       const plain = names.filter((n) => !mods[n]);
       if (plain.length !== 1) throw new Error('unknown key in "' + keys + '"');
       const key = plain[0];
@@ -363,7 +366,7 @@ function windowsDriver() {
       for (let i = 1; i <= 12; i++) special['f' + i] = '{F' + i + '}';
       let prefix = '', key = null;
       for (const n of names) {
-        if (mods[n]) prefix += mods[n];
+        if (mods[n]) { if (!prefix.includes(mods[n])) prefix += mods[n]; } // ^^ is not ctrl
         else if (['cmd','win','super','meta','command'].includes(n))
           throw new Error('win key not supported via MCP hotkey on Windows');
         else if (key) throw new Error('unknown key in "' + keys + '"');

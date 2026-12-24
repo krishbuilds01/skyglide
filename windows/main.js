@@ -118,7 +118,10 @@ function vkKeys(text) {
   const t = String(text || '').trim().toLowerCase();
   const names = t.split('+').map((k) => k.trim());
   if (t === '+' || t.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
-  const keys = names.flatMap((k) => k === 'plus' ? [16, 187]
+  // plus expands to shift+equal; "shift+plus" already has the shift,
+  // and the duplicate check below rejected a perfectly good combo.
+  const keys = names.flatMap((k) => k === 'plus'
+    ? (names.includes('shift') ? [187] : [16, 187])
     : [VK[k] || (k.length === 1 && /[a-z0-9]/.test(k) ? k.toUpperCase().charCodeAt(0) : null)]);
   if (!keys.length || keys.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (Linux/Mac reject too).
@@ -403,7 +406,7 @@ async function toolInner(name, a) {
       const name = String(a.name || '').trim();
       if (!name) return 'error: no app name given';
       // Start-Process would happily launch shutdown.exe: not an app.
-      if (/^(shutdown|restart|logoff|rundll32|mshta|wscript|cscript|regsvr32|powershell|pwsh|cmd|conhost)(\.exe)?$/i.test(name))
+      if (/^(shutdown|restart|logoff|rundll32|mshta|wscript|cscript|regsvr32|powershell|pwsh|cmd|conhost|format|diskpart|bcdedit|taskkill|reg|sc|net)(\.exe)?$/i.test(name))
         return 'error: "' + name + '" is a system command, not an app — ask the user to do that themselves';
       // A path/script is not an app name (Start-Process would run it):
       // exe name or Start-menu app only, like Mac .app-only.

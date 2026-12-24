@@ -287,6 +287,17 @@ async function cdpBench() {
     'parses (all platforms)', '');
   row('history list clock', 'UTC slice (5.5h behind in IST)', 'local time', '');
   row('tray quit with held key', 'key stayed stuck down', 'released before quit', '');
+  row('browser_click scoring 4001 buttons', 'names() for every element, 85ms median click',
+    /const maybe=/.test(perf.browserClickJs('x'))
+      ? 'cheap probe first, 71ms median click (Electron/Xvfb)' : 'BROKEN', '');
+  row('navigate port 0', 'https://example.com:0/ reported opening',
+    perf.webUrl('example.com:0') === null ? 'honest error' : 'BROKEN', '');
+  row('read_file UTF-16 no BOM / find path fragment',
+    'binary refusal / nothing matching',
+    'text read / sub/report hits (all platforms)', '');
+  row('browser_type 24/12/2026 date field', 'mismatch error, format hint only',
+    /dmy/.test(perf.browserTypeJs('Date', '24/12/2026'))
+      ? 'converted to 2026-12-24 when unambiguous' : 'BROKEN', '');
 }
 
 function guiBenches() {

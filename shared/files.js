@@ -79,7 +79,10 @@ function find(name, dir) {
       if (++seen > 20000) { capped = true; return; }
       if (entry.name.startsWith('.') && !needle.startsWith('.')) continue;
       const full = path.join(current, entry.name);
-      if (entry.name.toLowerCase().includes(needle)) hits.push(full);
+      // "sub/report" is a path fragment, not a name: match it against
+      // the path too or it can never hit (entry names contain no /).
+      if (entry.name.toLowerCase().includes(needle) ||
+          full.toLowerCase().includes(needle)) hits.push(full);
       if (entry.isDirectory() ||
           (entry.isSymbolicLink() && (() => {
             try { return fs.statSync(full).isDirectory(); } catch { return false; }
@@ -230,7 +233,24 @@ function read(file) {
       swapped.swap16();
       return trunc(swapped.toString('utf16le')) || '(empty file)';
     }
-    if (head.includes(0)) return 'error: ' + target + ' looks binary, not text';
+    if (head.includes(0)) {
+      // UTF-16 without a BOM (PowerShell > file): NULs sit on one side
+      // of almost every pair. That pattern is text, not binary.
+      let odd = 0, even = 0, pairs = Math.floor(head.length / 2);
+      for (let i = 0; i + 1 < head.length; i += 2) {
+        if (head[i] === 0) even++;
+        if (head[i + 1] === 0) odd++;
+      }
+      const enc = pairs > 4 && odd > pairs * 0.7 && even < pairs * 0.1 ? 'utf16le'
+        : pairs > 4 && even > pairs * 0.7 && odd < pairs * 0.1 ? 'utf16be' : null;
+      if (enc === 'utf16le') return trunc(head.toString('utf16le')) || '(empty file)';
+      if (enc === 'utf16be') {
+        const body = head.subarray(0, head.length & ~1);
+        const swapped = Buffer.from(body); swapped.swap16();
+        return trunc(swapped.toString('utf16le')) || '(empty file)';
+      }
+      return 'error: ' + target + ' looks binary, not text';
+    }
     return trunc(head.toString('utf8').replace(/^\uFEFF/, '')) || '(empty file)';
   } catch (e) { return 'error: cannot read ' + target + ' (' + (e.code || e.message) + ')'; }
 }

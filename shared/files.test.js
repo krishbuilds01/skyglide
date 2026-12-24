@@ -164,3 +164,18 @@ test('read/find truncation honest, list/move parent-file honest, isProtected exp
   assert.equal(files.isProtected(dir), false);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('utf16 without BOM reads as text, find matches path fragment', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'ps.txt'),
+    Buffer.from('hello skyglide, no bom here', 'utf16le'));
+  assert.equal(files.read(path.join(dir, 'ps.txt')),
+    'hello skyglide, no bom here');
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'report.pdf'), 'x');
+  assert.match(files.find('sub/report', dir), /report\.pdf/);
+  fs.writeFileSync(path.join(dir, 'bin.dat'),
+    Buffer.from([0, 1, 2, 0, 0, 3, 4, 0, 0, 5, 6, 0, 9, 9, 9, 9]));
+  assert.match(files.read(path.join(dir, 'bin.dat')), /looks binary/);
+  fs.rmSync(dir, { recursive: true });
+});
