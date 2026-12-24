@@ -527,7 +527,7 @@ final class Toolbox {
             let distance = hypot(candidate.centre.x - point.x,
                                  candidate.centre.y - point.y)
             guard distance <= radius else { continue }
-            let score = distance / radius
+            let score = Double(distance / radius)
             if best == nil || score < best!.score {
                 second = best
                 best = (candidate.centre, score)
