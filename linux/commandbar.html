@@ -1,0 +1,23 @@
+<!doctype html><style>
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:transparent;overflow:hidden}
+#bar{display:flex;align-items:center;gap:12px;margin:14px;padding:14px 18px;border-radius:22px;
+ background:rgba(28,28,30,.92);color:#f5f5f7;box-shadow:0 18px 50px rgba(0,0,0,.45);border:.5px solid rgba(255,255,255,.18)}
+svg{flex:none}
+input{flex:1;background:none;border:0;outline:0;color:#f5f5f7;font-size:16px;font-family:inherit}
+input::placeholder{color:#a1a1a6}
+#hint{font-size:11px;color:#a1a1a6;white-space:nowrap}
+</style>
+<div id="bar">
+<svg width="20" height="20" viewBox="0 0 100 100"><path d="M28 12 L78 52 Q84 57 76 60 L56 66 L66 86 Q68 92 61 94 Q55 96 52 90 L42 70 L28 84 Q22 89 22 81 Z" fill="#7cc4ff"/></svg>
+<input id="q" placeholder="Ask Skyglide… e.g. open YouTube and play lofi" autocomplete="off">
+<span id="hint">Enter to send · Esc to close</span>
+</div>
+<script>const {ipcRenderer}=require('electron');const q=document.getElementById('q');
+ipcRenderer.on('focus',()=>{q.value='';q.focus();});
+q.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&q.value.trim()){ipcRenderer.send('command',q.value.trim());q.value='';}
+ if(e.key==='Escape')ipcRenderer.send('hide-bar');
+});
+window.addEventListener('blur',()=>ipcRenderer.send('hide-bar'));
+q.focus();
+</script>
