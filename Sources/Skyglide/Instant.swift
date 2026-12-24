@@ -280,6 +280,15 @@ enum Instant {
         "descript": "https://www.descript.com",
         "otter": "https://otter.ai",
         "fireflies": "https://fireflies.ai",
+        // Flow/Luma/PixVerse, said plainly, not in table.
+        "flow": "https://labs.google/flow",
+        "googleflow": "https://labs.google/flow",
+        "luma": "https://lumalabs.ai",
+        "pixverse": "https://pixverse.ai",
+        "minimax": "https://www.minimax.io",
+        "klingai": "https://klingai.com",
+        "runwayml": "https://runwayml.com",
+        "hailuoai": "https://hailuoai.video",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -393,6 +402,8 @@ enum Instant {
         "windsurf", "trae", "antigravity", "kiro",
         "anki", "zotero", "calibre",
         "linear", "dia", "comet", "ollama", "lm studio",
+        "thunderbird", "gpt4all", "anythingllm",
+        "cherry studio", "codex",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -922,6 +933,26 @@ enum Instant {
         "forward jao": ("go_forward", [:]),
         "peeche le jao": ("go_back", [:]),
         "aage le jao": ("go_forward", [:]),
+        // Bare find/bookmark and kholo/karo forms: find karo
+        // and bookmarks were in, these waited for the model.
+        "find": ("hotkey", ["keys": "cmd+f"]),
+        "find kar do": ("hotkey", ["keys": "cmd+f"]),
+        "bookmark": ("hotkey", ["keys": "cmd+d"]),
+        "bookmark karo": ("hotkey", ["keys": "cmd+d"]),
+        "bookmark kar do": ("hotkey", ["keys": "cmd+d"]),
+        "bookmark page": ("hotkey", ["keys": "cmd+d"]),
+        "page bookmark karo": ("hotkey", ["keys": "cmd+d"]),
+        "add bookmark": ("hotkey", ["keys": "cmd+d"]),
+        "select all karo": ("hotkey", ["keys": "cmd+a"]),
+        "select all kar do": ("hotkey", ["keys": "cmd+a"]),
+        "address bar kholo": ("hotkey", ["keys": "cmd+l"]),
+        "address bar dikhao": ("hotkey", ["keys": "cmd+l"]),
+        "incognito kholo": ("hotkey", ["keys": "cmd+shift+n"]),
+        "private window kholo": ("hotkey", ["keys": "cmd+shift+n"]),
+        "fullscreen karo": ("hotkey", ["keys": "ctrl+cmd+f"]),
+        "full screen kar do": ("hotkey", ["keys": "ctrl+cmd+f"]),
+        "minimize kar do": ("hotkey", ["keys": "cmd+m"]),
+        "tab close karo": ("hotkey", ["keys": "cmd+w"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -1053,7 +1084,14 @@ enum Instant {
                                     // "papaji/mummyji/bhabhi/
                                     // beta youtube kholo".
                                     "papaji ", "mummyji ",
-                                    "bhabhi ", "beta "]
+                                    "bhabhi ", "beta ",
+                                    // "chachaji/dadi/bua/beti
+                                    // youtube kholo".
+                                    "chachaji ", "mamaji ",
+                                    "dadaji ", "nanaji ",
+                                    "dadi ", "nani ", "bua ",
+                                    "mausi ", "tauji ",
+                                    "beti "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1173,7 +1211,12 @@ enum Instant {
                                     " mummy", " behen",
                                     " chotu", " raja",
                                     " papaji", " mummyji",
-                                    " bhabhi", " beta"]
+                                    " bhabhi", " beta",
+                                    " chachaji", " mamaji",
+                                    " dadaji", " nanaji",
+                                    " dadi", " nani", " bua",
+                                    " mausi", " tauji",
+                                    " beti"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true

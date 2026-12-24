@@ -91,7 +91,18 @@ enum Schedules {
         "bayalees": "42", "taintaalees": "43",
         "chavaalees": "44", "paitaalees": "45",
         "chhiyaalees": "46", "saitaalees": "47",
-        "artaalees": "48", "baavan": "52"]
+        "artaalees": "48", "baavan": "52",
+        // Aa spellings past sixty: iksaath, baasath.
+        "iksaath": "61", "baasath": "62",
+        "tirsaath": "63", "chaunsath": "64",
+        "painsaath": "65", "unhaattar": "69",
+        "ikhaattar": "71", "bahaattar": "72",
+        "tihaattar": "73", "chauhaattar": "74",
+        "pachhaattar": "75", "unaasi": "79",
+        "ikyaasi": "81", "bayaasi": "82",
+        "tiraasi": "83", "chauraasi": "84",
+        "ikyaanve": "91", "baanve": "92",
+        "tiraanve": "93", "ninyaanve": "99"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -126,7 +137,10 @@ enum Schedules {
         "sanjh": "evening",
         // Subha/shyam/dopahr spellings, said plainly.
         "subha": "morning", "shyam": "evening",
-        "dopahr": "afternoon"]
+        "dopahr": "afternoon",
+        // Subeh/saanjh/dupahr spellings, said plainly.
+        "subeh": "morning", "saanjh": "evening",
+        "dupahr": "afternoon"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -549,7 +563,22 @@ enum Schedules {
                                      "tisra": "3rd",
                                      "chauthe": "4th",
                                      "chauthhe": "4th",
-                                     "chautha": "4th"][part],
+                                     "chautha": "4th",
+                                     // "mahine ke paanchve
+                                     // din" is the 5th.
+                                     "paanchve": "5th",
+                                     "paanchva": "5th",
+                                     "panchve": "5th",
+                                     "chhathe": "6th",
+                                     "chhatha": "6th",
+                                     "saatve": "7th",
+                                     "saatva": "7th",
+                                     "aathve": "8th",
+                                     "aathva": "8th",
+                                     "nauve": "9th",
+                                     "nauva": "9th",
+                                     "dasve": "10th",
+                                     "dasva": "10th"][part],
                           mapped.last == "monthly",
                           index + 1 < parts.count,
                           parts[index + 1] == "din" {
@@ -578,7 +607,8 @@ enum Schedules {
                           ["pehle", "pehla", "doosre", "dusre",
                            "doosra", "dusra", "teesre", "teesra",
                            "tisre", "tisra", "chauthe", "chauthhe",
-                           "chautha", "aakhri", "akhri"]
+                           "chautha", "paanchve", "paanchva",
+                           "panchve", "aakhri", "akhri"]
                             .contains(parts[index + 1]),
                           Self.dayNames.contains(parts[index + 2]) {
                     // "har pehle somvaar subah 9" is monthlyDay
@@ -597,6 +627,9 @@ enum Schedules {
                                      "chauthe": "fourth",
                                      "chauthhe": "fourth",
                                      "chautha": "fourth",
+                                     "paanchve": "fifth",
+                                     "paanchva": "fifth",
+                                     "panchve": "fifth",
                                      "aakhri": "last",
                                      "akhri": "last"][part],
                           index + 1 < parts.count,
