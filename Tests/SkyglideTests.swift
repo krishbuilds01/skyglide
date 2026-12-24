@@ -4423,4 +4423,61 @@ import Testing
         #expect(Schedules.parse(
             "har saal 9 sitamber subah 9 baje") != nil)
     }
+
+    @Test func cont52AmmaKholoDabaaDoShaniwar() throws {
+        // Amma/anna/akka/paaji prefix and tail.
+        #expect(Instant.parseIntents("amma youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("anna scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("akka youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down paaji")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down chechi")
+            .first?.args["direction"] == "down")
+        // Dabaa do arrows/home/esc, fal, parallels.
+        #expect(Instant.parseIntents("baayein dabaa do")
+            .first?.args["key"] == "left")
+        #expect(Instant.parseIntents("home dabaa do")
+            .first?.args["key"] == "home")
+        #expect(Instant.parseIntents("esc dabao")
+            .first?.args["key"] == "esc")
+        #expect(Instant.parseIntents("f12 dabaa do")
+            .first?.args["key"] == "f12")
+        #expect(Instant.parseIntents("open fal")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open open router")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open parallels")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open utm")
+            .first?.tool == "open_app")
+        // Wake amma/paaji, skyglyidee, sky glyidee split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "amma skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "paaji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglyidee open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glyidee open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glyidee is on") == nil)
+        // Schedules: shaniwar, bhorwa, janavari.
+        #expect(Schedules.parse(
+            "har shaniwar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har chandravar subah 9 baje") != nil)
+        #expect(Schedules.parse("roz bhorwa 5 baje") != nil)
+        #expect(Schedules.parse("roz ratri 10 baje") != nil)
+        #expect(Schedules.parse(
+            "har saal 25 janavari subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har saal 9 oktobar subah 9 baje") != nil)
+    }
 }
