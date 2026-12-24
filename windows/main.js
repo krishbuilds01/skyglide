@@ -13,6 +13,7 @@ const sharedRequire = (name) => {
 };
 const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
 const { MiniWS } = sharedRequire('miniws'); // Electron main has no global WebSocket
+const cdpRun = sharedRequire('cdp').createCdp(MiniWS);
 // History/undo/schedules/region/demo are shared with Linux; if packaging
 // ever drops them the app still runs, just without those tools.
 let history = null, schedules = null, regionMod = null, demoMod = null, filesMod = null;
@@ -87,18 +88,33 @@ $ErrorActionPreference = 'Stop'
 const ps = createPs(INIT);
 const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32, up: 38, down: 40, left: 37, right: 39,
   home: 36, end: 35, pageup: 33, pagedown: 34, insert: 45, ctrl: 17, alt: 18, shift: 16, win: 91, cmd: 91,
+  super: 91, esc: 27, return: 13, control: 17,
+  minus: 189, equal: 187, equals: 187, comma: 188, period: 190, slash: 191,
+  semicolon: 186, apostrophe: 222, grave: 192, backslash: 220,
+  bracketleft: 219, bracketright: 221,
+  '-': 189, '=': 187, ',': 188, '.': 190, '/': 191, ';': 186, "'": 222,
+  '`': 192, '\\': 220, '[': 219, ']': 221,
   f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
 const esc = (s) => String(s).replace(/'/g, "''");
 // A PowerShell error comes back as "error: ..." and is shown to the model as-is,
 // so it retries a different way instead of believing a click that never happened.
 const done = (r, ok) => (r.startsWith('error:') ? r : ok);
+// "ctrl++" is ctrl+plus (shift+equal); "ctrl+" is a typo, not ctrl alone.
+function vkKeys(text) {
+  const t = String(text || '').trim().toLowerCase();
+  const names = t.split('+').map((k) => k.trim());
+  if (t === '+' || t.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
+  const keys = names.flatMap((k) => k === 'plus' ? [16, 187]
+    : [VK[k] || (k.length === 1 && /[a-z0-9]/.test(k) ? k.toUpperCase().charCodeAt(0) : null)]);
+  return keys.length && !keys.includes(null) ? keys : null;
+}
 
 // The navy logo pointer on screen while Skyglide works, like Mac, with the
 // speaking bars beside it. Overlay hides itself after a few quiet seconds.
 function showCursor(x, y) {
   if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
   overlay.webContents.send('cursor', { x, y });
-  overlay.showInactive();
+  if (!overlay.isVisible()) overlay.showInactive();
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(() => {
     if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); }
@@ -259,14 +275,17 @@ async function toolInner(name, a) {
     return 'error: ' + name + ' needs x and y (0-999) — look_again first';
   if (name === 'drag_and_drop' && (!Number.isFinite(a.destination_x) || !Number.isFinite(a.destination_y)))
     return 'error: drag_and_drop needs destination_x and destination_y';
+  if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
+      ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y))))
+    return 'error: ' + name + ' x/y must be numbers (0-999)';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
   const d = activeDisplay().bounds;
   const X = (v) => perf.toPx(v, d.x, d.width) ?? d.x;
   const Y = (v) => perf.toPx(v, d.y, d.height) ?? d.y;
-  const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 10; ` +
-    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 10; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 25 }`);
+  const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 5; ` +
+    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 10 }`);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? [8, 16] : name === 'middle_click' ? [32, 64] : [2, 4];
@@ -300,15 +319,16 @@ async function toolInner(name, a) {
       return done(r, 'typed');
     }
     case 'hotkey': case 'press_key': {
-      const names = String(a.keys || a.key || '').toLowerCase().split('+').map((k) => k.trim());
-      const keys = names.map((k) => VK[k] || (k.length === 1 ? k.toUpperCase().charCodeAt(0) : null));
-      if (!keys.length || keys.includes(null)) return 'error: unknown key in "' + (a.keys || a.key) + '"';
+      const keys = vkKeys(a.keys || a.key);
+      if (!keys) return 'error: unknown key in "' + (a.keys || a.key) + '"';
       const times = Math.min(50, Math.max(1, a.times || 1));
       const once = keys.map((k) => `[In]::keybd_event(${k},0,0,0);`).join('') +
         [...keys].reverse().map((k) => `[In]::keybd_event(${k},0,2,0);`).join('');
       return done(await ps(`1..${times} | % { ${once} Start-Sleep -m 20 }`), 'pressed');
     }
     case 'scroll': {
+      if (!['up','down','left','right'].includes(String(a.direction || 'down').toLowerCase()))
+        return 'error: scroll direction must be up/down/left/right, not "' + a.direction + '"';
       // amount is points like on Mac (~500 = half a screen), not wheel notches:
       // the old (amount * 120) sent a 500-point scroll 60,000 wheel units.
       const amount = Math.min(5000, Math.max(20, a.amount || 500));
@@ -318,7 +338,7 @@ async function toolInner(name, a) {
         `[In]::mouse_event(${horiz ? 4096 : 2048},0,0,${sign * amount},0)`), 'scrolled');
     }
     case 'tile_windows': {
-      const r = await ps(tileScript(String(a.layout || 'quadrants').toLowerCase(), String(a.app || '')));
+      const r = await ps(tileScript(String(a.layout || 'quadrants').toLowerCase().replace(/[\s-]+/g, '_'), String(a.app || ''), activeDisplay().workArea));
       return r.startsWith('error:') ? r : (r || 'tiled');
     }
     case 'open_app': {
@@ -371,9 +391,8 @@ async function toolInner(name, a) {
         `[In]::keybd_event(${vk},0,2,0); Start-Sleep -m 30 }`), 'pressed ' + a.key);
     }
     case 'key_down': case 'key_up': {
-      const names = String(a.key || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
-      const keys = names.map((k) => VK[k] || (k.length === 1 ? k.toUpperCase().charCodeAt(0) : null));
-      if (!keys.length || keys.includes(null)) return 'error: unknown key "' + a.key + '"';
+      const keys = vkKeys(a.key);
+      if (!keys) return 'error: unknown key "' + a.key + '"';
       const down = name === 'key_down';
       keys.forEach((k) => down ? heldKeys.add(k) : heldKeys.delete(k));
       const seq = (down ? keys : [...keys].reverse())
@@ -432,44 +451,10 @@ async function toolInner(name, a) {
   }
 }
 
-// One CDP socket, reused: a fresh WebSocket per eval was pure overhead.
-let cdpWs = null, cdpId = 0;
-const cdpPending = new Map();
-function cdpRun(url, expr) {
-  return new Promise((resolve) => {
-    const id = ++cdpId;
-    const bail = setTimeout(() => { cdpPending.delete(id); resolve('error: browser timeout'); }, 10000);
-    const send = () => {
-      cdpPending.set(id, { resolve, bail });
-      cdpWs.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }));
-    };
-    if (cdpWs && cdpWs.readyState === 1 && cdpWs.url === url) return send();
-    try { cdpWs && cdpWs.close(); } catch {}
-    cdpWs = new MiniWS(url); // was new WebSocket: undefined in Electron main, browser tools dead
-    cdpWs.onopen = send;
-    cdpWs.onmessage = (m) => {
-      let j; try { j = JSON.parse(m.data); } catch { return; }
-      const p = cdpPending.get(j.id);
-      if (!p) return;
-      cdpPending.delete(j.id); clearTimeout(p.bail);
-      // A page exception used to resolve as 'done' — the model believed it.
-      p.resolve(j.result?.exceptionDetails
-        ? 'error: page script failed — browser_read to see the page'
-        : j.result?.result?.value ?? 'done');
-    };
-    const failAll = () => {
-      for (const p of cdpPending.values()) { clearTimeout(p.bail); p.resolve('error: browser error'); }
-      cdpPending.clear();
-    };
-    cdpWs.onerror = failAll;
-    cdpWs.onclose = failAll;
-  });
-}
-
 // Split screen: tile an app's real windows into quadrants/halves/corners
 // with SetWindowPos, like Mac. "Split Chrome into 4" needs this; dragging
 // corners with the mouse is how the model used to give up.
-function tileScript(layout, app) {
+function tileScript(layout, app, wa = { x: 0, y: 0, width: 1920, height: 1080 }) {
   return `
 $app = '${esc(app)}'; $layout = '${esc(layout)}'
 $fgPid = 0
@@ -486,17 +471,18 @@ $cb = [In+EnumProc]{ param($h, $l)
   return $true }
 [In]::EnumWindows($cb, [IntPtr]::Zero) | Out-Null
 if ($script:wins.Count -eq 0) { Write-Output 'error: no windows found to tile'; return }
-$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$hw = [int]($wa.Width / 2); $hh = [int]($wa.Height / 2)
-$tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $hw, $hh)
-$bl = @($wa.X, ($wa.Y + $hh), $hw, $hh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $hw, $hh)
+$wa = New-Object System.Drawing.Rectangle(${wa.x}, ${wa.y}, ${wa.width}, ${wa.height})
+$hw = [int][Math]::Floor($wa.Width / 2); $hh = [int][Math]::Floor($wa.Height / 2)
+$rw = $wa.Width - $hw; $rh = $wa.Height - $hh
+$tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $rw, $hh)
+$bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $rw, $rh)
 $regions = switch ($layout) {
   'quadrants' { @($tl, $tr, $bl, $br) }
-  'halves' { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $hw, $wa.Height) ) }
+  'halves' { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   'left' { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
-  'right' { @( @(($wa.X + $hw), $wa.Y, $hw, $wa.Height) ) }
+  'right' { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   'top' { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
-  'bottom' { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $hh) ) }
+  'bottom' { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
   'top_left' { @($tl) } 'top_right' { @($tr) }
   'bottom_left' { @($bl) } 'bottom_right' { @($br) }
   'full' { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
@@ -521,6 +507,7 @@ async function browser(name, a) {
   if (name === 'browser_click' && !String(a.label || '').trim())
     return 'error: browser_click needs a label'; // empty matched first icon
   if (name === 'browser_open') {
+    if (!String(a.url || '').trim()) return 'error: browser_open needs a url';
     if (/^[a-z][a-z0-9+.-]*:/i.test(a.url || '') && !/^https?:\/\//i.test(a.url || ''))
       return 'error: only http and https links can be opened';
     const url = /^https?:\/\//i.test(a.url || '') ? a.url : 'https://' + a.url;
@@ -538,13 +525,20 @@ async function browser(name, a) {
     ]).find((f) => fs.existsSync(f)) || 'chrome';
     let spawnFailed = false;
     spawn(exe, ['--remote-debugging-port=9222',
-      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'],
+      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run',
+      '--no-default-browser-check', 'about:blank'],
       { detached: true, windowsHide: true }).on('error', () => { spawnFailed = true; });
-    for (let i = 0; i < 40 && !targets && !spawnFailed; i++) { await new Promise((r) => setTimeout(r, 250)); browser.cache.invalidate(); targets = await browser.cache.get(); }
+    for (let i = 0; i < 100 && !targets && !spawnFailed; i++) { await new Promise((r) => setTimeout(r, 100)); browser.cache.invalidate(); targets = await browser.cache.get(); }
     if (spawnFailed && !targets) return 'error: Chrome or Edge not found on this PC';
   }
-  const page = targets?.find((t) => t.type === 'page');
-  if (!page) return 'error: Chrome did not open';
+  let page = targets?.find((t) => t.type === 'page');
+  if (!page && targets) { // running Chrome with no tab: make one, like Linux
+    try {
+      page = await (await fetch('http://127.0.0.1:9222/json/new?about:blank',
+        { method: 'PUT', signal: AbortSignal.timeout(2000) })).json();
+    } catch {}
+  }
+  if (!page?.webSocketDebuggerUrl) return 'error: Chrome did not open';
   const js = {
     browser_open: `location.href=${JSON.stringify(a.url)};'opening'`,
     browser_read: perf.browserReadJs(3000),
@@ -562,22 +556,17 @@ async function browser(name, a) {
     // previous page 'complete' and returned it), then interactive + text.
     for (let i = 0; i < 80; i++) {
       await sleep(50);
-      const state = await run(`location.href+'|'+document.readyState+'|'+
-        (document.body?document.body.innerText.length:0)`);
-      const [href, ready, len] = String(state).split('|');
-      if (href !== beforeUrl && ready !== 'loading' && +len > 0) break;
+      if (perf.pageReady(await run(perf.pageStateJs), beforeUrl, i)) break;
     }
     return run(perf.browserReadJs(3000));
   }
   if (name === 'browser_click') {
-    if (String(result).startsWith('not found'))
+    if (String(result).startsWith('not found') || String(result).startsWith('ambiguous'))
       return result + '\n' + perf.retryHint('browser_click', 'error');
     if (String(result).includes('(navigating)')) {
       for (let i = 0; i < 80; i++) {
         await sleep(50);
-        const [href, ready] = String(await run(
-          `location.href+'|'+document.readyState`)).split('|');
-        if (href !== beforeUrl && ready !== 'loading') break;
+        if (perf.pageReady(await run(perf.pageStateJs), beforeUrl, i)) break;
       }
       return result + '\n' + await run(perf.browserReadJs(800));
     }
@@ -728,7 +717,7 @@ async function screenshot(force) {
     note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
       `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
   }
-  return { shot: shot.toJPEG(55).toString('base64'), note, unchanged: false };
+  return { shot: shot.toJPEG(55).toString('base64'), note, unchanged: false, crop: diff.crop };
 }
 let omniFailedAt = 0;
 async function omniElements(shotBase64) {
@@ -766,6 +755,9 @@ async function observe(forceShot, actedName, needShot) {
   }
   const d = activeDisplay().bounds;
   const controls = [];
+  // Picture definitely needed (look_again / local model): capture it while
+  // UIA walks, like Linux, instead of paying both in series.
+  const picPromise = (forceShot || needShot) ? screenshot(true).catch(() => null) : null;
   if (!forceShot) {
     const out = await ps(CONTROLS);
     if (out && !out.startsWith('error:')) {
@@ -794,7 +786,7 @@ async function observe(forceShot, actedName, needShot) {
     return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
       controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
   }
-  const pic = await screenshot(!!forceShot || !!needShot);
+  const pic = (picPromise ? await picPromise : null) || await screenshot(false);
   let text = clickish && controls.length >= 6 && !changed
     ? perf.retryHint(actedName, 'unchanged') : '';
   if (pic?.unchanged && !forceShot) {
@@ -803,7 +795,8 @@ async function observe(forceShot, actedName, needShot) {
       : 'Screen unchanged since the last picture.') };
   }
   if (controls.length < 8) {
-    const icons = perf.mergeIcons(controls, await omniElements(pic?.shot))
+    const icons = perf.mergeIcons(controls,
+      perf.remapIcons(await omniElements(pic?.shot), pic?.crop))
       .slice(controls.length);
     if (icons.length) {
       icons.forEach((c, i) => controlCache.set(
@@ -860,7 +853,9 @@ ipcMain.handle('update-install', async () => {
     return { ok: true };
   } catch (e) { return fallback('update failed: ' + e.message); }
 });
-ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
+ipcMain.handle('openExternal', (_, url) => {
+  if (/^https?:\/\//i.test(String(url || ''))) shell.openExternal(url);
+});
 // Gemini key encrypted at rest (DPAPI on Windows, keyring on Linux), never
 // plaintext localStorage. No keyring -> 'plain:' file, mode 600, still out
 // of the renderer's storage; it re-encrypts on the next save if one appears.
@@ -970,7 +965,7 @@ ipcMain.on('command', (_, text) => {
 });
 ipcMain.on('panel-fit', (_, h) => {
   if (!panel || panel.isDestroyed()) return;
-  const wa = screen.getPrimaryDisplay().workArea;
+  const wa = screen.getDisplayMatching(panel.getBounds()).workArea;
   const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
   panel.setSize(360, height);
   panel.setPosition(Math.max(wa.x, wa.x + wa.width - 380), Math.max(wa.y, wa.y + wa.height - height - 20));

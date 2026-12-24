@@ -26,6 +26,7 @@ jobs:
           node --check windows/main.js
           node --check windows/ps.js
           node --test windows/ps.test.js
+          node --test windows/util.test.js
   linux:
     runs-on: ubuntu-latest
     steps:
@@ -47,6 +48,8 @@ jobs:
           node --test shared/counter.test.js
           node --test shared/perf.test.js
           node --test shared/miniws.test.js
+          node --test shared/cdp.test.js
+          node --test shared/escape.test.js
           node --test shared/displays.test.js
           node --test shared/speech.test.js
           node --test shared/wake.test.js

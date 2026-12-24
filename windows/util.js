@@ -4,9 +4,20 @@
 // Parse one local-model reply into {say, tools, done}. Models wrap JSON in
 // prose or code fences; take the outermost {...} and validate tool shapes.
 function parseLocalReply(text) {
-  const start = String(text || '').indexOf('{'), end = String(text || '').lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let j; try { j = JSON.parse(String(text).slice(start, end + 1)); } catch { return null; }
+  // Prose may contain braces before/after the JSON; try each '{' as the
+  // start until one parses as an object with say/tools/done.
+  const str = String(text || '');
+  let j = null;
+  for (let start = str.indexOf('{'); start >= 0 && !j; start = str.indexOf('{', start + 1)) {
+    for (let end = str.lastIndexOf('}'); end > start; end = str.lastIndexOf('}', end - 1)) {
+      try {
+        const cand = JSON.parse(str.slice(start, end + 1));
+        if (cand && typeof cand === 'object' &&
+            ('tools' in cand || 'say' in cand || 'done' in cand)) { j = cand; break; }
+      } catch {}
+    }
+  }
+  if (!j) return null;
   const tools = Array.isArray(j.tools) ? j.tools
     .filter((t) => t && typeof t.name === 'string')
     .map((t) => ({ name: t.name, args: (t.args && typeof t.args === 'object') ? t.args : {} })) : [];

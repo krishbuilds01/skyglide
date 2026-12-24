@@ -153,6 +153,17 @@ async function cdpBench() {
   for (let i = 0; i < 10; i++) await cache.get();
   row('CDP /json/list x10 browser calls', ms(oldMs) + 'ms/' + oldFetches + ' fetches',
     ms(performance.now() - t) + 'ms/' + fetches + ' fetch', '');
+
+  // Same-URL reload / text-less page: old poll always burned 80x50ms.
+  const st = JSON.stringify(['https://a/', 'complete', 10]);
+  let polls = 0;
+  while (!perf.pageReady(st, 'https://a/', polls)) polls++;
+  row('browser_open same-URL wait', '4000ms (full poll)',
+    (polls + 1) * 50 + 'ms (grace then ready)', '');
+  row('omni icons on diff crop', 'crop coords clicked as full-screen',
+    perf.remapIcons([{ label: 'x', x: 999, y: 999 }],
+      { x0: 0.5, y0: 0, x1: 1, y1: 0.5 })[0].y === 500
+      ? 'remapped to full-screen' : 'broken', '');
 }
 
 function guiBenches() {

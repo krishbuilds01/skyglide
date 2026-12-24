@@ -185,15 +185,40 @@ function retryHint(name, outcome) {
 // CDP target list cache: /json/list was fetched on every browser tool call.
 // Cache a few seconds, invalidate on error so a restarted Chrome is found.
 function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
-  let at = -1e9, value = null;
+  let at = -1e9, value = null, inflight = null;
   return {
     async get() {
       if (value && now() - at < ttl) return value;
-      value = await fetchList(); at = now();
-      return value;
+      // Concurrent callers share one /json/list fetch, not one each.
+      if (!inflight) inflight = fetchList()
+        .then((v) => { value = v; at = now(); return v; })
+        .finally(() => { inflight = null; });
+      return inflight;
     },
     invalidate() { value = null; at = -1e9; },
   };
+}
+
+// Is a browser_open / navigating click done loading? URL changed + parsed,
+// or (same-URL reload, text-less page) complete after a short grace — the
+// old check waited the full 4s poll for both. State is JSON from the page,
+// so a '|' in the URL cannot shift the fields.
+const pageStateJs = `JSON.stringify([location.href,document.readyState,document.body?document.body.innerText.length:0])`;
+function pageReady(state, before, poll) {
+  let href, ready, len;
+  try { [href, ready, len] = JSON.parse(state); } catch { return false; }
+  if (ready === 'loading') return false;
+  if (href !== before) return len > 0 || ready === 'complete';
+  return poll >= 6 && ready === 'complete';
+}
+
+// OmniParser ran on a diff crop: its 0-999 coords are crop-relative, remap
+// to full-screen or click_named lands in the wrong place.
+function remapIcons(icons, crop) {
+  if (!crop) return icons || [];
+  return (icons || []).map((c) => ({ ...c,
+    x: Math.round((crop.x0 + c.x / 999 * (crop.x1 - crop.x0)) * 999),
+    y: Math.round((crop.y0 + c.y / 999 * (crop.y1 - crop.y0)) * 999) }));
 }
 
 // OmniParser servers return either {label,x,y} or the real OmniParser
@@ -249,10 +274,15 @@ function browserClickJs(label) {
       const r=e.getBoundingClientRect();
       return{e,n:names[0]||'',s:Math.max(0,...names.map(score)),
         v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
-        a:r.width*r.height};})
+        cx:r.left+r.width/2,cy:r.top+r.height/2,a:r.width*r.height};})
     .filter(o=>o.s>=42)
     .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+${JSON.stringify(String(label ?? ''))};
+  // Two equally good, both on screen, far apart: guessing clicks the wrong
+  // one half the time (header Save vs footer Save). Say so, like click_named.
+  if(els[1]&&els[1].s>=els[0].s-2&&!els[0].v&&!els[1].v&&
+      Math.hypot(els[1].cx-els[0].cx,els[1].cy-els[0].cy)>80)
+    return 'ambiguous: two "'+els[0].n+'" controls on screen — browser_read, then click by coordinates or a more specific label';
   const h=els[0].e,href=h.href||'';
   h.scrollIntoView({block:'center'});
   const before=location.href;
@@ -299,12 +329,18 @@ function browserTypeJs(field, text) {
       return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
     // Word bands only: mid-word contains typed into "username" for "name".
     const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
-      .filter(e=>editable(e)&&vis(e)).map(e=>{const n=lab(e);
+      .filter(e=>(editable(e)||e.type==='password')&&vis(e)).map(e=>{const n=lab(e);
         const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
         return{e,s};}).filter(o=>o.s>=72).sort((a,b)=>b.s-a.s);
     f=scored.length?scored[0].e:null;
+    if(f&&f.type==='password')
+      return 'error: that is a password field — ask the user to type it themselves';
     if(!f)return 'not found: field '+${JSON.stringify(String(field ?? ''))};}
-  else f=editable(document.activeElement)?document.activeElement:null;
+  else f=document.activeElement&&document.activeElement.type==='password'
+    ?document.activeElement
+    :editable(document.activeElement)?document.activeElement:null;
+  if(f&&f.type==='password')
+    return 'error: that is a password field — ask the user to type it themselves';
   if(!f)return 'no field found — click the field first';
   f.focus();f.scrollIntoView({block:'center'});
   if(f.isContentEditable){document.execCommand('selectAll');
@@ -323,4 +359,4 @@ const browserReadJs = (limit = 3000) =>
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
   fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
-  retryHint, cdpTargetCache, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
+  retryHint, cdpTargetCache, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };

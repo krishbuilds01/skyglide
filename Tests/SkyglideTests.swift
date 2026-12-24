@@ -472,6 +472,14 @@ import Testing
         #expect(Browser.webURL("data:text/html,hi") == nil)
         #expect(Browser.webURL("") == nil)
     }
+
+    @Test func pageReadySameURLAndTextless() {
+        #expect(Browser.pageReady(#"["https://a|b/","complete",10]"#, before: "https://old/", poll: 0))
+        #expect(!Browser.pageReady(#"["https://a/","loading",0]"#, before: "https://old/", poll: 3))
+        #expect(Browser.pageReady(#"["https://a/","complete",0]"#, before: "https://old/", poll: 0))
+        #expect(!Browser.pageReady(#"["https://a/","complete",10]"#, before: "https://a/", poll: 2))
+        #expect(Browser.pageReady(#"["https://a/","complete",10]"#, before: "https://a/", poll: 6))
+    }
 }
 
 @Suite struct RoutineGuardTests {
@@ -554,6 +562,7 @@ import Testing
         #expect(reply?.tools.first?.name == "open_app")
         #expect(reply?.done == false)
         #expect(LocalBrain.parse("no json here") == nil)
+        #expect(LocalBrain.parse(#"use {curly} then {"say":"hi","done":true} }"#)?.say == "hi")
         #expect(LocalBrain.parse(#"{"say":"Done","tools":[],"done":true}"#)?.done == true)
         // Tool entries without a name are dropped, not crashed on.
         #expect(LocalBrain.parse(#"{"tools":[{"args":{}},{"name":"wait","args":{"seconds":1}}]}"#)?.tools.count == 1)

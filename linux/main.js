@@ -14,6 +14,7 @@ const sharedRequire = (name) => {
 };
 const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
 const { MiniWS } = sharedRequire('miniws'); // Electron main has no global WebSocket
+const cdpRun = sharedRequire('cdp').createCdp(MiniWS);
 // History+undo is shared with Windows; if packaging ever drops it, the app
 // still runs, just without history (never crash over a log file).
 let history = null, schedules = null, regionMod = null, demoMod = null, filesMod = null;
@@ -113,7 +114,7 @@ async function captureBefore(name, a) {
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
       return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
     }
-    if (name === 'type' && !a.clear_first) {
+    if (name === 'type' && !a.clear_first && !WAYLAND) {
       const win = await xdo(['getactivewindow']);
       return { window: win && !win.startsWith('error:') ? win.trim() : null };
     }
@@ -121,14 +122,25 @@ async function captureBefore(name, a) {
       // Read the field we are about to replace: select-all + copy, then put
       // the user's clipboard back. The type tool re-selects before typing.
       const saved = clipboard.readText();
-      const args = [];
-      if (a.x != null && a.y != null) {
-        const d = activeDisplay().bounds;
-        args.push(...clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+      if (WAYLAND) {
+        // xdotool cannot read the field here; ydotool keys can.
+        const seq = [];
+        if (a.x != null && a.y != null) {
+          const d = activeDisplay().bounds;
+          seq.push(...ydClickSeq(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+        }
+        seq.push(ydKeyArgs('ctrl+a'), ydKeyArgs('ctrl+c'));
+        await ydSeq(seq); await sleep(60);
+      } else {
+        const args = [];
+        if (a.x != null && a.y != null) {
+          const d = activeDisplay().bounds;
+          args.push(...clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+        }
+        // One xdotool run, not three spawns + JS sleeps (~350ms saved).
+        args.push('key', 'ctrl+a', 'sleep', '0.06', 'key', 'ctrl+c', 'sleep', '0.06');
+        await xdo(args);
       }
-      // One xdotool run, not three spawns + JS sleeps (~350ms saved).
-      args.push('key', 'ctrl+a', 'sleep', '0.06', 'key', 'ctrl+c', 'sleep', '0.06');
-      await xdo(args);
       const fieldText = clipboard.readText();
       clipboard.writeText(saved);
       return { fieldText };
@@ -154,15 +166,23 @@ async function performUndo(u) {
         if (win && !win.startsWith('error:') && win.trim() !== u.window)
           return 'error: focus moved to another window — click back into the field and ask again';
       }
-      const r = await xdo(['key', '--repeat', String(Math.min(10000, u.count)),
-        '--delay', '0', 'BackSpace']);
+      const n = Math.min(10000, u.count);
+      const r = WAYLAND
+        ? await ydSeq(Array.from({ length: n }, () => ydKeyArgs('backspace')))
+        : await xdo(['key', '--repeat', String(n), '--delay', '0', 'BackSpace']);
       return r.startsWith('error:') ? r : 'typed text deleted';
     }
     case 'restore_text': {
       const saved = clipboard.readText();
       clipboard.writeText(u.text);
-      await xdo(['key', 'ctrl+a']); await sleep(60);
-      const r = await xdo(['key', 'ctrl+v']); await sleep(60);
+      let r;
+      if (WAYLAND) {
+        r = await ydSeq([ydKeyArgs('ctrl+a')]); await sleep(60);
+        r = await ydSeq([ydKeyArgs('ctrl+v')]); await sleep(60);
+      } else {
+        await xdo(['key', 'ctrl+a']); await sleep(60);
+        r = await xdo(['key', 'ctrl+v']); await sleep(60);
+      }
       clipboard.writeText(saved);
       return r.startsWith('error:') ? r : 'field text restored';
     }
@@ -275,6 +295,11 @@ async function toolInner(name, a) {
     return 'error: ' + name + ' needs x and y (0-999) — look_again first';
   if (name === 'drag_and_drop' && (!Number.isFinite(a.destination_x) || !Number.isFinite(a.destination_y)))
     return 'error: drag_and_drop needs destination_x and destination_y';
+  // Optional coords, when given, must be real numbers: NaN used to mean
+  // the top-left corner for scroll/type/mouse_down.
+  if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
+      ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y))))
+    return 'error: ' + name + ' x/y must be numbers (0-999)';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   const d = activeDisplay().bounds;
@@ -403,7 +428,7 @@ async function toolInner(name, a) {
     }
     case 'key_down': case 'key_up': {
       const down = name === 'key_down';
-      if (!keyCombo(a.key) || !ydHoldArgs(a.key, down))
+      if (WAYLAND ? !ydHoldArgs(a.key, down) : !keyCombo(a.key))
         return 'error: unknown key "' + a.key + '"';
       if (down) heldKeys.add(String(a.key).toLowerCase());
       else heldKeys.delete(String(a.key).toLowerCase());
@@ -483,38 +508,7 @@ async function tileWindows(layout, appName) {
     : `tiled ${n} window(s): ${layout}`;
 }
 
-// Chrome DevTools Protocol, same as Mac/Windows (shared/miniws.js).
-let cdpWs = null, cdpId = 0;
-const cdpPending = new Map();
-function cdpRun(url, expr) {
-  return new Promise((resolve) => {
-    const id = ++cdpId;
-    const bail = setTimeout(() => { cdpPending.delete(id); resolve('error: browser timeout'); }, 10000);
-    const send = () => {
-      cdpPending.set(id, { resolve, bail });
-      cdpWs.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }));
-    };
-    if (cdpWs && cdpWs.readyState === 1 && cdpWs.url === url) return send();
-    try { cdpWs && cdpWs.close(); } catch {}
-    cdpWs = new MiniWS(url);
-    cdpWs.onopen = send;
-    cdpWs.onmessage = (m) => {
-      const j = JSON.parse(m.data); const p = cdpPending.get(j.id);
-      if (!p) return;
-      cdpPending.delete(j.id); clearTimeout(p.bail);
-      // A page exception used to resolve as 'done' — the model believed it.
-      p.resolve(j.result?.exceptionDetails
-        ? 'error: page script failed — browser_read to see the page'
-        : j.result?.result?.value ?? 'done');
-    };
-    const failAll = () => {
-      for (const p of cdpPending.values()) { clearTimeout(p.bail); p.resolve('error: browser error'); }
-      cdpPending.clear();
-    };
-    cdpWs.onerror = failAll;
-    cdpWs.onclose = failAll; // Chrome died: fail now, not at the 10s bail
-  });
-}
+// Chrome DevTools Protocol, same as Mac/Windows (shared/cdp.js).
 async function browser(name, a) {
   if (name === 'browser_click' && !String(a.label || '').trim())
     return 'error: browser_click needs a label'; // empty matched first icon
@@ -572,25 +566,20 @@ async function browser(name, a) {
   if (String(result).startsWith('error: browser')) browser.cache.invalidate();
   if (name === 'browser_open') {
     // Wait for the URL to actually change (the old poll saw the previous
-    // page 'complete' and returned it), then interactive + body text.
+    // page 'complete' and returned it); same-URL reloads finish by grace.
     for (let i = 0; i < 80; i++) {
       await sleep(50);
-      const state = await runJs(`location.href+'|'+document.readyState+'|'+
-        (document.body?document.body.innerText.length:0)`);
-      const [href, ready, len] = String(state).split('|');
-      if (href !== beforeUrl && ready !== 'loading' && +len > 0) break;
+      if (perf.pageReady(await runJs(perf.pageStateJs), beforeUrl, i)) break;
     }
     return runJs(perf.browserReadJs(3000));
   }
   if (name === 'browser_click') {
-    if (String(result).startsWith('not found'))
+    if (String(result).startsWith('not found') || String(result).startsWith('ambiguous'))
       return result + '\n' + perf.retryHint('browser_click', 'error');
     if (String(result).includes('(navigating)')) {
       for (let i = 0; i < 80; i++) {
         await sleep(50);
-        const state = await runJs(`location.href+'|'+document.readyState`);
-        const [href, ready] = String(state).split('|');
-        if (href !== beforeUrl && ready !== 'loading') break;
+        if (perf.pageReady(await runJs(perf.pageStateJs), beforeUrl, i)) break;
       }
       return result + '\n' + await runJs(perf.browserReadJs(800));
     }
@@ -630,7 +619,7 @@ async function screenshot(force) {
     note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
       `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
   }
-  return { shot: shot.toJPEG(55).toString('base64'), note, unchanged: false };
+  return { shot: shot.toJPEG(55).toString('base64'), note, unchanged: false, crop: diff.crop };
 }
 async function omniElements(shotBase64) {
   if (Date.now() - omniFailedAt < 60000 || !shotBase64) return [];
@@ -690,9 +679,11 @@ async function observe(opts = {}) {
       : 'Screen unchanged since the last picture.' };
   }
   let text = pic?.note || '';
-  const icons = perf.cleanControls(await omniElements(pic?.shot));
-  const controls = atspi;
-  const named = [...controls, ...icons];
+  // Icons were parsed from the (possibly cropped) picture: remap to
+  // full-screen coords, and drop ones sitting on a known AT-SPI control.
+  const icons = perf.remapIcons(
+    perf.cleanControls(await omniElements(pic?.shot)), pic?.crop);
+  const named = perf.mergeIcons(atspi, icons);
   if (named.length) {
     controlCache = new Map(named.map((c, i) =>
       [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
@@ -716,7 +707,9 @@ ipcMain.handle('tool', async (_, name, args) => {
 });
 ipcMain.handle('shot', async () => (await screenshot(true))?.shot || null);
 ipcMain.handle('version', () => app.getVersion());
-ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
+ipcMain.handle('openExternal', (_, url) => {
+  if (/^https?:\/\//i.test(String(url || ''))) shell.openExternal(url);
+});
 // Gemini key encrypted at rest (DPAPI on Windows, keyring on Linux), never
 // plaintext localStorage. No keyring -> 'plain:' file, mode 600, still out
 // of the renderer's storage; it re-encrypts on the next save if one appears.
@@ -882,7 +875,7 @@ ipcMain.on('command', (_, text) => {
 });
 ipcMain.on('panel-fit', (_, h) => {
   if (!panel || panel.isDestroyed()) return;
-  const wa = screen.getPrimaryDisplay().workArea;
+  const wa = screen.getDisplayMatching(panel.getBounds()).workArea;
   const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
   panel.setSize(360, height);
   panel.setPosition(Math.max(wa.x, wa.x + wa.width - 380), Math.max(wa.y, wa.y + wa.height - height - 20));

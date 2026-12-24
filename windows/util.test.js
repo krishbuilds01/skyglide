@@ -45,3 +45,8 @@ test('updateScript waits, swaps, relaunches, escapes quotes', () => {
   assert.match(s, /Copy-Item/);
   assert.match(s, /Start-Process -FilePath \$dst/);
 });
+
+test('parseLocalReply skips prose braces', () => {
+  assert.equal(parseLocalReply('use {curly} then {"say":"hi","done":true} }').say, 'hi');
+  assert.equal(parseLocalReply('no json here'), null);
+});

@@ -27,11 +27,23 @@ enum LocalBrain {
     /// Parse one reply into say/tools/done. Models wrap JSON in prose or
     /// code fences; take the outermost {...} and validate tool shapes.
     static func parse(_ text: String) -> Reply? {
-        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
-              start < end,
-              let object = try? JSONSerialization.jsonObject(
-                  with: Data(text[start...end].utf8)) as? [String: Any]
-        else { return nil }
+        // Prose may contain braces before/after the JSON; try each '{'
+        // until one parses with say/tools/done (Linux/Windows parity).
+        var object: [String: Any]?
+        var start = text.firstIndex(of: "{")
+        while let s = start, object == nil {
+            var end = text.lastIndex(of: "}")
+            while let e = end, s < e, object == nil {
+                if let cand = try? JSONSerialization.jsonObject(
+                    with: Data(text[s...e].utf8)) as? [String: Any],
+                   cand["tools"] != nil || cand["say"] != nil || cand["done"] != nil {
+                    object = cand
+                }
+                end = text[..<e].lastIndex(of: "}")
+            }
+            start = text[text.index(after: s)...].firstIndex(of: "{")
+        }
+        guard let object else { return nil }
         let tools = (object["tools"] as? [[String: Any]] ?? []).compactMap { tool -> ToolCall? in
             guard let name = tool["name"] as? String, !name.isEmpty else { return nil }
             return ToolCall(id: UUID().uuidString, name: name,

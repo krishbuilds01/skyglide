@@ -144,3 +144,34 @@ test('normalizeIcons bbox, xy, confidence', () => {
   assert.deepEqual(out.map((c) => c.label), ['Bell', 'Like']);
   assert.equal(out[1].x, 220);
 });
+
+test('pageReady: same-URL reload and text-less pages do not wait 4s', () => {
+  const st = (href, ready, len) => JSON.stringify([href, ready, len]);
+  assert.equal(p.pageReady(st('https://a|b/', 'complete', 10), 'https://old/', 0), true);
+  assert.equal(p.pageReady(st('https://a/', 'loading', 0), 'https://old/', 3), false);
+  assert.equal(p.pageReady(st('https://a/', 'complete', 0), 'https://old/', 0), true); // canvas/pdf
+  assert.equal(p.pageReady(st('https://a/', 'complete', 10), 'https://a/', 2), false); // grace
+  assert.equal(p.pageReady(st('https://a/', 'complete', 10), 'https://a/', 6), true); // reload done
+  assert.equal(p.pageReady('garbage', 'https://a/', 9), false);
+});
+
+test('remapIcons: crop-relative coords become full-screen', () => {
+  const crop = { x0: 0.5, y0: 0, x1: 1, y1: 0.5 };
+  assert.deepEqual(p.remapIcons([{ label: 'x', x: 999, y: 999 }], crop),
+    [{ label: 'x', x: 999, y: 500 }]);
+  assert.deepEqual(p.remapIcons([{ label: 'x', x: 0, y: 0 }], crop),
+    [{ label: 'x', x: 500, y: 0 }]);
+  assert.equal(p.remapIcons([{ label: 'x', x: 1, y: 2 }], null)[0].x, 1);
+});
+
+test('cdpTargetCache dedupes concurrent fetches', async () => {
+  let n = 0;
+  const cache = p.cdpTargetCache(async () => { n++; await new Promise((r) => setTimeout(r, 20)); return n; });
+  assert.deepEqual(await Promise.all([cache.get(), cache.get(), cache.get()]), [1, 1, 1]);
+  assert.equal(n, 1);
+});
+
+test('browser JS: ambiguous duplicates and password fields refused', () => {
+  assert.match(p.browserClickJs('Save'), /ambiguous: two/);
+  assert.match(p.browserTypeJs('password', 'x'), /password field/);
+});

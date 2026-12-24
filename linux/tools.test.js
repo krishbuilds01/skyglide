@@ -84,3 +84,17 @@ test('isWayland detects session types', () => {
   assert.equal(isWayland({}), false);
   assert.equal(isWayland(null), false);
 });
+
+test('punctuation keys, plus key, dangling plus, odd tiling', () => {
+  assert.equal(keyCombo('ctrl+minus'), 'ctrl+minus');
+  assert.equal(keyCombo('ctrl+-'), 'ctrl+minus');
+  assert.equal(keyCombo('ctrl++'), 'ctrl+plus');
+  assert.equal(keyCombo('ctrl+'), null);
+  assert.equal(keyCombo('ctrl+;'), 'ctrl+semicolon');
+  assert.deepEqual(ydKeyArgs('ctrl++'), ['key', '29:1', '13:1', '13:0', '29:0']);
+  assert.equal(ydKeyArgs('ctrl+'), null);
+  const q = regions('quadrants', { x: 0, y: 0, width: 1365, height: 767 });
+  assert.equal(q[0][2] + q[1][2], 1365);
+  assert.equal(q[0][3] + q[2][3], 767);
+  assert.equal(parseLocalReply('use {curly} then {"say":"hi","done":true} }').say, 'hi');
+});

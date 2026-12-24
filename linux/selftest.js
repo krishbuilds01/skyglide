@@ -57,6 +57,10 @@ const mock = http.createServer((req, res) => {
         <div id="comments"></div>
         <a href="/notes.txt" download="notes.txt">Download notes</a>
         <div style="height:3000px"></div>`);
+    if (req.url === '/dup')
+      return res.end('<title>dup</title><button>Save</button>' +
+        '<div style="height:300px"></div><button>Save</button>' +
+        '<input type="password" aria-label="Password" placeholder="Password">');
     if (req.url === '/notes.txt') {
       res.setHeader('Content-Type', 'text/plain');
       return res.end('skyglide notes file\n');
@@ -587,6 +591,15 @@ async function main() {
       }
       check('file task: download lands on disk', dl.includes('skyglide notes'), JSON.stringify(dl));
       console.log('time mock YouTube flow total: ' + (Date.now() - tFlow) + 'ms');
+      // Same-URL reopen used to burn the full 4s poll; grace finishes ~350ms.
+      const tRe = Date.now();
+      await inv('browser_open', { url: 'http://127.0.0.1:11434/watch?v=1' });
+      check('browser_open same URL fast', Date.now() - tRe < 2000, (Date.now() - tRe) + 'ms');
+      await inv('browser_open', { url: 'http://127.0.0.1:11434/dup' });
+      const amb = await inv('browser_click', { label: 'Save' });
+      check('browser_click duplicate Save ambiguous', String(amb).startsWith('ambiguous'), String(amb).slice(0, 80));
+      const pw = await inv('browser_type', { field: 'password', text: 'hunter2' });
+      check('browser_type password refused', String(pw).includes('password field'), String(pw).slice(0, 80));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));

@@ -387,7 +387,7 @@ async function connectOnce(){
   reconnects=reconnects.filter(t=>Date.now()-t<60000);reconnects.push(Date.now());
   if(reconnects.length>3){resumeHandle=null;return setStatus('Disconnected — check key, then Connect');}
   setStatus(was?'Reconnecting…':'Connection failed — retrying');
-  setTimeout(()=>{if(!userStopped&&!connected)connect();},800);};
+  setTimeout(()=>{if(!userStopped&&!connected)connect();},300);};
  ws.onerror=()=>{};
 }
 // Run the whole batch, then observe once: controls list when rich, else one
@@ -395,10 +395,12 @@ async function connectOnce(){
 const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','save_screenshot','key_down','key_up','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file'];
 const perf=(()=>{try{return require('./shared/perf');}catch{try{return require('../shared/perf');}catch{return null;}}})();
 const SETTLE={open_app:320,navigate:320,scroll:70,wait:0}; // fallback if perf missing
-let batchGen=0,batchRunning=0;
-async function runBatch(calls){batchRunning++;try{await runBatchInner(calls);}finally{batchRunning--;}}
-async function runBatchInner(calls){
- const gen=batchGen;
+let batchGen=0,batchRunning=0,batchQueue=Promise.resolve();
+// Serialise batches: two toolCalls must never interleave clicks.
+function runBatch(calls){const gen=batchGen;batchRunning++;
+ batchQueue=batchQueue.then(()=>runBatchInner(calls,gen))
+  .catch(()=>{}).finally(()=>{batchRunning--;});}
+async function runBatchInner(calls,gen){
  const responses=[];let failed=false;
  for(const call of calls){
   if(gen!==batchGen)return;
@@ -514,10 +516,12 @@ async function runLocal(task){
  localBusy=true;localBusyFlag=true;localStop=false;localAbort=new AbortController();ipcRenderer.send('state',true);
  setStatus('Local model working…',true);
  const messages=[{role:'system',content:LOCAL_PROMPT},{role:'user',content:task}];
- let retried=false;
+ let retried=false,needShot=true;
  try{
   for(let step=0;step<12&&!localStop;step++){
-   const obs=await ipcRenderer.invoke('observe',{shot:true}); // local vision model: never controls-only
+   // Picture first step and after acting tools; after browser/file/read
+   // tools the text result is enough and the shot is pure wait + tokens.
+   const obs=await ipcRenderer.invoke('observe',{shot:needShot});
    if(obs.text)messages.push({role:'user',content:obs.text});
    if(messages.length>12)messages.splice(2,messages.length-10);
    const reply=parseLocalReply(await localChat(messages,obs.shot));
@@ -537,7 +541,10 @@ async function runLocal(task){
     if(localStop)break;
     results.push(t.name+': '+await ipcRenderer.invoke('tool',t.name,t.args||{}));
    }
-   await new Promise(r=>setTimeout(r,250*speedScale()));
+   needShot=reply.tools.some(t=>!NO_SHOT.includes(t.name));
+   const settle=perf?Math.max(0,...reply.tools.map(t=>perf.settleMs(t.name,localStorage.speed||'balanced')))
+    :250*speedScale();
+   await new Promise(r=>setTimeout(r,settle));
    messages.push({role:'user',content:'Results: '+results.join(' | ')+'. Next JSON only.'});
    if(step===11)setStatus('Stopped after 12 steps');
   }

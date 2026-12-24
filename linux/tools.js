@@ -10,13 +10,23 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   volume_up: 'XF86AudioRaiseVolume', volume_down: 'XF86AudioLowerVolume',
   mute: 'XF86AudioMute', play_pause: 'XF86AudioPlay', next_track: 'XF86AudioNext',
   previous_track: 'XF86AudioPrev', brightness_up: 'XF86MonBrightnessUp',
-  brightness_down: 'XF86MonBrightnessDown' };
+  brightness_down: 'XF86MonBrightnessDown',
+  minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
+  comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
+  apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
+  bracketleft: 'bracketleft', bracketright: 'bracketright',
+  '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash',
+  ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
+  '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
 
 // "ctrl+shift+t" -> "ctrl+shift+t" (xdotool key syntax), null if unknown.
 function keyCombo(keys) {
-  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
-  if (!names.length) return null;
+  const text = String(keys || '').trim().toLowerCase();
+  const names = text.split('+').map((k) => k.trim());
+  // "ctrl++" is ctrl+plus; "ctrl+" alone is a typo, not ctrl by itself.
+  if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
+  if (!names.length || names.some((k) => !k)) return null;
   const mapped = names.map((k) => KEY[k] || (k.length === 1 ? k : null));
   return mapped.includes(null) ? null : mapped.join('+');
 }
@@ -44,12 +54,13 @@ function scrollArgs(x, y, direction, amount) {
 // Tile regions for a work area, same layouts as Mac/Windows.
 function regions(layout, wa) {
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
-  const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, hw, hh];
-  const bl = [wa.x, wa.y + hh, hw, hh], br = [wa.x + hw, wa.y + hh, hw, hh];
+  const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
+  const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
+  const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
   return {
-    quadrants: [tl, tr, bl, br], halves: [[wa.x, wa.y, hw, wa.height], [wa.x + hw, wa.y, hw, wa.height]],
-    left: [[wa.x, wa.y, hw, wa.height]], right: [[wa.x + hw, wa.y, hw, wa.height]],
-    top: [[wa.x, wa.y, wa.width, hh]], bottom: [[wa.x, wa.y + hh, wa.width, hh]],
+    quadrants: [tl, tr, bl, br], halves: [[wa.x, wa.y, hw, wa.height], [wa.x + hw, wa.y, rw, wa.height]],
+    left: [[wa.x, wa.y, hw, wa.height]], right: [[wa.x + hw, wa.y, rw, wa.height]],
+    top: [[wa.x, wa.y, wa.width, hh]], bottom: [[wa.x, wa.y + hh, wa.width, rh]],
     top_left: [tl], top_right: [tr], bottom_left: [bl], bottom_right: [br],
     full: [[wa.x, wa.y, wa.width, wa.height]],
   }[layout] || null;
@@ -58,9 +69,20 @@ function regions(layout, wa) {
 // Parse one local-model reply into {say, tools, done}. Models wrap JSON in
 // prose or code fences; take the outermost {...} and validate tool shapes.
 function parseLocalReply(text) {
-  const start = String(text || '').indexOf('{'), end = String(text || '').lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let j; try { j = JSON.parse(String(text).slice(start, end + 1)); } catch { return null; }
+  // Prose may contain braces before/after the JSON; try each '{' as the
+  // start until one parses as an object with say/tools/done.
+  const str = String(text || '');
+  let j = null;
+  for (let start = str.indexOf('{'); start >= 0 && !j; start = str.indexOf('{', start + 1)) {
+    for (let end = str.lastIndexOf('}'); end > start; end = str.lastIndexOf('}', end - 1)) {
+      try {
+        const cand = JSON.parse(str.slice(start, end + 1));
+        if (cand && typeof cand === 'object' &&
+            ('tools' in cand || 'say' in cand || 'done' in cand)) { j = cand; break; }
+      } catch {}
+    }
+  }
+  if (!j) return null;
   const tools = Array.isArray(j.tools) ? j.tools
     .filter((t) => t && typeof t.name === 'string')
     .map((t) => ({ name: t.name, args: (t.args && typeof t.args === 'object') ? t.args : {} })) : [];
@@ -104,7 +126,9 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   pageup: 104, pagedown: 109, insert: 110, super: 125, win: 125, cmd: 125,
   minus: 12, equal: 13, plus: 13, comma: 51, period: 52, slash: 53,
   semicolon: 39, apostrophe: 40, grave: 41, backslash: 43,
-  bracketleft: 26, bracketright: 27, volume_up: 115, volume_down: 114,
+  bracketleft: 26, bracketright: 27, '-': 12, '=': 13, ',': 51, '.': 52,
+  '/': 53, ';': 39, "'": 40, '`': 41, '\\': 43, '[': 26, ']': 27,
+  volume_up: 115, volume_down: 114,
   mute: 113, play_pause: 164, next_track: 163, previous_track: 165,
   brightness_up: 225, brightness_down: 224 };
 '1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });
@@ -113,7 +137,9 @@ for (const [row, start] of [['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 4
 for (let i = 1; i <= 12; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : 76 + i;
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
-  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
+  const text = String(keys || '').trim().toLowerCase();
+  const names = text.split('+').map((k) => k.trim());
+  if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !EVDEV[k])) return null;
   const codes = names.map((k) => EVDEV[k]);
   return ['key', ...codes.map((c) => c + ':1'),
@@ -121,7 +147,7 @@ function ydKeyArgs(keys) {
 }
 // Hold/release one key (key_down/key_up): evdev code with :1 or :0 only.
 function ydHoldArgs(keys, down) {
-  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim()).filter(Boolean);
+  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim());
   if (!names.length || names.some((k) => !EVDEV[k])) return null;
   const codes = names.map((k) => EVDEV[k]);
   return ['key', ...(down ? codes : codes.reverse()).map((c) => c + (down ? ':1' : ':0'))];

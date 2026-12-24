@@ -25,6 +25,8 @@ enum Keys {
         "return": "enter", "delete": "backspace", "esc": "escape", "space": " ", "spacebar": " ",
         "arrowleft": "left", "arrowright": "right", "arrowdown": "down", "arrowup": "up",
         "minus": "-", "equal": "=", "equals": "=", "comma": ",", "period": ".", "slash": "/",
+        "semicolon": ";", "apostrophe": "'", "grave": "`", "backslash": "\\",
+        "bracketleft": "[", "bracketright": "]", "win": "cmd",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but

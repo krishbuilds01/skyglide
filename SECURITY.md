@@ -64,6 +64,9 @@ latest release gets security fixes.
   documents, emails, notifications and other voices cannot give
   Skyglide orders; only you can. If something on screen tries, it
   reports it and waits.
+- **Password fields are refused in code.** Browser typing into a
+  password field is blocked on Mac, Windows and Linux; Skyglide asks
+  you to type it yourself.
 - **Instant stop.** Say "stop", press Esc, tap the floating Stop
   button, or just grab the mouse — Skyglide lets go immediately.
 - **MCP server warning.** `mcp/server.js` lets any MCP client you

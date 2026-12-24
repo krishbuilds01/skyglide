@@ -24,6 +24,7 @@
           "counter.js",
           "perf.js",
           "miniws.js",
+          "cdp.js",
           "displays.js",
           "speech.js",
           "wake.js",

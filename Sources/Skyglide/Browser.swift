@@ -118,6 +118,20 @@ enum Browser {
         return full
     }
 
+    /// Done loading? URL changed + parsed, or same-URL reload complete
+    /// after a short grace (shared/perf.js pageReady). JSON state, so a
+    /// '|' in the URL cannot shift the fields.
+    static func pageReady(_ state: String, before: String, poll: Int) -> Bool {
+        guard let data = state.data(using: .utf8),
+              let parts = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              parts.count == 3, let href = parts[0] as? String,
+              let ready = parts[1] as? String else { return false }
+        if ready == "loading" { return false }
+        if href != before { return ((parts[2] as? Int) ?? 0) > 0 || ready == "complete" }
+        return poll >= 6 && ready == "complete"
+    }
+    static let pageStateJs = "JSON.stringify([location.href,document.readyState,document.body?document.body.innerText.length:0])"
+
     static func open(_ url: String) async throws -> String {
         guard let full = webURL(url) else {
             throw ActionError("Only http and https links can be opened")
@@ -126,14 +140,10 @@ enum Browser {
         _ = try await eval("location.href = \(quoted(full)); 'opening'")
         // Wait for the URL to actually change: polling readyState alone saw
         // the previous page 'complete' and returned it (Linux/Windows race).
-        for _ in 0..<80 {
+        for poll in 0..<80 {
             try await Task.sleep(nanoseconds: 50_000_000)
-            guard let state = try? await eval(
-                "location.href + '|' + document.readyState + '|' + (document.body ? document.body.innerText.length : 0)")
-            else { continue }
-            let parts = state.split(separator: "|")
-            if parts.count == 3, String(parts[0]) != before,
-               parts[1] != "loading", (Int(parts[2]) ?? 0) > 0 { break }
+            guard let state = try? await eval(pageStateJs) else { continue }
+            if pageReady(state, before: before, poll: poll) { break }
         }
         return try await read()
     }
@@ -179,10 +189,13 @@ enum Browser {
       const r=e.getBoundingClientRect();
       return{e,n:names[0]||'',s:Math.max(0,...names.map(score)),
         v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
-        a:r.width*r.height};})
+        cx:r.left+r.width/2,cy:r.top+r.height/2,a:r.width*r.height};})
     .filter(o=>o.s>=42)
     .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+\#(quoted(label));
+  if(els[1]&&els[1].s>=els[0].s-2&&!els[0].v&&!els[1].v&&
+      Math.hypot(els[1].cx-els[0].cx,els[1].cy-els[0].cy)>80)
+    return 'ambiguous: two "'+els[0].n+'" controls on screen — browser_read, then click by coordinates or a more specific label';
   const h=els[0].e,href=h.href||'';
   h.scrollIntoView({block:'center'});
   const before=location.href;
@@ -213,16 +226,14 @@ enum Browser {
     (did?'':' (no page change seen)')+'\n'+document.title+' | '+location.href+
     '\n'+document.body.innerText.slice(0,600);})()
 """#)
-        if result.hasPrefix("not found") {
+        if result.hasPrefix("not found") || result.hasPrefix("ambiguous") {
             return result + "\nbrowser_read to see the exact labels, then click the exact text or use the keyboard (Tab/Enter)."
         }
         if result.contains("(navigating)") {
-            for _ in 0..<80 {
+            for poll in 0..<80 {
                 try await Task.sleep(nanoseconds: 50_000_000)
-                guard let state = try? await eval("location.href + '|' + document.readyState")
-                else { continue }
-                let parts = state.split(separator: "|")
-                if parts.count == 2, String(parts[0]) != before, parts[1] != "loading" { break }
+                guard let state = try? await eval(pageStateJs) else { continue }
+                if pageReady(state, before: before, poll: poll) { break }
             }
             return result + "\n" + (try await read())
         }
@@ -243,12 +254,18 @@ enum Browser {
   if(w){const lab=e=>{const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]');
       return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
     const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
-      .filter(e=>editable(e)&&vis(e)).map(e=>{const n=lab(e);
+      .filter(e=>(editable(e)||e.type==='password')&&vis(e)).map(e=>{const n=lab(e);
         const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
         return{e,s};}).filter(o=>o.s>=72).sort((a,b)=>b.s-a.s);
     f=scored.length?scored[0].e:null;
+    if(f&&f.type==='password')
+      return 'error: that is a password field — ask the user to type it themselves';
     if(!f)return 'not found: field '+\#(quoted(label ?? ""));}
-  else f=editable(document.activeElement)?document.activeElement:null;
+  else f=document.activeElement&&document.activeElement.type==='password'
+    ?document.activeElement
+    :editable(document.activeElement)?document.activeElement:null;
+  if(f&&f.type==='password')
+    return 'error: that is a password field — ask the user to type it themselves';
   if(!f)return 'no field found — click the field first';
   f.focus();f.scrollIntoView({block:'center'});
   if(f.isContentEditable){document.execCommand('selectAll');
