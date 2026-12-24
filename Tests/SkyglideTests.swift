@@ -573,6 +573,55 @@ import Testing
     private func isNothing(_ gate: inout MicGate, sound: Bool) -> Bool { gate.pass(chunk, isSound: sound) == .nothing }
 }
 
+@Suite struct ContinuousListeningTests {
+    private let chunk = Data(count: 3200) // 100 ms
+
+    /// No gate tail on the call: silence, quiet speech and loud speech
+    /// all queue and drain in order, however long the pause was.
+    @Test func queueKeepsEverythingInOrder() {
+        var queue = AudioQueue()
+        let marked = (0..<50).map { Data(repeating: UInt8($0), count: 3200) }
+        marked.forEach { queue.push($0) }
+        #expect(queue.drain() == marked)
+        #expect(queue.isEmpty)
+        #expect(queue.drain().isEmpty)
+    }
+
+    /// A long reconnect keeps the newest half minute, drops the oldest.
+    @Test func queueIsBounded() {
+        var queue = AudioQueue()
+        for i in 0..<400 { queue.push(Data(repeating: UInt8(i % 251), count: 3200)) }
+        #expect(queue.seconds <= AudioQueue.capacitySeconds + 0.1)
+        let drained = queue.drain()
+        #expect(drained.count >= 300)
+        #expect(drained.last == Data(repeating: UInt8(399 % 251), count: 3200))
+    }
+
+    /// Wake-to-call handoff: the overlap copy drops, the seam chunk and
+    /// everything after it pass. No gap, no double.
+    @Test func sequencerDropsOnlyTheOverlapCopy() {
+        var seq = ChunkSequencer()
+        #expect(seq.accept(start: 10.0, duration: 0.05)) // wake engine
+        #expect(seq.accept(start: 10.05, duration: 0.05))
+        #expect(!seq.accept(start: 10.0, duration: 0.05)) // call engine, same moment
+        #expect(!seq.accept(start: 10.05, duration: 0.05))
+        #expect(seq.accept(start: 10.10, duration: 0.05)) // call engine takes over
+        #expect(seq.accept(start: 10.15, duration: 0.05))
+        // A chunk mostly past the watermark is new speech, not overlap.
+        #expect(seq.accept(start: 10.18, duration: 0.05))
+    }
+
+    /// Barge-in any time: echo cancelling never mutes; without it the
+    /// mute lasts only until the user clearly speaks over the reply.
+    @Test func echoGuardMutesOnlyMinimally() {
+        #expect(EchoGuard.decide(echoCancelled: true, isPlaying: true, level: 0, isSpeech: false) == .pass)
+        #expect(EchoGuard.decide(echoCancelled: false, isPlaying: false, level: 0, isSpeech: false) == .pass)
+        #expect(EchoGuard.decide(echoCancelled: false, isPlaying: true, level: 0.005, isSpeech: false) == .mute)
+        #expect(EchoGuard.decide(echoCancelled: false, isPlaying: true, level: 0.005, isSpeech: true) == .mute)
+        #expect(EchoGuard.decide(echoCancelled: false, isPlaying: true, level: 0.05, isSpeech: true) == .bargeIn)
+    }
+}
+
 @Suite struct LiveMachineTests {
     /// Needs Screen Recording for the app running the tests.
     @Test(.enabled(if: CGPreflightScreenCaptureAccess())) func capturesTheScreen() async throws {

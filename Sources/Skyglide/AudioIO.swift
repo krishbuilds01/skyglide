@@ -16,6 +16,8 @@ final class AudioIO {
     var onChunk: ((Data, SpeechDetector) -> Void)?
 
     var isPlaying: Bool { pendingBuffers > 0 || !early.isEmpty }
+    /// An engine is capturing right now (maybe the wake one, mid-handoff).
+    var isListening: Bool { running != nil }
     /// Loudness of the last mic chunk, 0 to 1.
     var level: Float { min(1, speech.level * 12) }
 
@@ -48,6 +50,17 @@ final class AudioIO {
     private var generation = 0
     private var configObserver: NSObjectProtocol?
     private var speech = SpeechDetector()
+    /// Raw mic, before the echo guard zeroes it, for barge-in detection.
+    private var rawSpeech = SpeechDetector()
+    /// Last moments of muted mic, replayed when the user barges in so the
+    /// first syllable that proved it was them is not lost.
+    private var mutedRing: [Data] = []
+    /// Drops the second copy when the old and new engines overlap in a
+    /// handoff, so the seam has neither a gap nor doubled audio.
+    private var sequencer = ChunkSequencer()
+    /// What the user last asked for; nil after stop(). Device-change
+    /// restarts retry only while this still stands.
+    private var wanted: Purpose?
 
     /// Returns at once. What ran before keeps listening until the new engine takes over, so
     /// nothing that is said in between gets lost.
@@ -55,7 +68,10 @@ final class AudioIO {
         latest += 1
         let id = latest
         isStarting = true
-        let deliver = { [weak self] (pcm: Data) in DispatchQueue.main.async { self?.deliver(pcm, from: id) } }
+        wanted = purpose
+        let deliver = { [weak self] (pcm: Data, at: Double) in
+            DispatchQueue.main.async { self?.deliver(pcm, from: id, at: at) }
+        }
         Self.queue.async {
             // CoreAudio sometimes refuses the first start (-10875) right after
             // launch or a device change; a fresh engine a moment later works.
@@ -78,7 +94,8 @@ final class AudioIO {
                 switch result {
                 case .success(let new): self.take(over: new, for: purpose)
                 case .failure(let error):
-                    self.stop()
+                    // The engine that was already listening keeps listening:
+                    // a failed upgrade must not deafen a working mic.
                     failed(error)
                 }
             }
@@ -92,9 +109,9 @@ final class AudioIO {
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: new.engine, queue: .main
         ) { [weak self] _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 guard let self, let running = self.running, running.id == new.id, !self.isStarting, !running.engine.isRunning else { return }
-                self.start(for: purpose) { _ in }
+                self.restart(for: purpose, attempts: 5)
             }
         }
         let waiting = early
@@ -105,8 +122,24 @@ final class AudioIO {
     func stop() {
         latest += 1
         isStarting = false
+        wanted = nil
         early = []
+        mutedRing = []
+        sequencer = ChunkSequencer()
         tearDown()
+    }
+
+    /// Device changed under us and the restart failed: keep trying while
+    /// the user still wants this purpose, instead of going deaf for good.
+    private func restart(for purpose: Purpose, attempts: Int) {
+        start(for: purpose) { [weak self] _ in
+            guard let self, attempts > 1, self.wanted == purpose else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard self.wanted == purpose, !self.isStarting,
+                      self.running?.engine.isRunning != true else { return }
+                self.restart(for: purpose, attempts: attempts - 1)
+            }
+        }
     }
 
     private func tearDown() {
@@ -121,7 +154,7 @@ final class AudioIO {
 
     // MARK: Starting, off the main thread
 
-    private static func launch(_ purpose: Purpose, id: Int, deliver: @escaping (Data) -> Void) throws -> Running {
+    private static func launch(_ purpose: Purpose, id: Int, deliver: @escaping (Data, Double) -> Void) throws -> Running {
         guard purpose == .call else { return try launch(id: id, speaks: false, cancelsEcho: false, deliver: deliver) }
         // -10868 (format not supported) hits some devices with voice processing
         // or a fixed 48k mono mixer format. Try every combination, best first.
@@ -138,7 +171,7 @@ final class AudioIO {
         throw lastError!
     }
 
-    private static func launch(id: Int, speaks: Bool, cancelsEcho: Bool, fixedFormat: Bool = false, deliver: @escaping (Data) -> Void) throws -> Running {
+    private static func launch(id: Int, speaks: Bool, cancelsEcho: Bool, fixedFormat: Bool = false, deliver: @escaping (Data, Double) -> Void) throws -> Running {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         if cancelsEcho {
@@ -163,8 +196,8 @@ final class AudioIO {
         let converter = MicConverter()
         // 2400 frames is ~50 ms at 48 kHz; 4800 added up to 100 ms of
         // chunk granularity to every word reaching Gemini.
-        input.installTap(onBus: 0, bufferSize: 2400, format: nil) { buffer, _ in
-            if let pcm = converter.convert(buffer) { deliver(pcm) }
+        input.installTap(onBus: 0, bufferSize: 2400, format: nil) { buffer, when in
+            if let pcm = converter.convert(buffer) { deliver(pcm, Self.seconds(when.hostTime)) }
         }
 
         let running = Running(engine: engine, player: player, echoCancelled: cancelsEcho, id: id)
@@ -181,11 +214,48 @@ final class AudioIO {
 
     // MARK: Mic
 
-    private func deliver(_ pcm: Data, from id: Int) {
-        guard let running, running.id == id else { return }
-        let heard = !running.echoCancelled && isPlaying ? Data(count: pcm.count) : pcm
-        speech.hear(heard)
-        onChunk?(heard, speech)
+    private static func seconds(_ hostTime: UInt64) -> Double {
+        guard hostTime > 0 else { return ProcessInfo.processInfo.systemUptime }
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return Double(hostTime) * Double(info.numer) / Double(info.denom) / 1e9
+    }
+
+    private func deliver(_ pcm: Data, from id: Int, at start: Double) {
+        // The running engine, or the one starting up beside it in a
+        // handoff. Both may capture the same moment; the sequencer keeps
+        // one copy, so switching engines neither gaps nor doubles.
+        guard wanted != nil, id == running?.id || (isStarting && id == latest) else { return }
+        let duration = Double(pcm.count / 2) / 16000
+        guard sequencer.accept(start: start, duration: duration) else { return }
+        rawSpeech.hear(pcm)
+        switch EchoGuard.decide(echoCancelled: running?.echoCancelled ?? false,
+                                isPlaying: isPlaying, level: rawSpeech.level,
+                                isSpeech: rawSpeech.isSpeech) {
+        case .pass:
+            mutedRing = []
+            speech.hear(pcm)
+            onChunk?(pcm, speech)
+        case .mute:
+            // No echo cancelling and Skyglide is talking: hold the mic
+            // back only until the user clearly speaks over it.
+            mutedRing.append(pcm)
+            while mutedRing.reduce(0, { $0 + $1.count }) > 19200, mutedRing.count > 1 {
+                mutedRing.removeFirst()
+            }
+            let silence = Data(count: pcm.count)
+            speech.hear(silence)
+            onChunk?(silence, speech)
+        case .bargeIn:
+            // The user, over Skyglide's own voice. Cut the reply and send
+            // the held-back onset with this chunk, so nothing they said
+            // while proving it was them is lost.
+            let onset = mutedRing.reduce(Data()) { $0 + $1 } + pcm
+            mutedRing = []
+            stopPlayback()
+            speech.hear(onset)
+            onChunk?(onset, speech)
+        }
     }
 
     // MARK: Playback
@@ -284,8 +354,10 @@ struct SpeechDetector {
     }
 }
 
-/// Lets sound through and keeps silence on this Mac. Live audio is billed for as long as it
-/// streams, and an empty room is nobody's business.
+/// Lets sound through and keeps silence on this Mac. Local ears only
+/// (wake word, on-device partials): the call itself streams continuously
+/// while connected, so no gate tail can cut the user off mid-thought or
+/// swallow speech too quiet for the local detector.
 struct MicGate {
     enum Action: Equatable { case send([Data]), endStream, keepAlive, nothing }
 
@@ -328,4 +400,60 @@ struct MicGate {
         }
         return .nothing
     }
+}
+
+/// One copy of each moment of mic audio, whichever engine captured it.
+/// During a wake-to-call handoff both engines run at once; chunks whose
+/// capture window is already covered are the second copy and drop.
+struct ChunkSequencer {
+    private var coveredUntil = -Double.infinity
+
+    mutating func accept(start: Double, duration: Double) -> Bool {
+        // A chunk starting inside covered audio is overlap, unless it
+        // reaches well past it (then it is mostly new speech).
+        guard start + duration > coveredUntil + 0.02 else { return false }
+        coveredUntil = max(coveredUntil, start + duration)
+        return true
+    }
+}
+
+/// What to do with a mic chunk while Skyglide itself is talking.
+/// Echo cancelling on: always pass, the user can barge in any time.
+/// Off: mute only while the reply plays, and only until the user is
+/// clearly speaking over it — then barge in, never stay deaf.
+enum EchoGuard {
+    enum Decision: Equatable { case pass, mute, bargeIn }
+
+    /// Clearly a person at the mic, not the speakers across the room.
+    static let bargeLevel: Float = 0.018
+
+    static func decide(echoCancelled: Bool, isPlaying: Bool, level: Float, isSpeech: Bool) -> Decision {
+        guard !echoCancelled, isPlaying else { return .pass }
+        return isSpeech && level > bargeLevel ? .bargeIn : .mute
+    }
+}
+
+/// Mic audio held while the connection is down or still coming up, so a
+/// reconnect never eats what the user said during it. Bounded: the
+/// oldest audio drops first, speech from half a minute ago helps nobody.
+struct AudioQueue {
+    static let capacitySeconds = 30.0
+    private var chunks: [Data] = []
+    private(set) var seconds = 0.0
+    var isEmpty: Bool { chunks.isEmpty }
+
+    mutating func push(_ chunk: Data) {
+        chunks.append(chunk)
+        seconds += Double(chunk.count) / 32000
+        while seconds > Self.capacitySeconds, chunks.count > 1 {
+            seconds -= Double(chunks.removeFirst().count) / 32000
+        }
+    }
+
+    mutating func drain() -> [Data] {
+        defer { chunks = []; seconds = 0 }
+        return chunks
+    }
+
+    mutating func clear() { chunks = []; seconds = 0 }
 }

@@ -136,16 +136,15 @@ final class LiveClient: NSObject {
             "generationConfig": generation,
             "systemInstruction": ["parts": [["text": Prompt.instruction]]],
             "tools": tools,
-            // Lane 1 endpointing: auto VAD + audioStreamEnd, deliberately
-            // NOT manual activityStart/activityEnd. Those are only valid
-            // with automaticActivityDetection.disabled=true (Live API
-            // reference, cloud.google.com), which would hand endpointing
-            // and barge-in to our energy-only local detector on an
-            // always-open mic: a missed endpoint hangs the turn, a false
-            // one cuts the user off, for no gain over the 200-250 ms
-            // server silence below. LocalPartials already acts on clear
-            // commands before the turn even ends. audioStreamEnd (mic
-            // gate tail) flushes cached audio when the user goes quiet.
+            // Lane 1 endpointing: server auto VAD on a continuous mic
+            // stream, deliberately NOT manual activityStart/activityEnd
+            // and no audioStreamEnd gate tail. Those would hand
+            // endpointing and barge-in to our energy-only local detector:
+            // a missed endpoint hangs the turn, a false one cuts the user
+            // off, and a gate tail deafens quiet speech after every
+            // pause. The mic streams while connected; the server hears
+            // pauses, quiet words and barge-ins itself. LocalPartials
+            // already acts on clear commands before the turn even ends.
             "realtimeInputConfig": [
                 "automaticActivityDetection": [
                     "disabled": false,
@@ -196,11 +195,6 @@ final class LiveClient: NSObject {
 
     func sendText(_ text: String) {
         sendRealtime(["text": text])
-    }
-
-    /// Tells the server the mic went quiet, so it finishes the turn and stops waiting for audio.
-    func endAudioStream() {
-        sendRealtime(["audioStreamEnd": true])
     }
 
     func sendFrame(_ jpeg: Data) {

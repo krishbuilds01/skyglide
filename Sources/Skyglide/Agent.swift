@@ -77,9 +77,12 @@ final class Agent: ObservableObject {
     private var halt = Halt()
     private var takeover = Takeover()
 
-    private var gate = MicGate()
-    /// Mic audio waiting for the connection to come up.
-    private var pending: [MicGate.Action] = []
+    /// Mic audio waiting for the connection: connecting, or reconnecting
+    /// after a drop. The mic never stops for the network; what the user
+    /// says during a reconnect is sent, in order, when it lands.
+    private var micQueue = AudioQueue()
+    /// What was said with the wake phrase, sent ahead of live audio.
+    private var wakeAudio: [Data] = []
     private var capturing = false
     /// First frame, captured while the setup handshake runs so ready
     /// does not pay capture serially before the model can see.
@@ -137,13 +140,25 @@ final class Agent: ObservableObject {
         connect()
     }
 
-    private func startMic() {
+    private func startMic(retries: Int = 10) {
         // After an update macOS can drop the mic grant; ask again instead of
         // starting the engine into a -10875 refusal loop.
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             audio.start(for: .call) { [weak self] error in
-                self?.fail("Microphone problem — check System Settings → Privacy → Microphone, then reconnect. (\(error.localizedDescription))")
+                guard let self else { return }
+                // The wake engine is still capturing: stay on it (mic
+                // streaming, just no echo cancelling or voice out yet)
+                // and keep retrying the call engine instead of hanging up.
+                if retries > 0, self.audio.isListening, self.isOnCall, !self.quiet {
+                    self.log.error("call mic failed, still listening: \(error.localizedDescription, privacy: .public)")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                        guard let self, self.isOnCall, !self.quiet else { return }
+                        self.startMic(retries: retries - 1)
+                    }
+                } else {
+                    self.fail("Microphone problem — check System Settings → Privacy → Microphone, then reconnect. (\(error.localizedDescription))")
+                }
             }
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
@@ -171,8 +186,8 @@ final class Agent: ObservableObject {
         overlay.hide()
         wake.reset()
         localPartials.stop()
-        gate = MicGate()
-        pending = []
+        micQueue.clear()
+        wakeAudio = []
         wasCalled = false
         introduceVoice = false
         // The next call is a new conversation. What was open or said in this one may no longer hold.
@@ -239,11 +254,12 @@ final class Agent: ObservableObject {
     private func answer(_ spoken: [Data]) {
         guard isWaiting else { return }
         log.info("woken up")
-        gate = wake.gate
-        pending = [.send(spoken)]
-        // Recognized only after the user went quiet, so no pause will follow from the mic.
-        // The server needs to hear one, or it waits for the end of the sentence forever.
-        if !gate.isOpen { pending += [.send([Data(count: 32000)]), .endStream] }
+        // Sent first on connect; live mic audio queues behind it, and the
+        // continuous stream carries the pause after it, so the server
+        // hears the end of the sentence without a synthetic one. The wake
+        // engine keeps capturing until the call engine takes over, and
+        // AudioIO drops the overlap copy: no gap, no double.
+        wakeAudio = spoken
         wasCalled = true
         if Settings.voiceOutput { NSSound(named: "Pop")?.play() }
         watchUser()
@@ -582,7 +598,7 @@ final class Agent: ObservableObject {
             overlay.hidePointer()
             overlay.showCaption(failure.message, for: 6)
         }
-        let delay = failedAttempts == 1 ? 0.3 : min(30, pow(2, Double(failedAttempts - 1)))
+        let delay = failedAttempts == 1 ? 0.3 : min(60, pow(2, Double(failedAttempts - 1)))
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
             guard !Task.isCancelled else { return }
@@ -614,19 +630,15 @@ final class Agent: ObservableObject {
             }
             if wasCalled, !wake.heardMore, Date().timeIntervalSince(lastSpeechAt) > 0.5 {
                 // A name alone has no language, and from its sound Gemini picks one at random.
-                pending = []
+                // Only the wake phrase goes; anything said since stays queued.
+                wakeAudio = []
                 client?.sendText("(The user called you by your name and is waiting. Say exactly \"Yes?\" and nothing else.)")
             }
             wasCalled = false
             wake.reset()
-            if !pending.isEmpty {
-                // Speech first, picture second: capturing first delayed the
-                // user's actual words reaching Gemini by the capture time.
-                let waiting = pending
-                pending = []
-                waiting.forEach(transmit)
-                Task { await sendFrame() }
-            }
+            // Speech first, picture second: capturing first delayed the
+            // user's actual words reaching Gemini by the capture time.
+            flushMic()
             if typedText != nil { sendTyped() }
             // First picture + context at once: a model that starts blind
             // talks instead of opening things. Prewarmed during connect
@@ -657,7 +669,6 @@ final class Agent: ObservableObject {
             if heardIsOld { instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 } }
             heardText = heardIsOld ? text : heardText + text
             heardIsOld = false
-            gate.tailSeconds = Endpoint.tail(for: heardText)
             halt.heardWords(at: Self.now)
             fastPath(heardText)
             // Speech too quiet for the local detector still deserves a fresh look.
@@ -720,17 +731,21 @@ final class Agent: ObservableObject {
         if isWaiting { return wake.hear(pcm, isSound: detector.isSound) }
         guard phase == .ready || phase == .connecting else { return }
         if wasCalled { wake.hear(pcm, isSound: detector.isSound) }
-        // Not while the wake listener owns recognition, and never while
-        // Skyglide itself is speaking into an uncancelled mic.
-        if !wasCalled, !audio.isPlaying {
-            localPartials.hear(pcm, isSound: detector.isSound)
-        }
-        let action = gate.pass(pcm, isSound: detector.isSound)
-        if phase == .ready, pending.isEmpty {
-            transmit(action)
-        } else if action != .nothing, action != .keepAlive, pending.count < 300 {
-            // Still connecting: hold on to what the user is saying.
-            pending.append(action)
+        // Always, tools/voice/observe/confirm included: with echo
+        // cancelling the chunk is clean, without it AudioIO zeroes the
+        // chunk while Skyglide talks, so this ear never hears itself.
+        if !quiet { localPartials.hear(pcm, isSound: detector.isSound) }
+        // Continuous while connected: no gate tail to cut a sentence, no
+        // detector threshold to swallow quiet speech. The server's own
+        // voice detection ends turns and hears barge-ins. While the
+        // connection is down the audio queues instead of dropping.
+        // Quiet mode's synthetic silence is only a keep-alive: send it
+        // live or not at all, never queue a burst of it.
+        if quiet {
+            if phase == .ready { client?.sendAudio(pcm) }
+        } else {
+            micQueue.push(pcm)
+            flushMic()
         }
         if detector.isSpeech {
             Clocks.event("speech")
@@ -751,15 +766,14 @@ final class Agent: ObservableObject {
         reconnectIfDue()
     }
 
-    private func transmit(_ action: MicGate.Action) {
-        switch action {
-        case .send(let chunks): chunks.forEach { client?.sendAudio($0) }
-        case .endStream: client?.endAudioStream()
-        case .keepAlive:
-            client?.sendAudio(Data(count: 3200))
-            client?.endAudioStream()
-        case .nothing: break
-        }
+    /// Wake phrase first, then everything queued, in the order it was
+    /// said. No-op until the connection is ready, so reconnects and the
+    /// first connect share this one path.
+    private func flushMic() {
+        guard phase == .ready, let client else { return }
+        wakeAudio.forEach { client.sendAudio($0) }
+        wakeAudio = []
+        micQueue.drain().forEach { client.sendAudio($0) }
     }
 
     private func sendFrameSoon() {

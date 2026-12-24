@@ -13,8 +13,7 @@ final class WakeListener {
     /// Called with the audio from the wake phrase on, so that a request made in the same
     /// breath isn't lost.
     var onWake: (([Data]) -> Void)?
-    /// Handed to the call on waking, because the user may still be talking.
-    private(set) var gate = MicGate()
+    private var gate = MicGate()
     /// Whether anything was said after the name. Keeps up for as long as `hear` is called.
     private(set) var heardMore = false
     private var isAwake = false
