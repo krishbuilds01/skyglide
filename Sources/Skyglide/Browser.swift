@@ -5,8 +5,6 @@ import Foundation
 enum Browser {
     private static let port = 9222
 
-    // /json/list was fetched on every eval; cache the page socket 4s.
-    private static var cachedWS: (url: String, at: Date)?
     private static func targets() async -> [[String: Any]]? {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/json/list")!)
         request.timeoutInterval = 2
@@ -25,26 +23,6 @@ enum Browser {
         try? p.run()
     }
 
-    private static func socketURL() async throws -> URL {
-        if let cached = cachedWS, Date().timeIntervalSince(cached.at) < 4,
-           let url = URL(string: cached.url) {
-            return url
-        }
-        for attempt in 0..<100 {
-            if let page = await targets()?.first(where: {
-                ($0["type"] as? String) == "page" &&
-                !(($0["url"] as? String) ?? "").hasPrefix("devtools:") &&
-                !(($0["url"] as? String) ?? "").hasPrefix("chrome")
-            }),
-               let ws = page["webSocketDebuggerUrl"] as? String, let url = URL(string: ws) {
-                cachedWS = (ws, Date())
-                return url
-            }
-            if attempt == 0 { launch() }
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
-        throw ActionError("Chrome did not open. Is Google Chrome installed?")
-    }
 
     /// One persistent CDP socket, reused across evals. A fresh WebSocket per
     /// eval meant a handshake per browser tool call — and open() polls every
@@ -56,6 +34,30 @@ enum Browser {
         private var nextId = 0
         private var busy = false
         private var sent = false
+        // /json/list was fetched on every eval; cache the page socket 4s.
+        // Inside the actor: a static cache mutated from here raced.
+        private var cachedWS: (url: String, at: Date)?
+
+        private func socketURL() async throws -> URL {
+            if let cached = cachedWS, Date().timeIntervalSince(cached.at) < 4,
+               let url = URL(string: cached.url) {
+                return url
+            }
+            for attempt in 0..<200 {
+                if let page = await Browser.targets()?.first(where: {
+                    ($0["type"] as? String) == "page" &&
+                    !(($0["url"] as? String) ?? "").hasPrefix("devtools:") &&
+                    !(($0["url"] as? String) ?? "").hasPrefix("chrome")
+                }),
+                   let ws = page["webSocketDebuggerUrl"] as? String, let url = URL(string: ws) {
+                    cachedWS = (ws, Date())
+                    return url
+                }
+                if attempt == 0 { Browser.launch() }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            throw ActionError("Chrome did not open. Is Google Chrome installed?")
+        }
 
         func eval(_ js: String) async throws -> String {
             while busy { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -67,17 +69,17 @@ enum Browser {
             catch {
                 // Retry only a stale socket that failed before sending:
                 // re-running a click that already landed could toggle it off.
-                if sent { task = nil; Browser.cachedWS = nil; throw ActionError("Browser connection lost") }
+                if sent { task = nil; cachedWS = nil; throw ActionError("Browser connection lost") }
                 task?.cancel(with: .goingAway, reason: nil)
                 task = nil
-                Browser.cachedWS = nil
+                cachedWS = nil
                 return try await roundTrip(js)
             }
         }
 
         private func roundTrip(_ js: String) async throws -> String {
             if task == nil {
-                let t = URLSession.shared.webSocketTask(with: try await Browser.socketURL())
+                let t = URLSession.shared.webSocketTask(with: try await socketURL())
                 t.resume()
                 task = t
             }

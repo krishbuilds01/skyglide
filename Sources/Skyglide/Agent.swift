@@ -79,6 +79,9 @@ final class Agent: ObservableObject {
     /// Mic audio waiting for the connection to come up.
     private var pending: [MicGate.Action] = []
     private var capturing = false
+    /// First frame, captured while the setup handshake runs so ready
+    /// does not pay capture serially before the model can see.
+    private var prewarmFrame: (frame: Frame, at: Date)?
     /// The last picture sent on the video stream of this connection.
     private var sentFingerprint: [UInt8] = []
     private var lastFrameAt = Date.distantPast
@@ -535,6 +538,11 @@ final class Agent: ObservableObject {
             MainActor.assumeIsolated { self?.handle(event) }
         }
         client.connect(apiKey: key, output: output, voice: Settings.voice, tools: Toolbox.declarations, resumeHandle: resumeHandle, speed: Settings.speedMode)
+        prewarmFrame = nil
+        Task { [weak self] in
+            guard let frame = try? await Screen.capture() else { return }
+            self?.prewarmFrame = (frame, Date())
+        }
     }
 
     private func fail(_ message: String) {
@@ -619,8 +627,14 @@ final class Agent: ObservableObject {
             }
             if typedText != nil { sendTyped() }
             // First picture + context at once: a model that starts blind
-            // talks instead of opening things (Windows nothing-opening).
-            Task { await sendFrame() }
+            // talks instead of opening things. Prewarmed during connect
+            // when still fresh; a stale one would mislead, recapture.
+            if let prewarmFrame, Date().timeIntervalSince(prewarmFrame.at) < 3 {
+                self.prewarmFrame = nil
+                Task { await sendFrame(prewarmFrame.frame) }
+            } else {
+                Task { await sendFrame() }
+            }
             let current = client
             Task { [weak self] in
                 // Only a connection that lasts clears the failure count, or a
@@ -753,14 +767,19 @@ final class Agent: ObservableObject {
     }
 
     private func sendFrame() async {
+        guard let frame = try? await Screen.capture() else { return }
+        await sendFrame(frame)
+    }
+
+    private func sendFrame(_ frame: Frame) async {
         capturing = true
         defer { capturing = false }
-        guard let frame = try? await Screen.capture() else { return }
         toolbox.bounds = frame.bounds
         lastFrameAt = Date()
         // Region zoom the model asked for: send that crop upscaled by the
         // model-side resize, even if the screen itself did not change.
-        if let zoom = toolbox.takePendingRegion(), let jpeg = frame.jpeg(crop: zoom) {
+        if let zoom = toolbox.takePendingRegion(),
+           let jpeg = await Task.detached { frame.jpeg(crop: zoom) }.value {
             sentFingerprint = frame.fingerprint
             client?.sendText("[Zoomed region: x \(Int(zoom.minX * 999))...\(Int(zoom.maxX * 999)), y \(Int(zoom.minY * 999))...\(Int(zoom.maxY * 999)) of the full screen. Coordinates for click/type are still full-screen 0-999.]")
             client?.sendFrame(jpeg)
@@ -773,10 +792,10 @@ final class Agent: ObservableObject {
         sentFingerprint = fingerprint
         // Diff frames: when only part of the screen moved, send just that
         // crop (labelled with where it sits) instead of the whole picture.
-        if let region, let jpeg = frame.jpeg(crop: region) {
+        if let region, let jpeg = await Task.detached { frame.jpeg(crop: region) }.value {
             client?.sendText("[Screen update: only the region x \(Int(region.minX * 999))...\(Int(region.maxX * 999)), y \(Int(region.minY * 999))...\(Int(region.maxY * 999)) changed; the next image is that crop, coordinates still 0-999 on the full screen.]")
             client?.sendFrame(jpeg)
-        } else if let jpeg = try? frame.jpeg() {
+        } else if let jpeg = try? await Task.detached { try frame.jpeg() }.value {
             client?.sendFrame(jpeg)
         }
     }
@@ -924,7 +943,10 @@ final class Agent: ObservableObject {
             do {
                 let (frame, facts, needsPicture) = try await toolbox.observe(after: lastTried)
                 lastFrameAt = Date()
-                if needsPicture, let frame { responses[responses.count - 1].screenshot = try frame.jpeg() }
+                if needsPicture, let frame, !responses.isEmpty {
+                    responses[responses.count - 1].screenshot =
+                        try await Task.detached { try frame.jpeg() }.value
+                }
                 if !facts.isEmpty { responses[responses.count - 1].body["screen"] = facts }
             } catch {
                 responses[responses.count - 1].body["screenshot"] = "unavailable: \(error.localizedDescription)"

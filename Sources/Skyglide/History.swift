@@ -26,18 +26,35 @@ enum History {
             .appendingPathComponent(".skyglide-history-mac.json")
     }
 
+    /// In-memory copy, loaded once. Every tool call used to load, decode,
+    /// encode, atomically rewrite and chmod this file on the main actor
+    /// before the next step could run; now record/list/undo touch memory
+    /// and the write happens on a serial queue off the critical path.
+    /// Callers are main-actor (Toolbox) or tests, so no lock is needed
+    /// beyond the queue ordering the writes themselves.
+    private static var cached: [Entry]?
+    private static let writeQueue = DispatchQueue(label: "skyglide.history")
+
     private static func load() -> [Entry] {
-        guard let data = try? Data(contentsOf: file),
-              let store = try? JSONDecoder().decode(Store.self, from: data)
-        else { return [] }
-        return store.entries
+        if let cached { return cached }
+        let entries: [Entry]
+        if let data = try? Data(contentsOf: file),
+           let store = try? JSONDecoder().decode(Store.self, from: data) {
+            entries = store.entries
+        } else { entries = [] }
+        cached = entries
+        return entries
     }
 
     private static func save(_ entries: [Entry]) {
-        if let data = try? JSONEncoder().encode(Store(entries: entries)) {
-            try? data.write(to: file, options: .atomic)
-            try? FileManager.default.setAttributes(
-                [.posixPermissions: 0o600], ofItemAtPath: file.path)
+        cached = entries
+        let file = file
+        writeQueue.async {
+            if let data = try? JSONEncoder().encode(Store(entries: entries)) {
+                try? data.write(to: file, options: .atomic)
+                try? FileManager.default.setAttributes(
+                    [.posixPermissions: 0o600], ofItemAtPath: file.path)
+            }
         }
     }
 

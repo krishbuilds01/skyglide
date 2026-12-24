@@ -4,7 +4,7 @@ import Vision
 
 /// A screenshot plus the display area it covers, in global top-left points
 /// (the space CGEvent and the Accessibility API use).
-struct Frame {
+struct Frame: @unchecked Sendable { // CGImage is immutable
     let bounds: CGRect
     let image: CGImage
 
@@ -129,7 +129,10 @@ enum Screen {
     /// (privacy + battery) for a saving the cached SCContentFilter below
     /// already mostly gives; frames are taken on change only, MEDIUM.
     static func capture(_ display: CGDirectDisplayID = displayUnderPointer()) async throws -> Frame {
-        Frame(bounds: CGDisplayBounds(display), image: try await picture(of: display, maxSide: Settings.speedMode.screenshotSide, showsCursor: false // grounding shots: no cursor blob over the target))
+        // Grounding shots hide the cursor: no blob over the target.
+        Frame(bounds: CGDisplayBounds(display),
+              image: try await picture(of: display, maxSide: Settings.speedMode.screenshotSide,
+                                       showsCursor: false))
     }
 
     /// A cheap, tiny look at the display the pointer is on, to notice changes.

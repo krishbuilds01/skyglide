@@ -190,6 +190,10 @@ import Testing
         #expect(Toolbox.settlesInBatch(ToolCall(id: "1", name: "open_app", args: [:]), isLast: false))
         #expect(Toolbox.settlesInBatch(ToolCall(id: "1", name: "type", args: ["press_enter": true]), isLast: false))
         #expect(wait("press_key", ["key": "tab"]) == (0.05, 0.25))
+        #expect(Toolbox.pressesEnter(ToolCall(id: "1", name: "press_key", args: ["key": "Return"])))
+        #expect(Toolbox.pressesEnter(ToolCall(id: "1", name: "hotkey", args: ["keys": "cmd+enter"])))
+        #expect(!Toolbox.pressesEnter(ToolCall(id: "1", name: "press_key", args: ["key": "tab"])))
+        #expect(!Toolbox.pressesEnter(ToolCall(id: "1", name: "press_key", args: ["key": "nope"])))
         // The suggestions close at once and the page follows half a second later.
         #expect(abs(end(quiet: typed.quiet, limit: typed.limit) { $0 < 0.1 ? 0 : $0 < 0.45 ? 100 : 200 } - 0.65) < 0.06)
     }
@@ -365,6 +369,15 @@ import Testing
         #expect(Computer.findApp("finder")?.lastPathComponent == "Finder.app")
         #expect(Computer.findApp("safari") != nil)
         #expect(Computer.findApp("no such app at all") == nil)
+        // Cached-list match: exact beats containing, shortest containing wins.
+        let apps: [(plain: String, url: URL)] = [
+            ("googlechrome", URL(fileURLWithPath: "/Applications/Google Chrome.app")),
+            ("chrome", URL(fileURLWithPath: "/Applications/Chrome.app")),
+            ("chromecanary", URL(fileURLWithPath: "/Applications/Chrome Canary.app")),
+        ]
+        #expect(Computer.match("Chrome", in: apps)?.lastPathComponent == "Chrome.app")
+        #expect(Computer.match("canary", in: apps)?.lastPathComponent == "Chrome Canary.app")
+        #expect(Computer.match("  ", in: apps) == nil)
     }
 
     /// Mac glide is tuned shorter than shared/perf.js: log distance,

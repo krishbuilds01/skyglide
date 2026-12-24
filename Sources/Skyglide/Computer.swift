@@ -373,13 +373,14 @@ final class Computer {
     func type(_ text: String) async throws {
         // Typed line breaks would submit chat boxes and search fields halfway
         // through, so multi-line text goes in as one paste. Long text too:
-        // per-character events were seconds for a paragraph (Win pastes).
-        if text.contains(where: \.isNewline) || text.count > 80 { return try await paste(text) }
+        // per-character events were seconds for a paragraph. Short text stays
+        // key events for apps that read keys, not text (Calculator).
+        if text.contains(where: \.isNewline) || text.count > 40 { return try await paste(text) }
         var first = true
         for character in text {
             try Task.checkCancellation()
             // Pause between characters, not after the last one.
-            if !first { try await pause(0.002) }
+            if !first { try await pause(0.001) }
             first = false
             // One real key press per character: apps that read keys rather than text,
             // like Calculator, only see the first character of anything longer.
@@ -393,11 +394,39 @@ final class Computer {
         }
     }
 
-    private func paste(_ text: String) async throws {
+    /// Clipboard to put back after a paste, and when. Restoring used to
+    /// block the tool for 300 ms after every long type; now only 60 ms
+    /// (the app reading the paste) is waited out, the restore lands at
+    /// 300 ms in the background, and anything that touches the clipboard
+    /// flushes it first so it can never clobber a newer copy.
+    private var pendingRestore: (saved: [[(NSPasteboard.PasteboardType, Data)]],
+                                 ours: Int, task: Task<Void, Never>)?
+
+    func flushClipboardRestore() {
+        pendingRestore?.task.cancel()
+        restorePendingClipboard()
+    }
+
+    private func restorePendingClipboard() {
+        guard let pending = pendingRestore else { return }
+        pendingRestore = nil
         let board = NSPasteboard.general
-        let saved = (board.pasteboardItems ?? []).map { item in
-            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
-        }
+        guard board.changeCount == pending.ours else { return }
+        board.clearContents()
+        board.writeObjects(pending.saved.map { entries in
+            let restored = NSPasteboardItem()
+            for (type, data) in entries { restored.setData(data, forType: type) }
+            return restored
+        })
+    }
+
+    private func paste(_ text: String) async throws {
+        flushClipboardRestore()
+        let board = NSPasteboard.general
+        let saved: [[(NSPasteboard.PasteboardType, Data)]] =
+            (board.pasteboardItems ?? []).map { item in
+                item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+            }
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
@@ -406,17 +435,15 @@ final class Computer {
         board.writeObjects([item])
         let ours = board.changeCount
         await tap(Keys.Combo(modifiers: ["cmd"], key: "v"))
-
-        // Give the app time to read it, then put the user's clipboard back,
-        // even if this action is cancelled meanwhile.
-        try? await pause(0.3)
-        guard board.changeCount == ours else { return }
-        board.clearContents()
-        board.writeObjects(saved.map { entries in
-            let restored = NSPasteboardItem()
-            for (type, data) in entries { restored.setData(data, forType: type) }
-            return restored
-        })
+        // Give the app time to read it before the next step (Enter, a
+        // click elsewhere) can race the paste; restore in background.
+        try? await pause(0.06)
+        let task = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 240_000_000)
+            guard !Task.isCancelled else { return }
+            self?.restorePendingClipboard()
+        }
+        pendingRestore = (saved, ours, task)
         try Task.checkCancellation()
     }
 
@@ -534,29 +561,57 @@ final class Computer {
     }
 
     func openApp(_ name: String) async throws -> String {
-        guard let url = Self.findApp(name) else { throw ActionError("No app called \"\(name)\" is installed") }
+        guard let url = Self.match(name, in: cachedApps()) else {
+            throw ActionError("No app called \"\(name)\" is installed")
+        }
+        // Already running: activating directly skips LaunchServices.
+        if let running = NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleURL == url }), running.activate() {
+            return "Opened \(url.deletingPathExtension().lastPathComponent)"
+        }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
         return "Opened \(url.deletingPathExtension().lastPathComponent)"
     }
 
-    /// Exact name first, then the shortest installed name containing it ("chrome" finds Google
-    /// Chrome). Spaces don't count, because speech turns WhatsApp into "Whats App".
-    static func findApp(_ name: String) -> URL? {
-        func plain(_ name: String) -> String { name.lowercased().filter { $0.isLetter || $0.isNumber } }
-        let wanted = plain(name.replacingOccurrences(of: ".app", with: ""))
-        guard !wanted.isEmpty else { return nil }
+    /// Installed apps with plain titles, rescanned at most every 2 min:
+    /// listing 7 folders and re-plain-ing every title on each open_app
+    /// (instant path included) was pure repeat work.
+    private var appList: (at: Date, apps: [(plain: String, url: URL)])?
+
+    private func cachedApps() -> [(plain: String, url: URL)] {
+        if let appList, Date().timeIntervalSince(appList.at) < 120 { return appList.apps }
+        let apps = Self.scanApps()
+        appList = (Date(), apps)
+        return apps
+    }
+
+    static func scanApps() -> [(plain: String, url: URL)] {
         let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
                        "/System/Library/CoreServices", "/System/Volumes/Preboot/Cryptexes/App/System/Applications",
                        NSHomeDirectory() + "/Applications"]
-        let apps = folders.flatMap { folder in
+        return folders.flatMap { folder in
             (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)) ?? []
         }.filter { $0.pathExtension == "app" }
-        func title(_ url: URL) -> String { plain(url.deletingPathExtension().lastPathComponent) }
-        return apps.first { title($0) == wanted }
-            ?? apps.filter { title($0).contains(wanted) }.min { title($0).count < title($1).count }
+            .map { (plain: plain($0.deletingPathExtension().lastPathComponent), url: $0) }
     }
+
+    static func plain(_ name: String) -> String {
+        name.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Exact name first, then the shortest installed name containing it ("chrome" finds Google
+    /// Chrome). Spaces don't count, because speech turns WhatsApp into "Whats App".
+    static func match(_ name: String, in apps: [(plain: String, url: URL)]) -> URL? {
+        let wanted = plain(name.replacingOccurrences(of: ".app", with: ""))
+        guard !wanted.isEmpty else { return nil }
+        return apps.first { $0.plain == wanted }?.url
+            ?? apps.filter { $0.plain.contains(wanted) }
+                .min { $0.plain.count < $1.plain.count }?.url
+    }
+
+    static func findApp(_ name: String) -> URL? { match(name, in: scanApps()) }
 
     func pause(_ seconds: Double) async throws {
         try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))

@@ -38,6 +38,14 @@ const declChars = toolbox.indexOf('static let declarations')
 const live = read('Sources/Skyglide/LiveClient.swift');
 const silence = Number((live.match(/silenceDurationMs": speed == \.fast \? (\d+) : (\d+)/) || [0, 250, 300])[2]);
 const minimal = live.includes('"thinkingLevel": "MINIMAL"');
+// Measured from code constants: paste/type/history/connect local costs.
+const computer = read('Sources/Skyglide/Computer.swift');
+const pasteBlockMs = Math.round(Number((computer.match(/try\? await pause\((0\.\d+)\)\n        let task = Task/) || [0, 0.3])[1]) * 1000);
+const pasteThreshold = Number((computer.match(/text\.count > (\d+)/) || [0, 80])[1]);
+const typePauseMs = Number((computer.match(/if !first \{ try await pause\((0\.\d+)\)/) || [0, 0.002])[1]) * 1000;
+const historyCached = read('Sources/Skyglide/History.swift').includes('private static var cached');
+const appCached = computer.includes('cachedApps()');
+const prewarm = read('Sources/Skyglide/Agent.swift').includes('prewarmFrame');
 const medium = live.includes('MEDIA_RESOLUTION_MEDIUM');
 
 // Estimated constants (labelled): partial transcription lag, model first
@@ -52,5 +60,11 @@ const rows = [
   ['observe->model', `tool response + silence ${silence}ms balanced (code) before next turn ends; MINIMAL=${minimal} MEDIUM=${medium}`, 'code'],
   ['model->next action', `~${EST.modelTool}ms est first tool call at MINIMAL; prompt ${promptChars} chars + decls ~${declChars} chars billed/turn`, 'estimated+measured'],
 ];
+rows.push(
+  ['type long (paste)', `${pasteBlockMs}ms blocked (was 300ms; clipboard restore deferred to 300ms, flushed before clipboard tools); paste over ${pasteThreshold} chars`, 'code'],
+  ['type short', `${typePauseMs}ms/char pause, max ${pasteThreshold} chars = ${Math.round(typePauseMs * pasteThreshold)}ms before paste path`, 'code'],
+  ['per tool step', `history ${historyCached ? 'memory-cached, write off main actor (was load+decode+encode+atomic write+chmod per call)' : 'uncached'}; open_app list ${appCached ? 'cached 120s' : 'rescanned'}`, 'code'],
+  ['connect first frame', prewarm ? 'captured during setup handshake, sent on ready if <3s old (was serial capture after ready)' : 'serial capture after ready', 'code'],
+);
 console.log('skyglide six clocks — ' + new Date().toISOString());
 for (const [name, value, kind] of rows) console.log(`${name.padEnd(22)} [${kind}] ${value}`);

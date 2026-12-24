@@ -546,12 +546,18 @@ final class Toolbox {
     /// navigate, Enter) settles; Win/Linux never settled between ordinary
     /// steps, and Mac paying quiet+limit per click was most of the wait.
     private var settleAfter = true
+
+    static func pressesEnter(_ call: ToolCall) -> Bool {
+        if call.args["press_enter"] as? Bool == true { return true }
+        guard let key = (call.args["key"] ?? call.args["keys"]) as? String,
+              let combo = try? Keys.parse(key) else { return false }
+        return combo.key == "enter"
+    }
+
     static func settlesInBatch(_ call: ToolCall, isLast: Bool) -> Bool {
         if isLast { return true }
         if ["open_app", "navigate", "go_back", "go_forward", "show_desktop", "tile_windows"].contains(call.name) { return true }
-        let key = (call.args["key"] ?? call.args["keys"]) as? String
-        return call.args["press_enter"] as? Bool == true
-            || key.flatMap { try? Keys.parse($0).key } == "enter"
+        return pressesEnter(call)
     }
 
     func run(_ call: ToolCall, settleAfter: Bool = true) async throws -> [String: Any] {
@@ -565,6 +571,9 @@ final class Toolbox {
         axVerified = false
         cancelPremoves() // a real action consumes any pre-move
         // Capture what an undo would need to put back, before acting.
+        if call.name == "set_clipboard" || call.name == "get_clipboard" {
+            computer.flushClipboardRestore()
+        }
         let clipboardBefore = call.name == "set_clipboard"
             ? NSPasteboard.general.string(forType: .string) : nil
         let routineBefore = call.name == "save_routine"
@@ -620,6 +629,7 @@ final class Toolbox {
                 : "Nothing to undo yet"
         }
         do {
+            computer.flushClipboardRestore()
             switch entry.undoKind {
             case "clipboard":
                 NSPasteboard.general.clearContents()
@@ -869,8 +879,7 @@ final class Toolbox {
 
     /// How long the screen has to hold still after an action, and the longest to wait for it.
     static func settling(after call: ToolCall) -> (quiet: Double, limit: Double) {
-        let key = (call.args["key"] ?? call.args["keys"]) as? String
-        let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
+        let pressesReturn = pressesEnter(call)
         switch call.name {
         case "wait", "look_again", "look_display", "look_region", "list_displays", "demo", "end_call", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
@@ -919,8 +928,9 @@ final class Toolbox {
         if call.args["press_enter"] as? Bool == true { (isStillThere, focus.containsText) = (typed == nil ? nil : true, nil) }
 
         currentApp = app.localizedName ?? "unknown"
-        let signature = ([currentApp, focus.window, focus.field ?? ""]
-            + elements.map(\.line)).joined(separator: "|")
+        let lines = elements.map(\.line)
+        let signature = ([currentApp, focus.window ?? "", focus.field ?? ""]
+            + lines).joined(separator: "|")
         let axChanged = signature != lastAXSignature
         lastAXSignature = signature
         let sparse = elements.filter { $0.role != "MenuBarItem" }.count
@@ -944,10 +954,12 @@ final class Toolbox {
                 // OCR/Omni only when controls are sparse or the click
                 // just missed. They are independent, run both.
                 if sparse < 4 || (unchanged && acting) {
-                    async let ocr: [ScreenElement] = sparse < 4
-                        ? await Task.detached { frame.readText() }.value : []
                     async let icons = OmniParser.elements(in: frame)
-                    let extra = await ocr + await icons
+                    var extra: [ScreenElement] = []
+                    if sparse < 4 {
+                        extra += await Task.detached { frame.readText() }.value
+                    }
+                    extra += await icons
                     elements += extra
                     refs += extra.map { ElementRef(element: $0, ax: nil, signature: "") }
                 }
@@ -1091,6 +1103,7 @@ final class Toolbox {
             try await computer.pause(0.06)
         }
         if args["clear_first"] as? Bool == true {
+            computer.flushClipboardRestore()
             // Capture the text being replaced so undo can put it back;
             // the user's clipboard is restored afterwards.
             let saved = NSPasteboard.general.string(forType: .string)
