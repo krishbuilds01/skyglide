@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// Skyglide task bench: old vs new, timed, with hit rates. Zero deps.
+//   node bench/tasks.js [--json]
+// GUI flows run in Electron+Xvfb against bench/pages.js on localhost (mock
+// YouTube search/like/comment, tricky form, click grid, flaky verify-retry);
+// OLD = verbatim pre-perf injected JS + fixed waits, NEW = shared/perf.js.
+// bench/bench.js (MCP timing) is the companion suite.
+const http = require('http'); const fs = require('fs'); const os = require('os');
+const path = require('path'); const { spawn, execFileSync } = require('child_process');
+const perf = require('../shared/perf');
+const pages = require('./pages');
+const rows = []; const row = (name, oldV, newV, unit = 'ms') =>
+  rows.push({ name, old: oldV, new: newV, unit });
+const ms = (t) => Math.round(t);
+
+function pureBenches() {
+  const controls = [
+    { label: 'Like', x: 100, y: 200 }, { label: 'Unlike', x: 180, y: 200 },
+    { label: 'Add a comment', x: 100, y: 600 }, { label: 'Comment', x: 300, y: 650 },
+    { label: 'Save', x: 400, y: 200 }, { label: 'Save draft', x: 480, y: 200 },
+    { label: 'Play', x: 60, y: 900 }, { label: 'Pause', x: 60, y: 900 },
+    { label: 'Settings…', x: 950, y: 60 }, { label: 'Sign in', x: 900, y: 60 },
+  ];
+  const cases = [['like', 'Like'], ['LIKE', 'Like'], ['add comment', 'Add a comment'],
+    ['comment', 'Comment'], ['save', 'Save'], ['settings', 'Settings…'],
+    ['sign-in', 'Sign in'], ['play', 'Play'], ['unlike', 'Unlike'],
+    ['nonexistent thing', null]];
+  const oldMatch = (q) => controls.find((c) => c.label.toLowerCase() === q.toLowerCase())?.label ?? null;
+  const acc = (fn) => cases.filter(([q, want]) => fn(q) === want).length + '/' + cases.length;
+  row('click_named accuracy (corpus)', acc(oldMatch),
+    acc((q) => perf.matchControl(controls, q).control?.label ?? null), 'hits');
+
+  const dup = [{ label: 'Save', x: 100, y: 100 }, { label: 'Save', x: 800, y: 800 }];
+  row('duplicate label handling', 'clicks last cached',
+    perf.matchControl(dup, 'Save').error ? 'honest ambiguous error' : 'guessed', '');
+
+  const messy = [];
+  for (let i = 0; i < 60; i++) messy.push({ label: 'Item ' + (i % 20), x: 100 + (i % 5), y: 100 + i });
+  messy.push({ label: '', x: 1, y: 1 }, { label: 'Offscreen', x: 1200, y: 5 });
+  const cleaned = perf.cleanControls(messy);
+  row('control list entries (messy 62)', messy.length, cleaned.length, 'entries');
+  row('control list chars to model',
+    messy.map((c) => c.label).join().length, cleaned.map((c) => c.label).join().length, 'chars');
+
+  const W = 48, H = 30, base = new Uint8Array(W * H * 4).fill(120);
+  const edge = new Uint8Array(base);
+  for (let y = 10; y < 14; y++) edge[(y * W + 47) * 4 + 2] = 255;
+  const dSame = perf.diffBitmap(base, new Uint8Array(base), W, H);
+  const dEdge = perf.diffBitmap(base, edge, W, H);
+  row('unchanged screen picture sent', '~60KB JPEG', dSame.unchanged ? '0 (skipped)' : 'sent', '');
+  row('right-edge change crop x1', (47 / 48).toFixed(3) + ' (cuts edge)',
+    dEdge.crop.x1.toFixed(3), 'frac');
+  const g = perf.gridFor(3440, 1440);
+  row('diff grid on 3440x1440', '48x30 (squashed)', g.cols + 'x' + g.rows, '');
+
+  let maxErr = 0;
+  for (const [off, size] of [[0, 1920], [-1920, 1920], [1920, 2560], [0, 1366]])
+    for (let px = off; px < off + size; px += 37)
+      maxErr = Math.max(maxErr, Math.abs(perf.toPx(perf.fromPx(px, off, size), off, size) - px));
+  row('coord roundtrip max error', 'n/a (no inverse)', maxErr, 'px');
+  row('invalid coord (NaN)', 'clicks 0,0 corner',
+    perf.toPx(NaN, 0, 1920) === null ? 'error, no click' : 'corner', '');
+
+  const wa = { x: 0, y: 0, width: 1365, height: 767 };
+  const cover = (regs) => regs.reduce((s, r) => s + r[2] * r[3], 0) / (wa.width * wa.height) * 100;
+  const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
+  row('quadrant tiling coverage 1365x767',
+    cover([[0, 0, hw, hh], [hw, 0, hw, hh], [0, hh, hw, hh], [hw, hh, hw, hh]]).toFixed(2) + '%',
+    cover(perf.regions('quadrants', wa)).toFixed(2) + '%', '');
+
+  const batch = ['open_app', 'click', 'type', 'press_key', 'scroll'];
+  const oldSettle = 450 + 120 * 4;
+  row('settle per 5-step batch (balanced)', oldSettle,
+    batch.reduce((s, n) => s + perf.settleMs(n, 'balanced'), 0));
+  row('settle per 5-step batch (fast)', Math.round(oldSettle * 0.45),
+    batch.reduce((s, n) => s + perf.settleMs(n, 'fast'), 0));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-bench-'));
+  const t = performance.now();
+  for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(dir, 'f' + i + '.txt'), 'x'.repeat(500));
+  fs.mkdirSync(path.join(dir, 'sub'));
+  for (let i = 0; i < 20; i++) fs.renameSync(path.join(dir, 'f' + i + '.txt'), path.join(dir, 'sub', 'f' + i + '.txt'));
+  for (let i = 0; i < 20; i++) fs.readFileSync(path.join(dir, 'sub', 'f' + i + '.txt'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  row('file task 20 files create/move/read (baseline)', '-', ms(performance.now() - t));
+
+  let t2 = performance.now();
+  for (let i = 0; i < 10; i++)
+    try { execFileSync('sh', ['-c', 'command -v node'], { stdio: 'pipe' }); } catch {}
+  const lookupOld = performance.now() - t2;
+  const cache = new Map(); t2 = performance.now();
+  for (let i = 0; i < 10; i++) if (!cache.has('node')) cache.set('node', '/usr/bin/node');
+  row('open_app lookup x10', ms(lookupOld), Math.max(0, ms(performance.now() - t2)));
+}
+
+async function cdpBench() {
+  let fetches = 0;
+  const fetchList = async () => { fetches++; await new Promise((r) => setTimeout(r, 5));
+    return [{ type: 'page', webSocketDebuggerUrl: 'ws://x' }]; };
+  let t = performance.now();
+  for (let i = 0; i < 10; i++) await fetchList();
+  const oldMs = performance.now() - t, oldFetches = fetches;
+  fetches = 0;
+  const cache = perf.cdpTargetCache(fetchList);
+  t = performance.now();
+  for (let i = 0; i < 10; i++) await cache.get();
+  row('CDP /json/list x10 browser calls', ms(oldMs) + 'ms/' + oldFetches + ' fetches',
+    ms(performance.now() - t) + 'ms/' + fetches + ' fetch', '');
+}
+
+function guiBenches() {
+  return new Promise((resolve) => {
+    const electron = path.join(__dirname, '..', 'linux', 'node_modules', '.bin', 'electron');
+    if (!fs.existsSync(electron)) { row('GUI flows', 'skipped: no electron', 'skipped', ''); return resolve(); }
+    const server = http.createServer((req, res) => {
+      const html = pages[req.url.split('?')[0]];
+      res.writeHead(html ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(html || 'nope');
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const base = 'http://127.0.0.1:' + server.address().port;
+      const child = spawn('xvfb-run', ['-a', electron, path.join(__dirname, 'driver.js'),
+        '--no-sandbox', '--disable-gpu'],
+        { env: { ...process.env, BENCH_BASE: base }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '', err = '';
+      child.stdout.on('data', (d) => out += d);
+      child.stderr.on('data', (d) => err += d);
+      const bail = setTimeout(() => child.kill(), 90000);
+      child.on('close', () => {
+        clearTimeout(bail); server.close();
+        const line = out.split('\n').find((l) => l.startsWith('BENCH_JSON '));
+        if (!line) { row('GUI flows', 'failed', err.slice(-300), ''); return resolve(); }
+        const r = JSON.parse(line.slice(11));
+        if (r.error) { row('GUI flows', 'error', r.error.slice(0, 300), ''); return resolve(); }
+        const yt = (x) => ms(x.total) + 'ms ok=' + x.ok;
+        row('YouTube search>video>like>comment', yt(r.youtubeOld), yt(r.youtubeNew), '');
+        row('  open results', ms(r.youtubeOld.steps.open), ms(r.youtubeNew.steps.open));
+        row('  click video+load', ms(r.youtubeOld.steps.video), ms(r.youtubeNew.steps.video));
+        row('  click Like', ms(r.youtubeOld.steps.like), ms(r.youtubeNew.steps.like));
+        row('  click Add a comment', ms(r.youtubeOld.steps.addComment), ms(r.youtubeNew.steps.addComment));
+        row('  type comment', ms(r.youtubeOld.steps.type), ms(r.youtubeNew.steps.type));
+        row('  click Comment (async post)', ms(r.youtubeOld.steps.comment), ms(r.youtubeNew.steps.comment));
+        row('YouTube flow warm repeat (new)', '-', yt(r.youtubeNew2), '');
+        row('form fill+submit (hidden/disabled decoys)',
+          ms(r.formOld.total) + 'ms ok=' + r.formOld.ok,
+          ms(r.formNew.total) + 'ms ok=' + r.formNew.ok, '');
+        row('click grid by label', r.gridOld.labelHits, r.gridNew.labelHits, 'hits');
+        row('click grid by 0-999 coords', r.gridOld.coordHits, r.gridNew.coordHits, 'hits');
+        row('verify-retry flaky publish', r.flaky.old || '(failed)', r.flaky.new || '(failed)', '');
+        resolve();
+      });
+    });
+  });
+}
+
+(async () => {
+  pureBenches();
+  await cdpBench();
+  await guiBenches();
+  if (process.argv.includes('--json')) return console.log(JSON.stringify(rows, null, 1));
+  const w = Math.max(...rows.map((r) => r.name.length));
+  console.log('Skyglide task bench — old vs new (lower ms is better)');
+  for (const r of rows)
+    console.log(r.name.padEnd(w) + '  old: ' + String(r.old).padEnd(28) +
+      ' new: ' + r.new + (r.unit === 'ms' && typeof r.new === 'number' ? 'ms' : ''));
+})();

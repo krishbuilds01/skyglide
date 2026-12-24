@@ -1,0 +1,103 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const p = require('./perf');
+
+test('scoreLabel bands', () => {
+  assert.equal(p.scoreLabel('Like', 'like'), 100);
+  assert.ok(p.scoreLabel('Like this video', 'like') > p.scoreLabel('Unlike', 'like'));
+  assert.ok(p.scoreLabel('Add a comment', 'comment') > 0);
+  assert.equal(p.scoreLabel('Share', 'like'), 0);
+  assert.equal(p.scoreLabel('Settings…', 'settings'), 100);
+  assert.equal(p.scoreLabel('Sign in', 'sign-in'), 100);
+});
+
+test('matchControl: fuzzy, ambiguous, stale, missing', () => {
+  const list = [{ label: 'Add a comment', x: 100, y: 600 },
+    { label: 'Comment', x: 300, y: 650 }];
+  assert.equal(p.matchControl(list, 'add comment').control.label, 'Add a comment');
+  assert.equal(p.matchControl(list, 'comment').control.label, 'Comment');
+  const dup = [{ label: 'Save', x: 100, y: 100 }, { label: 'Save', x: 800, y: 800 }];
+  assert.match(p.matchControl(dup, 'Save').error, /ambiguous/);
+  const stale = [{ label: 'Save', x: 1, y: 1, at: 0 }];
+  assert.match(p.matchControl(stale, 'Save', { now: 999999 }).error, /no control/);
+  assert.match(p.matchControl(list, 'nope').error, /no control/);
+  assert.match(p.matchControl(list, '').error, /no control/);
+});
+
+test('cleanControls dedupes, drops junk, reading order, caps', () => {
+  const out = p.cleanControls([
+    { label: 'B', x: 500, y: 100 }, { label: 'A', x: 100, y: 100 },
+    { label: 'A', x: 102, y: 101 }, { label: '', x: 1, y: 1 },
+    { label: 'Off', x: 1200, y: 1 }, { label: 'C', x: 100, y: 500 }]);
+  assert.deepEqual(out.map((c) => c.label), ['A', 'B', 'C']);
+  assert.equal(p.cleanControls(Array.from({ length: 200 },
+    (_, i) => ({ label: 'I' + i, x: i % 900, y: i * 4 % 900 }))).length, 80);
+});
+
+test('mergeIcons drops icons on known controls', () => {
+  const out = p.mergeIcons([{ label: 'Play', x: 100, y: 100 }],
+    [{ label: 'play icon', x: 105, y: 102 }, { label: 'bell', x: 900, y: 50 }]);
+  assert.deepEqual(out.map((c) => c.label), ['Play', 'bell']);
+});
+
+test('diffBitmap unchanged, edge crop, full change', () => {
+  const W = 48, H = 30, base = new Uint8Array(W * H * 4).fill(120);
+  assert.equal(p.diffBitmap(base, new Uint8Array(base), W, H).unchanged, true);
+  const edge = new Uint8Array(base);
+  for (let y = 10; y < 14; y++) edge[(y * W + 47) * 4 + 2] = 255; // blue-only, right edge
+  const d = p.diffBitmap(base, edge, W, H);
+  assert.equal(d.unchanged, false);
+  assert.equal(d.crop.x1, 1);
+  const all = new Uint8Array(base).fill(255);
+  assert.equal(p.diffBitmap(base, all, W, H).crop, null);
+  assert.equal(p.diffBitmap(null, base, W, H).unchanged, false);
+});
+
+test('gridFor follows aspect', () => {
+  assert.ok(p.gridFor(3440, 1440).cols > p.gridFor(1080, 1920).cols);
+  const g = p.gridFor(1920, 1080);
+  assert.ok(Math.abs(g.cols * g.rows - 1440) < 200);
+});
+
+test('coords: roundtrip, offsets, invalid is null', () => {
+  for (const [off, size] of [[0, 1920], [-1920, 1920], [1920, 2560]])
+    for (let px = off; px < off + size; px += 53)
+      assert.ok(Math.abs(p.toPx(p.fromPx(px, off, size), off, size) - px) <= 2);
+  assert.equal(p.toPx(0, -1920, 1920), -1920);
+  assert.equal(p.toPx(999, 0, 1920), 1919);
+  assert.equal(p.toPx(NaN, 0, 1920), null);
+  assert.equal(p.toPx(undefined, 0, 1920), null);
+  assert.equal(p.toPx(5000, 0, 1920), 1919); // clamped
+});
+
+test('regions cover odd work area exactly', () => {
+  const wa = { x: 10, y: 20, width: 1365, height: 767 };
+  const regs = p.regions('quadrants', wa);
+  assert.equal(regs.reduce((s, r) => s + r[2] * r[3], 0), wa.width * wa.height);
+  assert.equal(p.regions('nope', wa), null);
+});
+
+test('settleMs modes and retryHint', () => {
+  assert.ok(p.settleMs('click', 'fast') < p.settleMs('click', 'balanced'));
+  assert.ok(p.settleMs('open_app', 'balanced') > p.settleMs('click', 'balanced'));
+  assert.equal(p.settleMs('browser_click', 'balanced'), 0);
+  assert.match(p.retryHint('click', 'unchanged'), /changed nothing/);
+  assert.match(p.retryHint('browser_click', 'error'), /browser_read/);
+});
+
+test('cdpTargetCache caches and invalidates', async () => {
+  let n = 0, t = 0;
+  const cache = p.cdpTargetCache(async () => ++n, 4000, () => t);
+  assert.equal(await cache.get(), 1);
+  assert.equal(await cache.get(), 1);
+  t = 5000; assert.equal(await cache.get(), 2);
+  cache.invalidate(); assert.equal(await cache.get(), 3);
+});
+
+test('browser JS generators escape and guard', () => {
+  assert.match(p.browserClickJs('Like'), /aria-pressed/);
+  assert.match(p.browserClickJs(''), /no label/);
+  assert.ok(p.browserClickJs('";alert(1);//').includes('\\"')); // JSON-escaped
+  assert.match(p.browserTypeJs('email', 'a@b.c'), /typed/);
+  assert.equal(p.ytSearchUrl('lofi beats'), 'https://www.youtube.com/results?search_query=lofi+beats');
+});

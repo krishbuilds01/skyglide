@@ -1,0 +1,281 @@
+// Shared speed + accuracy logic for Skyglide (Linux/Windows; Mac mirrors it
+// in Swift). Pure and zero-dep so bench/ can time it and tests can pin it.
+// Rules of thumb encoded here: keyboard/browser tools before pixel clicks,
+// wait for the page to actually change instead of fixed sleeps, never guess
+// between two equally-good targets, never click a corner for a bad coord.
+
+const norm = (s) => String(s ?? '').toLowerCase()
+  .replace(/[’‘]/g, "'").replace(/[^a-z0-9]+/g, ' ').trim();
+
+// 0 = no match. Exact beats prefix beats word-start beats contains; shorter
+// candidates win ties inside a band (via the length penalty).
+function scoreLabel(candidate, query) {
+  const c = norm(candidate), q = norm(query);
+  if (!c || !q) return 0;
+  if (c === q) return 100;
+  const pen = Math.min(9, (c.length - q.length) / 12);
+  if (c.startsWith(q)) return 84 - pen;
+  if ((' ' + c).includes(' ' + q)) return 72 - pen;
+  if (c.includes(q)) return 56 - pen;
+  const words = q.split(' ');
+  if (words.length > 1 && words.every((w) => c.includes(w))) return 42;
+  return 0;
+}
+
+// Pick one control by label. Ambiguous (two equally good, far apart) and
+// stale entries are honest errors with candidates, not a guessed click.
+function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
+  const fresh = (list || []).filter((c) => c && (c.at == null || now - c.at <= maxAge));
+  const scored = fresh.map((c) => ({ c, s: scoreLabel(c.label, label) }))
+    .filter((x) => x.s >= 42).sort((a, b) => b.s - a.s);
+  if (!scored.length)
+    return { error: 'error: no control named "' + label + '" — look_again first' };
+  const [top, second] = scored;
+  if (second && second.s >= top.s - 2 &&
+      Math.hypot(second.c.x - top.c.x, second.c.y - top.c.y) > 15)
+    return { error: 'error: "' + label + '" is ambiguous: "' + top.c.label +
+      '" (' + top.c.x + ',' + top.c.y + ') and "' + second.c.label + '" (' +
+      second.c.x + ',' + second.c.y + ') — click by coordinates' };
+  return { control: top.c };
+}
+
+// Control list the model reads: drop junk, dedupe near-identical entries,
+// reading order (top-to-bottom, left-to-right), capped so it stays cheap.
+function cleanControls(list, cap = 80) {
+  const out = [];
+  for (const c of list || []) {
+    const label = String(c?.label ?? '').trim().slice(0, 80);
+    const x = Math.round(c?.x), y = Math.round(c?.y);
+    if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
+    if (out.some((o) => norm(o.label) === norm(label) &&
+        Math.hypot(o.x - x, o.y - y) < 14)) continue;
+    out.push({ label, x, y, ...(c.at ? { at: c.at } : {}) });
+  }
+  out.sort((a, b) => (Math.round(a.y / 24) - Math.round(b.y / 24)) || a.x - b.x);
+  return out.slice(0, cap);
+}
+
+// OmniParser icons merged under real controls: an icon on top of a known
+// control (or another icon) is a duplicate click target, drop it.
+function mergeIcons(controls, icons) {
+  const out = [...(controls || [])];
+  for (const icon of icons || []) {
+    if (!icon?.label || !(icon.x >= 0 && icon.x <= 999 && icon.y >= 0 && icon.y <= 999)) continue;
+    if (out.some((o) => Math.hypot(o.x - icon.x, o.y - icon.y) < 12)) continue;
+    out.push(icon);
+  }
+  return out;
+}
+
+const fingerprint = (list) =>
+  (list || []).map((c) => norm(c.label) + '@' + c.x + ',' + c.y).join(';');
+
+// Diff grid sized to the screen's aspect (a fixed 48x30 squashes ultrawide
+// and portrait), ~1440 cells either way.
+function gridFor(w, h) {
+  const cols = Math.max(16, Math.min(72, Math.round(Math.sqrt(1440 * w / Math.max(1, h)))));
+  return { cols, rows: Math.max(10, Math.round(1440 / cols)) };
+}
+
+// Compare two RGBA bitmaps of a cols x rows thumbnail. Returns the changed
+// fraction and a padded crop (fractions of the full screen, correct right/
+// bottom edges), or unchanged when only a cell or two flickered (clock,
+// cursor blink) so the caller can skip sending another picture.
+function diffBitmap(prev, cur, cols, rows, { threshold = 24, pad = 3 } = {}) {
+  if (!prev || !cur || prev.length !== cur.length)
+    return { changed: 1, frac: 1, crop: null, unchanged: false };
+  let minX = cols, minY = rows, maxX = -1, maxY = -1, changed = 0;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = (y * cols + x) * 4;
+    if (Math.abs(cur[i] - prev[i]) > threshold ||
+        Math.abs(cur[i + 1] - prev[i + 1]) > threshold ||
+        Math.abs(cur[i + 2] - prev[i + 2]) > threshold) {
+      changed++;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+  }
+  const frac = changed / (cols * rows);
+  if (changed <= 2) return { changed, frac, crop: null, unchanged: true };
+  const crop = {
+    x0: Math.max(0, minX - pad) / cols, y0: Math.max(0, minY - pad) / rows,
+    x1: Math.min(cols, maxX + 1 + pad) / cols, y1: Math.min(rows, maxY + 1 + pad) / rows,
+  };
+  const area = (crop.x1 - crop.x0) * (crop.y1 - crop.y0);
+  return { changed, frac, crop: area < 0.6 ? crop : null, unchanged: false };
+}
+
+// 0-999 model coord -> pixels. Invalid input is null (caller errors) instead
+// of silently clicking the top-left corner.
+function toPx(v, offset, size) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !(size > 0)) return null;
+  return offset + Math.round(Math.min(999, Math.max(0, n)) / 999 * (size - 1));
+}
+function fromPx(px, offset, size) {
+  if (!Number.isFinite(px) || !(size > 1)) return null;
+  return Math.round(Math.min(999, Math.max(0, (px - offset) / (size - 1) * 999)));
+}
+
+// Tile regions covering the work area exactly (odd widths: the right/bottom
+// region takes the extra pixel instead of leaving a 1px gap).
+function regions(layout, wa) {
+  const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
+  const rw = wa.width - hw, rh = wa.height - hh;
+  const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
+  const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
+  return {
+    quadrants: [tl, tr, bl, br],
+    halves: [[wa.x, wa.y, hw, wa.height], [wa.x + hw, wa.y, rw, wa.height]],
+    left: [[wa.x, wa.y, hw, wa.height]], right: [[wa.x + hw, wa.y, rw, wa.height]],
+    top: [[wa.x, wa.y, wa.width, hh]], bottom: [[wa.x, wa.y + hh, wa.width, rh]],
+    top_left: [tl], top_right: [tr], bottom_left: [bl], bottom_right: [br],
+    full: [[wa.x, wa.y, wa.width, wa.height]],
+  }[layout] || null;
+}
+
+// Settle before observing, per tool. Short because observe verifies (diff /
+// control fingerprint) and an unchanged screen earns one longer re-look in
+// main, instead of every action paying the worst case up front.
+const SETTLE = { click: 50, double_click: 80, triple_click: 80, right_click: 50,
+  middle_click: 50, click_named: 50, move: 0, type: 25, hotkey: 35,
+  press_key: 35, scroll: 70, drag_and_drop: 80, open_app: 320, navigate: 320,
+  tile_windows: 140, look_again: 0, wait: 0, browser_open: 0, browser_click: 0,
+  browser_type: 0, browser_read: 0 };
+function settleMs(name, mode) {
+  const scale = mode === 'deliberate' ? 2.2 : mode === 'fast' ? 0.45 : 1;
+  return Math.round((SETTLE[name] ?? 80) * scale);
+}
+
+// Different-method second try, appended to unchanged/not-found results so
+// the model switches approach instead of repeating the failed action.
+function retryHint(name, outcome) {
+  const hints = {
+    click: 'try click_named with its label, Tab to it and press Enter, or scroll it fully into view and click its centre',
+    click_named: 'look_again, then click by coordinates from the picture',
+    browser_click: 'browser_read to see the exact labels, then browser_click the exact text or use the keyboard (Tab/Enter)',
+    browser_type: 'click the field first, then type; or set_clipboard and paste with ctrl+v',
+    type: 'set_clipboard the text and paste with ctrl+v, or click the field and type again',
+    open_app: 'try the exe/binary name, or navigate to the web version',
+    scroll: 'press PageDown, or drag the scrollbar',
+    drag_and_drop: 'use cut/paste (ctrl+x, ctrl+v) or the app menu instead of dragging',
+  };
+  const what = outcome === 'unchanged'
+    ? 'That changed nothing on screen. If that was expected, say done; otherwise do not repeat it the same way — '
+    : 'That did not work — do not repeat it the same way; ';
+  return what + (hints[name] || 'look_again and try a different target or method') + '.';
+}
+
+// CDP target list cache: /json/list was fetched on every browser tool call.
+// Cache a few seconds, invalidate on error so a restarted Chrome is found.
+function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
+  let at = -1e9, value = null;
+  return {
+    async get() {
+      if (value && now() - at < ttl) return value;
+      value = await fetchList(); at = now();
+      return value;
+    },
+    invalidate() { value = null; at = -1e9; },
+  };
+}
+
+const ytSearchUrl = (q) =>
+  'https://www.youtube.com/results?search_query=' + encodeURIComponent(String(q ?? '')).replace(/%20/g, '+');
+
+// --- In-page JS for browser tools (one CDP eval, awaitPromise) ---
+// Click: scored match over visible+enabled controls, then wait in-page for
+// the DOM to change and go quiet (50ms) up to 400ms — fast pages return in
+// ~60ms with verification text, instead of a fixed 400ms sleep + second eval.
+function browserClickJs(label) {
+  return `(async()=>{const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const w=norm(${JSON.stringify(String(label ?? ''))});
+  if(!w)return 'error: no label given for browser_click';
+  const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
+    if(e.disabled||e.getAttribute('aria-disabled')==='true')return false;
+    if(e.closest('[aria-hidden="true"]'))return false;
+    const s=getComputedStyle(e);
+    return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
+  const name=e=>norm(e.getAttribute('aria-label')||e.innerText||e.value||e.title||'');
+  const score=c=>{if(!c)return 0;if(c===w)return 100;
+    const p=Math.min(9,(c.length-w.length)/12);
+    if(c.startsWith(w))return 84-p;
+    if((' '+c).includes(' '+w))return 72-p;
+    if(c.includes(w))return 56-p;
+    const ws=w.split(' ');return ws.length>1&&ws.every(x=>c.includes(x))?42:0;};
+  const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
+    .filter(vis).map(e=>({e,n:name(e),s:0})).map(o=>(o.s=score(o.n),o))
+    .filter(o=>o.s>=42)
+    .sort((a,b)=>b.s-a.s||(a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
+      -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height));
+  if(!els.length)return 'not found: '+${JSON.stringify(String(label ?? ''))};
+  const h=els[0].e,href=h.href||'';
+  h.scrollIntoView({block:'center'});
+  const before=location.href;
+  let mutated=false,lastMut=0;
+  const obs=new MutationObserver(()=>{mutated=true;lastMut=Date.now();});
+  obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+  h.focus&&h.focus();h.click();
+  if(h.hasAttribute('download')||h.target==='_blank'||
+      /\\.(pdf|zip|txt|csv|docx?|xlsx?|png|jpe?g|mp[34]|exe|dmg|deb)(\\?|$)/i.test(href))
+    return 'clicked '+els[0].n+(h.target==='_blank'?' (new tab)':' (download)');
+  if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:'))
+    return 'clicked '+els[0].n+' (navigating)';
+  // Wait for change + 35ms quiet; while the button is disabled / page is
+  // aria-busy (async post in flight) keep waiting so the verify text below
+  // shows the result, not the spinner. Caps keep a hung page from hanging us.
+  const changed=await new Promise(res=>{const t0=Date.now();
+    const tick=()=>{const busy=h.disabled||document.querySelector('[aria-busy="true"]');
+      const quietFor=Date.now()-Math.max(lastMut,t0);
+      if(location.href!==before)return res(true);
+      if(mutated&&!busy&&quietFor>=35)return res(true);
+      if(Date.now()-t0>(busy?1500:400))return res(mutated);
+      setTimeout(tick,15);};
+    setTimeout(tick,15);});
+  obs.disconnect();
+  const did=changed;
+  const pressed=h.getAttribute('aria-pressed')??h.getAttribute('aria-checked');
+  return 'clicked '+els[0].n+(pressed!=null?' (pressed='+pressed+')':'')+
+    (did?'':' (no page change seen)')+'\\n'+document.title+' | '+location.href+
+    '\\n'+document.body.innerText.slice(0,600);})()`;
+}
+
+// Type: scored field match (aria-label, label text, placeholder, name, id),
+// React-safe value set + input/change events, verified before returning.
+function browserTypeJs(field, text) {
+  return `(()=>{const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const w=norm(${JSON.stringify(String(field ?? ''))});
+  const text=${JSON.stringify(String(text ?? ''))};
+  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
+    ||e.isContentEditable)&&!e.disabled&&!e.readOnly;
+  const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
+    return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
+  let f=null;
+  if(w){const lab=e=>{const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]');
+      return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id,e.type].filter(Boolean).join(' '));};
+    const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
+      .filter(e=>editable(e)&&vis(e)).map(e=>{const n=lab(e);
+        const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:n.includes(w)?56:0;
+        return{e,s};}).filter(o=>o.s>=56).sort((a,b)=>b.s-a.s);
+    f=scored.length?scored[0].e:null;
+    if(!f)return 'not found: field '+${JSON.stringify(String(field ?? ''))};}
+  else f=editable(document.activeElement)?document.activeElement:null;
+  if(!f)return 'no field found — click the field first';
+  f.focus();f.scrollIntoView({block:'center'});
+  if(f.isContentEditable){document.execCommand('selectAll');
+    document.execCommand('insertText',false,text);}
+  else{const proto=f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto,'value').set.call(f,text);
+    f.dispatchEvent(new Event('input',{bubbles:true}));
+    f.dispatchEvent(new Event('change',{bubbles:true}));}
+  const got=String(f.value??f.innerText??'');
+  return got===text?'typed: '+got.slice(0,120)
+    :'error: field now holds "'+got.slice(0,80)+'", not the text sent';})()`;
+}
+
+const browserReadJs = (limit = 3000) =>
+  `document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,${Math.max(0, limit | 0)})`;
+
+module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
+  fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
+  retryHint, cdpTargetCache, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
