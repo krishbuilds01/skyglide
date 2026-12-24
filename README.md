@@ -82,7 +82,7 @@ Skydive does not have:
 - Hard Approve/Cancel gate before send / pay / delete / submit / install
 - Split-screen tiling: "split Chrome into 4" → quadrants
 - Routines & preferences remembered on-device, found by meaning
-- Free-quota meter (blue / yellow / red), one-tap updates on Mac
+- One-tap updates on Mac
 - Key in macOS Keychain, no server in between, **no telemetry**
 
 ## Skyglide vs Skydive
@@ -107,7 +107,6 @@ for $0:
 | Hard approve gate (in code) | ✅ | Timed review pause |
 | Split-screen tiling | ✅ quadrants/halves | ❌ |
 | Routines / memory | ✅ by meaning | ❌ |
-| Quota meter | ✅ blue/yellow/red | Usage meter |
 | Voice preview, cursor colours | ✅ | Pointer styles |
 | Browser DOM control | ✅ CDP, exact clicks | ❌ vision only |
 | Speed | Fast batches, diff frames | **Fastest — live video** |
@@ -147,7 +146,7 @@ charge you. Paste it into Skyglide only; it stays on your machine.
 
 Yes. `gemini-4-live` is on the Gemini API free tier, and on a no-billing
 project there is nothing to charge. Google's free limits apply and can
-change; the in-app quota meter warns you before you hit them. On the free
+change. On the free
 tier Google may use content to improve its products, so keep passwords and
 banking off screen while Skyglide runs.
 

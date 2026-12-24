@@ -161,21 +161,24 @@ struct PanelView: View {
                 }
                 divider
                 row("gauge.with.dots.needle.50percent", "Speed", speedMode.title, tint: Brand.deep, on: true) {
-                    Picker("", selection: $speedMode) {
-                        ForEach(SpeedMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    HStack(spacing: 0) {
+                        ForEach(SpeedMode.allCases, id: \.self) { mode in
+                            Button { speedMode = mode } label: {
+                                Text(mode.title)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(speedMode == mode ? .white : Color.secondary)
+                                    .frame(width: 56, height: 22)
+                                    .background(Capsule().fill(speedMode == mode ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear)))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 168)
+                    .padding(2)
+                    .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.35)))
                 }
                 divider
-                row("chart.bar.fill", "Free quota", "\(Int(agent.quotaLeft * 100))% left today (est.)", tint: Brand.deep, on: true) {
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.12)).frame(width: 104, height: 8)
-                        Capsule().fill(quotaColor).frame(width: 104 * agent.quotaLeft, height: 8)
-                    }
-                    .animation(.easeOut(duration: 0.4), value: agent.quotaLeft)
-                }
-                divider
-                row("cursorarrow.rays", "Cursor colour", cursorColor.title, tint: Brand.deep, on: true) {
+                row("cursorarrow.rays", "Cursor", cursorColor.title, tint: Brand.deep, on: true) {
                     HStack(spacing: 7) {
                         ForEach(CursorColor.allCases, id: \.self) { option in
                             Button { cursorColor = option } label: {
@@ -364,10 +367,6 @@ struct PanelView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var quotaColor: Color {
-        agent.quotaLeft > 0.5 ? .blue : agent.quotaLeft > 0.2 ? .yellow : .red
     }
 
     private var voiceDrawer: some View {

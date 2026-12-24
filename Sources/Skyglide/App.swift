@@ -120,21 +120,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                    below: button)
     }
 
-    /// Just the logo cursor in the menu bar: navy blob, white edge so it
-    /// reads on light and dark menu bars. No wake lines.
+    /// Just the cursor in the menu bar, as a template so macOS tints it.
     static func menuBarIcon() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            let path = PointerShape().path(in: CGRect(x: 2, y: 2, width: 14, height: 14)).cgPath
-            context.addPath(path)
-            context.setFillColor(NSColor(red: 0.0, green: 0.2, blue: 0.43, alpha: 1).cgColor)
+            context.addPath(PointerShape().path(in: CGRect(x: 3, y: 2, width: 12, height: 14)).cgPath)
             context.fillPath()
-            context.addPath(path)
-            context.setStrokeColor(NSColor.white.withAlphaComponent(0.85).cgColor)
-            context.setLineWidth(1)
-            context.strokePath()
             return true
         }
+        image.isTemplate = true
         image.accessibilityDescription = "Skyglide"
         return image
     }
