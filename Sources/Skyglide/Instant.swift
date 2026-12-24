@@ -33,6 +33,12 @@ enum Instant {
         "claude": "https://claude.ai", "gemini": "https://gemini.google.com",
         "perplexity": "https://www.perplexity.ai",
         "outlook": "https://outlook.live.com", "hotmail": "https://outlook.live.com",
+        "myntra": "https://www.myntra.com", "swiggy": "https://www.swiggy.com",
+        "zomato": "https://www.zomato.com", "hotstar": "https://www.hotstar.com",
+        "codeforces": "https://codeforces.com",
+        "hackerrank": "https://www.hackerrank.com",
+        "geeksforgeeks": "https://www.geeksforgeeks.org",
+        "gfg": "https://www.geeksforgeeks.org",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -150,11 +156,27 @@ enum Instant {
         "screenshot lo": ("save_screenshot", [:]),
         "desktop dikhao": ("show_desktop", [:]),
         "full screen karo": ("hotkey", ["keys": "ctrl+cmd+f"]),
+        "zoom reset": ("hotkey", ["keys": "cmd+0"]),
+        "reset zoom": ("hotkey", ["keys": "cmd+0"]),
+        "actual size": ("hotkey", ["keys": "cmd+0"]),
+        "max volume": ("system_key", ["key": "volume_up", "times": "16"]),
+        "volume full": ("system_key", ["key": "volume_up", "times": "16"]),
+        "full volume": ("system_key", ["key": "volume_up", "times": "16"]),
+        "max brightness": ("system_key", ["key": "brightness_up", "times": "16"]),
+        "brightness full": ("system_key", ["key": "brightness_up", "times": "16"]),
+        "full brightness": ("system_key", ["key": "brightness_up", "times": "16"]),
+        "aawaz band karo": ("system_key", ["key": "mute"]),
+        "tab kholo": ("hotkey", ["keys": "cmd+t"]),
+        "neeche jao": ("scroll", ["direction": "down"]),
+        "upar jao": ("scroll", ["direction": "up"]),
+        "gaana rok do": ("system_key", ["key": "play_pause"]),
+        "zoom bada karo": ("hotkey", ["keys": "cmd+="]),
+        "zoom chota karo": ("hotkey", ["keys": "cmd+-"]),
     ]
 
     private static let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
                    "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope",
-                   "mat", "nahi", "na"]
+                   "mat", "nahi", "na", "kya", "kyun", "kaise", "kab", "kaun"]
     /// "word " forms built once, not interpolated per segment check.
     private static let blockedPrefixes = blocked.map { $0 + " " }
 
@@ -180,7 +202,8 @@ enum Instant {
     private static let keyLabels: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
                                      "backspace", "delete", "up", "down", "left", "right"]
     private static let stopPhrases: Set<String> = ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
-         "ruk jao", "ruk", "band karo", "bas karo"]
+         "ruk jao", "ruk", "band karo", "bas karo", "ruko", "bas",
+         "stop karo", "cancel karo", "ruk ja"]
 
     private static let domain = try! NSRegularExpression(
         pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
@@ -242,7 +265,7 @@ enum Instant {
     /// whole partial, re-cleaning every segment was repeat work on the
     /// partial hot path (bench/cont5-mac.js).
     static func segmentIntent(cleaned raw: String, complete: Bool, opened: String = "") -> Intent? {
-        var seg = stripPrefixes(raw)
+        let seg = stripPrefixes(raw)
         guard !seg.isEmpty, !isBlocked(seg) else { return nil }
         // Exact commands first: "naya tab kholo" is a command, not an
         // open target named "naya tab".
@@ -296,6 +319,27 @@ enum Instant {
             // named, the segment ended, or two words are unmistakable.
             if where_ == nil, !complete, query.split(separator: " ").count < 2 { return nil }
             return search(query, where_ ?? (opened == "youtube" ? "youtube" : "google"))
+        }
+
+        // "youtube pe arijit chalao" / "arijit ka gaana chalao":
+        // verb last, YouTube search, same as "play … on youtube".
+        // Exact "gaana chalao" already fired as a command above.
+        if seg.hasPrefix("youtube pe ") || seg.hasPrefix("youtube par ") {
+            var query = String(seg.dropFirst(seg.hasPrefix("youtube pe ") ? 11 : 12))
+            for suffix in [" chalao", " search karo", " lagao"]
+            where query.hasSuffix(suffix) {
+                query = String(query.dropLast(suffix.count))
+            }
+            if !query.isEmpty { return search(query, "youtube") }
+            return nil
+        }
+        for suffix in [" youtube pe chalao", " youtube par chalao", " chalao"]
+        where seg.hasSuffix(suffix) {
+            let query = String(seg.dropLast(suffix.count))
+            if !query.isEmpty, !["gaana", "video", "music"].contains(query) {
+                return search(query, "youtube")
+            }
+            return nil
         }
 
         if seg.hasPrefix("play ") {
@@ -414,25 +458,35 @@ enum Instant {
             }
             if let latest { seg = String(seg[latest.lowerBound...]) }
         }
+        // Hinglish verb-last: "settings dabao", "save pe click karo".
+        // Pre-move only, same as every clickCandidate.
+        for suffix in [" pe click karo", " par click karo", " click karo",
+                       " dabao", " dabado"]
+        where seg.hasSuffix(suffix) {
+            return cleanLabel(String(seg.dropLast(suffix.count)))
+        }
         for verb in clickVerbForms where seg.hasPrefix(verb) {
-            var label = String(seg.dropFirst(verb.count))
-            for prefix in ["the ", "on the ", "on "] where label.hasPrefix(prefix) {
-                label = String(label.dropFirst(prefix.count))
-            }
-            var stripped = true
-            while stripped {
-                stripped = false
-                for suffix in labelSuffixes
-                where label.hasSuffix(suffix) {
-                    label = String(label.dropLast(suffix.count))
-                    stripped = true
-                }
-            }
-            guard !label.isEmpty, !keyLabels.contains(label),
-                  label.split(separator: " ").count <= 4 else { return nil }
-            return label
+            return cleanLabel(String(seg.dropFirst(verb.count)))
         }
         return nil
+    }
+
+    private static func cleanLabel(_ raw: String) -> String? {
+        var label = raw
+        for prefix in ["the ", "on the ", "on "] where label.hasPrefix(prefix) {
+            label = String(label.dropFirst(prefix.count))
+        }
+        var stripped = true
+        while stripped {
+            stripped = false
+            for suffix in labelSuffixes where label.hasSuffix(suffix) {
+                label = String(label.dropLast(suffix.count))
+                stripped = true
+            }
+        }
+        guard !label.isEmpty, !keyLabels.contains(label),
+              label.split(separator: " ").count <= 4 else { return nil }
+        return label
     }
 
     /// Bare stop while working = barge-in, not a task for the model.
@@ -454,7 +508,12 @@ enum Instant {
         let appKey = "open_app:\(clean(call.args["name"] as? String ?? ""))"
         let rawURL = call.args["url"] as? String ?? ""
         let url = rawURL.hasSuffix("/") ? String(rawURL.dropLast()) : rawURL
-        let parsedURL = URL(string: url)
+        // Host/path/query by string scan, once: URL(string:) +
+        // URLComponents per fired key per model call re-parsed the
+        // same address for every entry in the map (bench/cont7-mac.js).
+        let callHost = host(of: url)
+        let callPath = path(of: url)
+        let callQuery = queryValue(of: url)
         for (key, at) in fired where now.timeIntervalSince(at) <= 20 {
             // Reversible command fired instantly; the model repeating the
             // same tool+arg (hotkey cmd+w, scroll down, go_back) is a dupe.
@@ -468,22 +527,60 @@ enum Instant {
             if key == "nav:\(url)" { return true }
             if key.hasPrefix("search:") {
                 let query = key.split(separator: ":").dropFirst(2).joined(separator: ":")
-                if let components = URLComponents(string: url),
-                   let got = components.queryItems?.first(
-                       where: { $0.name == "search_query" || $0.name == "q" })?.value,
-                   clean(got) == query { return true }
+                if let got = callQuery, clean(got) == query { return true }
             }
             // Model reopening the site we just opened: a landing path
             // (/feed, /home) is a repeat, a deep link (/watch?v=…) is
             // the actual destination and must still run.
-            if key.hasPrefix("nav:"),
-               let parsed = parsedURL, let host = parsed.host,
-               host == URL(string: String(key.dropFirst(4)))?.host,
-               ["", "/", "/feed", "/home", "/index.html"].contains(parsed.path) {
+            if key.hasPrefix("nav:"), let callHost,
+               callHost == host(of: String(key.dropFirst(4))),
+               ["", "/", "/feed", "/home", "/index.html"].contains(callPath) {
                 return true
             }
         }
         return false
+    }
+
+    private static func host(of url: String) -> String? {
+        guard let scheme = url.range(of: "://") else { return nil }
+        let rest = url[scheme.upperBound...]
+        let end = rest.firstIndex(where: { "/?#".contains($0) }) ?? rest.endIndex
+        var host = rest[..<end]
+        if let at = host.lastIndex(of: "@") { host = host[host.index(after: at)...] }
+        if let colon = host.lastIndex(of: ":"),
+           host[host.index(after: colon)...].allSatisfy(\.isNumber) {
+            host = host[..<colon]
+        }
+        return host.isEmpty ? nil : host.lowercased()
+    }
+
+    private static func path(of url: String) -> String {
+        guard let scheme = url.range(of: "://") else { return "" }
+        let rest = url[scheme.upperBound...]
+        guard let slash = rest.firstIndex(of: "/") else { return "" }
+        let tail = rest[slash...]
+        let end = tail.firstIndex(where: { "?#".contains($0) }) ?? tail.endIndex
+        return String(tail[..<end])
+    }
+
+    private static func queryValue(of url: String) -> String? {
+        for name in ["search_query=", "q="] {
+            var searchFrom = url.startIndex
+            while let range = url.range(of: name, range: searchFrom..<url.endIndex) {
+                let before = range.lowerBound == url.startIndex
+                    ? nil : url[url.index(before: range.lowerBound)]
+                if before == "?" || before == "&" {
+                    let tail = url[range.upperBound...]
+                    let end = tail.firstIndex(where: { "&#".contains($0) })
+                        ?? tail.endIndex
+                    let raw = String(tail[..<end])
+                        .replacingOccurrences(of: "+", with: " ")
+                    return raw.removingPercentEncoding ?? raw
+                }
+                searchFrom = range.upperBound
+            }
+        }
+        return nil
     }
 
     // Async tool contract (Gemini Live, Lane 1): mutating tools BLOCKING

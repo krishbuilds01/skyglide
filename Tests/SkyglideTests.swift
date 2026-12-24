@@ -1357,3 +1357,108 @@ import Testing
                                 candidates: candidates) == nil)
     }
 }
+
+@Suite struct Cont7Tests {
+    @Test func newSitesAndCommands() {
+        #expect(Instant.parseIntents("open myntra").first?.args["url"]
+                == "https://www.myntra.com")
+        #expect(Instant.parseIntents("open hotstar").first?.args["url"]
+                == "https://www.hotstar.com")
+        #expect(Instant.parseIntents("gfg kholo").first?.args["url"]
+                == "https://www.geeksforgeeks.org")
+        #expect(Instant.parseIntents("zoom reset").first?.args["keys"] == "cmd+0")
+        #expect(Instant.parseIntents("max volume").first?.args["times"] == "16")
+        #expect(Instant.parseIntents("brightness full").first?.args["key"]
+                == "brightness_up")
+        #expect(Instant.parseIntents("aawaz band karo").first?.args["key"] == "mute")
+        #expect(Instant.parseIntents("tab kholo").first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("neeche jao").first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("zoom bada karo").first?.args["keys"] == "cmd+=")
+    }
+
+    @Test func hinglishPlayAndClick() {
+        let play = Instant.parseIntents("arijit ka gaana chalao").first
+        #expect(play?.tool == "browser_open")
+        #expect(play?.args["url"]?.contains("youtube.com/results") == true)
+        #expect(play?.args["url"]?.contains("arijit") == true)
+        #expect(Instant.parseIntents("youtube pe lofi chalao").first?.args["url"]?
+            .contains("search_query=lofi") == true)
+        // Generic or exact-command forms do not become searches.
+        #expect(Instant.parseIntents("gaana chalao").first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("video chalao").isEmpty)
+        #expect(Instant.clickCandidate("settings dabao") == "settings")
+        #expect(Instant.clickCandidate("save pe click karo") == "save")
+        #expect(Instant.clickCandidate("click the save button") == "save")
+        #expect(Instant.isStop("ruko"))
+        #expect(Instant.isStop("stop karo"))
+        // Hinglish question does not fire an open.
+        #expect(Instant.parseIntents("kya open karu").isEmpty)
+    }
+
+    @Test func dupeStringScanParity() {
+        let now = Date()
+        func call(_ url: String) -> ToolCall {
+            ToolCall(id: "t", name: "browser_open", args: ["url": url])
+        }
+        let nav = ["nav:https://www.youtube.com": now]
+        #expect(Instant.isDupe(call("https://www.youtube.com/feed"),
+                               fired: nav, now: now))
+        #expect(!Instant.isDupe(call("https://www.youtube.com/watch?v=abc"),
+                                fired: nav, now: now))
+        #expect(!Instant.isDupe(call("https://music.youtube.com/feed"),
+                                fired: nav, now: now))
+        let search = ["search:youtube:mr beast": now]
+        #expect(Instant.isDupe(
+            call("https://www.youtube.com/results?search_query=mr+beast"),
+            fired: search, now: now))
+        #expect(!Instant.isDupe(
+            call("https://www.youtube.com/results?search_query=other"),
+            fired: search, now: now))
+    }
+
+    @Test func endpointDangerousChunkCDP() {
+        #expect(Endpoint.score("open chrome and") < 0.3)
+        #expect(Endpoint.score("youtube khol do") > 0.8)
+        #expect(Endpoint.score("scroll down") == 0.85)
+        #expect(Endpoint.score("open youtube and scroll") == 0.7)
+        #expect(Tiers.isDangerous("Unsubscribe"))
+        #expect(Tiers.isDangerous("please empty trash now"))
+        #expect(!Tiers.isDangerous("Deleted items"))
+        #expect(!Tiers.isDangerous("Notification settings"))
+        let lines = ["[0] StaticText hello", "[1] Button Save",
+                     "[2] MenuBarItem File", "[3] Button Cancel"]
+        let chunk = Observation.chunk(lines, budget: 1000)
+        #expect(chunk.kept == ["[1] Button Save", "[3] Button Cancel",
+                                "[2] MenuBarItem File", "[0] StaticText hello"])
+        #expect(chunk.omitted == 0)
+        let read = "Title | https://example.com\nbody\nClickable: Home | Save | Mute"
+        #expect(CDPDiff.labels(in: read) == ["Home", "Save", "Mute"])
+        #expect(CDPDiff.url(in: read) == "https://example.com")
+        #expect(Programmatic.route("microphone settings") != nil)
+        #expect(Programmatic.route("wi fi") != nil)
+    }
+
+    @Test func cacheKeyFastPathAndWarm() {
+        #expect(Toolbox.cacheKey("save") == "save")
+        #expect(Toolbox.cacheKey("sign in") == "sign in")
+        #expect(Toolbox.cacheKey("Settings") == "setting")
+        #expect(Toolbox.cacheKey("Downloads") == "download")
+        #expect(Toolbox.cacheKey("star") == "favorite")
+        #expect(Toolbox.cacheKey("Save…") == "save")
+        #expect(Toolbox.cacheKey("news") == "news")
+        #expect(!Toolbox.wantsBrowser("display settings"))
+        #expect(Toolbox.wantsBrowser("open youtube"))
+        #expect(Toolbox.wantsBrowser("youtube.com kholo"))
+        #expect(Toolbox.wantsBrowser("gaana chalao"))
+    }
+
+    @Test func classifyLiteralParity() {
+        #expect(LiveFailure.classify("API key not valid") == .invalidKey)
+        #expect(LiveFailure.classify("resource_exhausted") == .billing)
+        #expect(LiveFailure.classify("free-tier limit") == .billing)
+        #expect(LiveFailure.classify("freetier limit") == .billing)
+        #expect(LiveFailure.classify("rate limit hit") == .rateLimited)
+        #expect(LiveFailure.classify("503 unavailable") == .unavailable)
+        #expect(LiveFailure.classify("weird close") == .unknown)
+    }
+}

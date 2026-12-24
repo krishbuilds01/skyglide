@@ -51,13 +51,25 @@ struct LiveFailure: Error {
     }
 
     static func classify(_ raw: String) -> Kind {
+        // Literal contains, same precedence: five regexes compiled
+        // from scratch on every close to match fixed phrases.
         let text = raw.lowercased()
-        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
-        if has("api[ _]key not valid|invalid api key|api_key_invalid|api key expired|api key not found|unauthenticated|invalid authentication|unregistered callers") { return .invalidKey }
-        if has("response modalit") { return .modalityRefused }
-        if has("rate limit|too many requests|per minute|requests per") { return .rateLimited }
-        if has("quota|resource[ _]exhausted|billing|credits|prepayment|free[ _-]?tier|paid[ _-]?tier|429") { return .billing }
-        if has("unavailable|internal error|try again later|deadline|503|500") { return .unavailable }
+        func has(_ phrases: [String]) -> Bool {
+            phrases.contains(where: text.contains)
+        }
+        if has(["api key not valid", "api_key not valid", "invalid api key",
+                "api_key_invalid", "api key expired", "api key not found",
+                "unauthenticated", "invalid authentication",
+                "unregistered callers"]) { return .invalidKey }
+        if has(["response modalit"]) { return .modalityRefused }
+        if has(["rate limit", "too many requests", "per minute",
+                "requests per"]) { return .rateLimited }
+        if has(["quota", "resource exhausted", "resource_exhausted",
+                "billing", "credits", "prepayment", "free tier",
+                "free-tier", "free_tier", "freetier", "paid tier",
+                "paid-tier", "paid_tier", "paidtier", "429"]) { return .billing }
+        if has(["unavailable", "internal error", "try again later",
+                "deadline", "503", "500"]) { return .unavailable }
         return .unknown
     }
 }

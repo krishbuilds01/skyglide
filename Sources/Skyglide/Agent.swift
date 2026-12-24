@@ -66,6 +66,9 @@ final class Agent: ObservableObject {
     private var modelClock: OSSignpostIntervalState?
     /// Fast-path fires (key -> when), for deduping the model's repeat.
     private var instantFired: [String: Date] = [:]
+    /// Search fire times for the growing-query cap: counting them
+    /// filtered the whole fired map per search intent per partial.
+    private var searchFiredAt: [Date] = []
     private var instantCount = 0
     private var running: [ToolCall] = []
     private var worker: Task<Void, Never>?
@@ -872,9 +875,11 @@ final class Agent: ObservableObject {
         for intent in Instant.parseIntents(partial, cleaned: cleaned)
         where instantFired[intent.key].map({ now.timeIntervalSince($0) > 20 }) ?? true {
             // A growing search query refires as it grows, but cap it.
-            if intent.key.hasPrefix("search:"),
-               instantFired.filter({ $0.key.hasPrefix("search:")
-                   && now.timeIntervalSince($0.value) <= 20 }).count >= 3 { continue }
+            if intent.key.hasPrefix("search:") {
+                searchFiredAt.removeAll { now.timeIntervalSince($0) > 20 }
+                if searchFiredAt.count >= 3 { continue }
+                searchFiredAt.append(now)
+            }
             instantFired[intent.key] = now
             instantCount += 1
             log.info("instant \(intent.key, privacy: .public)")

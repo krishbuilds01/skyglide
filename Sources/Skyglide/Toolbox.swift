@@ -157,6 +157,10 @@ final class Toolbox {
     /// Cache key for click_named: "Save…" is "save", an icon-only "✕"
     /// is "close" (shared/perf.js norm parity), spaces collapse.
     nonisolated static func cacheKey(_ label: String) -> String {
+        // Already a key ("save", "sign in"): one utf8 scan instead
+        // of trim + scalar filter + lowercased + split/join + fold
+        // split/map/join, per element per observe (bench/cont7-mac.js).
+        if isAlreadyCacheKey(label) { return label }
         var key = label.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\u{FE0F}", with: "")
         // Skin-tone modifiers: 👍🏽 is the 👍 button (JS norm parity).
@@ -188,6 +192,33 @@ final class Toolbox {
                 .trimmingCharacters(in: .whitespaces)
         }
         return fold(key)
+    }
+
+    private nonisolated static func isAlreadyCacheKey(_ label: String) -> Bool {
+        guard !label.isEmpty, glyphs[label] == nil, synonyms[label] == nil
+        else { return false }
+        var wordLength = 0
+        var previousWasSpace = true // also rejects a leading space
+        var lastByte: UInt8 = 0
+        for byte in label.utf8 {
+            switch byte {
+            case 32:
+                if previousWasSpace { return false }
+                // A word ending in "s" may plural-fold; not clean.
+                if lastByte == 115, wordLength > 3 { return false }
+                previousWasSpace = true
+                wordLength = 0
+            case 97...122, 48...57, 45: // a-z 0-9 -
+                previousWasSpace = false
+                wordLength += 1
+            default:
+                return false
+            }
+            lastByte = byte
+        }
+        if previousWasSpace { return false } // trailing space
+        if lastByte == 115, wordLength > 3 { return false }
+        return true
     }
 
     private nonisolated static let textOnlyRoles: Set<String> = ["StaticText", "Image", "Text"]
@@ -437,8 +468,7 @@ final class Toolbox {
         // Speculative prefetch during speech: a browser-bound partial
         // warms the CDP socket in parallel with the sentence.
         let lower = preCleaned ?? text.lowercased()
-        if ["chrome", "browser", "youtube", "google", "search", "website", "play"]
-            .contains(where: lower.contains) { Browser.warm() }
+        if Self.wantsBrowser(lower) { Browser.warm() }
         guard !busy, let label = Instant.clickCandidate(text, cleaned: preCleaned),
               let hit = resolveCached(label, allowPrefix: true) else { return }
         let centre = Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds)
@@ -454,6 +484,26 @@ final class Toolbox {
         premove = (label, pointer, target)
         computer.retarget(to: target)
         schedulePremoveReturn()
+    }
+
+    /// Whole words only: substring matching warmed Chrome on
+    /// "display settings" ("play" inside display) and scanned the
+    /// partial seven times to do it.
+    nonisolated static func wantsBrowser(_ cleaned: String) -> Bool {
+        let warm: Set<Substring> = ["chrome", "browser", "youtube", "google",
+            "search", "website", "play", "gaana", "video"]
+        // Manual word scan, no split array per partial.
+        var wordStart: String.Index?
+        for index in cleaned.indices {
+            let c = cleaned[index]
+            if c.isLetter || c.isNumber {
+                if wordStart == nil { wordStart = index }
+            } else if let start = wordStart {
+                if warm.contains(cleaned[start..<index]) { return true }
+                wordStart = nil
+            }
+        }
+        return wordStart.map { warm.contains(cleaned[$0...]) } ?? false
     }
 
     private func schedulePremoveReturn() {

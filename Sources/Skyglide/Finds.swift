@@ -40,11 +40,15 @@ enum Endpoint {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return 0 }
         if let last = trimmed.last, ".!?".contains(last) { return 0.95 }
-        let words = Instant.clean(trimmed).split(separator: " ").map(String.init)
-        guard let last = words.last else { return 0 }
+        // Last word + a space count, not split/map of every word:
+        // only the ending and "two words or fewer" are read here.
+        let cleaned = Instant.clean(trimmed)
+        guard !cleaned.isEmpty else { return 0 }
+        let last = cleaned.lastIndex(of: " ")
+            .map { String(cleaned[cleaned.index(after: $0)...]) } ?? cleaned
         if dangling.contains(last) { return 0.1 }
         if completeEndings.contains(last) { return 0.85 }
-        if words.count <= 2 { return 0.55 }
+        if cleaned.filter({ $0 == " " }).count <= 1 { return 0.55 }
         return 0.7
     }
 
@@ -133,12 +137,16 @@ enum Tiers {
     private static let dangerousLabels: Set<String> = [
         "send", "pay", "buy", "checkout", "place order", "submit",
         "post", "delete", "transfer", "purchase", "confirm payment",
-        "empty trash", "erase", "factory reset",
+        "empty trash", "erase", "factory reset", "unsubscribe",
     ]
-    /// "label " / " label" / " label " per dangerous label, built once:
-    /// interpolating all three per label per click was repeat allocation.
-    private static let dangerousForms: [(String, String, String)] =
-        dangerousLabels.map { ($0 + " ", " " + $0, " " + $0 + " ") }
+    /// Whole-word / whole-phrase sets: checking 14 labels x 3 affix
+    /// forms (42 prefix/suffix/contains scans) per click to answer
+    /// "is a dangerous word in here" was repeat work. One split,
+    /// word + bigram lookup, same whole-word meaning.
+    private static let dangerousWords: Set<String> =
+        Set(dangerousLabels.filter { !$0.contains(" ") })
+    private static let dangerousPhrases: Set<String> =
+        Set(dangerousLabels.filter { $0.contains(" ") })
     private static let neverScript = [
         "do shell script", "doshellscript", "rm -rf", "shutdown",
         "restart", "keychain", "security delete", "diskutil erase",
@@ -160,10 +168,11 @@ enum Tiers {
     static func isDangerous(_ label: String) -> Bool {
         let label = Instant.clean(label)
         if dangerousLabels.contains(label) { return true }
-        return dangerousForms.contains {
-            label.hasPrefix($0.0) || label.hasSuffix($0.1)
-                || label.contains($0.2)
-        }
+        let words = label.split(separator: " ").map(String.init)
+        if words.contains(where: dangerousWords.contains) { return true }
+        guard words.count > 1 else { return false }
+        return zip(words, words.dropFirst())
+            .contains { dangerousPhrases.contains($0 + " " + $1) }
     }
 
     static func classify(_ call: ToolCall, frontApp: String = "") -> Tier {
@@ -251,15 +260,13 @@ enum Observation {
             if rest.hasPrefix("MenuBarItem") { return 1 }
             return 0
         }
-        // Rank once per line, not once per sort comparison
-        // (bench/cont4-mac.js: 3.5x on 88 lines).
-        let ordered = lines.enumerated()
-            .map { (rank: rank($0.element), offset: $0.offset, line: $0.element) }
-            .sorted { ($0.rank, $0.offset) < ($1.rank, $1.offset) }
+        // Three ranks only: partition in order, no sort at all
+        // (bench/cont7-mac.js). Stable, so in-rank order is kept.
+        var buckets: [[String]] = [[], [], []]
+        for line in lines { buckets[rank(line)].append(line) }
         var kept: [String] = []
         var used = 0
-        for entry in ordered {
-            let line = entry.line
+        for line in buckets[0] + buckets[1] + buckets[2] {
             if used + line.count > budget, !kept.isEmpty { continue }
             kept.append(line)
             used += line.count + 1
@@ -275,15 +282,32 @@ enum Observation {
 enum CDPDiff {
     static func labels(in readOutput: String) -> [String] {
         guard let range = readOutput.range(of: "Clickable: ") else { return [] }
-        return readOutput[range.upperBound...]
-            .components(separatedBy: " | ")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        // Substring walk: components + trim + filter copied every
+        // label twice on every browser_read.
+        var out: [String] = []
+        var rest = readOutput[range.upperBound...]
+        while true {
+            let cut = rest.range(of: " | ")
+            var piece = cut.map { rest[..<$0.lowerBound] } ?? rest
+            while piece.first == " " || piece.first == "\t" { piece = piece.dropFirst() }
+            while piece.last == " " || piece.last == "\t" || piece.last == "\n" {
+                piece = piece.dropLast()
+            }
+            if !piece.isEmpty { out.append(String(piece)) }
+            guard let cut else { break }
+            rest = rest[cut.upperBound...]
+        }
+        return out
     }
 
     static func url(in readOutput: String) -> String {
-        readOutput.split(separator: "\n").first?
-            .components(separatedBy: " | ").last ?? ""
+        // First line, last " | " field: splitting the whole read
+        // (every line, every field) to read one URL was waste.
+        let lineEnd = readOutput.firstIndex(of: "\n") ?? readOutput.endIndex
+        let line = readOutput[..<lineEnd]
+        guard let cut = line.range(of: " | ", options: .backwards)
+        else { return String(line) }
+        return String(line[cut.upperBound...])
     }
 
     /// Nil when a diff would not save anything (new page, big churn):
@@ -357,6 +381,10 @@ enum Programmatic {
         "users": "com.apple.Users-Groups-Settings.extension",
         "software update": "com.apple.Software-Update-Settings.extension",
         "update": "com.apple.Software-Update-Settings.extension",
+        "wi fi": "com.apple.wifi-settings-extension",
+        "mic": "com.apple.settings.PrivacySecurity.extension",
+        "microphone": "com.apple.settings.PrivacySecurity.extension",
+        "camera": "com.apple.settings.PrivacySecurity.extension",
     ]
 
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
