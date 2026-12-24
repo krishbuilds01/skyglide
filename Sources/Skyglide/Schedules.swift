@@ -131,7 +131,15 @@ enum Schedules {
         "baeesve": "22", "teeesve": "23", "chaubeesve": "24",
         "pachcheesve": "25", "chhabbeesve": "26",
         "sattaeesve": "27", "atthaeesve": "28",
-        "unteesve": "29", "teesve": "30", "ikteesve": "31"]
+        "unteesve": "29", "teesve": "30", "ikteesve": "31",
+        // Va forms past twelve, said whole too.
+        "terahva": "13", "chaudahva": "14", "pandrahva": "15",
+        "solahva": "16", "satrahva": "17", "atharahva": "18",
+        "unneesva": "19", "beesva": "20", "ikkeesva": "21",
+        "baeesva": "22", "teeesva": "23", "chaubeesva": "24",
+        "pachcheesva": "25", "chhabbeesva": "26", "sattaeesva": "27",
+        "atthaeesva": "28", "unteesva": "29", "teesva": "30",
+        "ikteesva": "31"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
@@ -152,7 +160,12 @@ enum Schedules {
         "dupahr": "afternoon",
         // Prabhat/godhuli/raatri, said plainly.
         "prabhat": "morning", "godhuli": "evening",
-        "raatri": "night"]
+        "raatri": "night",
+        // Pratah/madhyahna/sayam/nisha, said plainly.
+        "pratah": "morning", "usha": "morning",
+        "madhyahna": "afternoon", "aparahna": "afternoon",
+        "sayam": "evening", "saayam": "evening",
+        "nisha": "night"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -172,7 +185,10 @@ enum Schedules {
         "shukra", "shani",
         // Waar spelling: "har somwaar subah 9".
         "raviwaar", "somwaar", "mangalwaar", "budhwaar",
-        "guruwaar", "shukrawaar", "shaniwaar"]
+        "guruwaar", "shukrawaar", "shaniwaar",
+        // Itvaar/peer/juma, said plainly all week.
+        "itvaar", "itvar", "aitvaar", "peer",
+        "jumeraat", "juma"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -185,7 +201,9 @@ enum Schedules {
         "guru": 5, "shukra": 6, "shani": 7,
         "raviwaar": 1, "somwaar": 2, "mangalwaar": 3,
         "budhwaar": 4, "guruwaar": 5, "shukrawaar": 6,
-        "shaniwaar": 7]
+        "shaniwaar": 7,
+        "itvaar": 1, "itvar": 1, "aitvaar": 1, "peer": 2,
+        "jumeraat": 5, "juma": 6]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
