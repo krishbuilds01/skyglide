@@ -36,17 +36,21 @@ jobs:
         run: |
           version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" scripts/Info.plist)
           tag="v$version"
-          notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac and Windows.
+          notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac, Windows and Linux. Talk. It clicks. For $0.
 
           **Which download?**
           - **Mac, Apple Silicon (M1–M4):** \`Skyglide-$version-macOS-Apple-Silicon.dmg\`
           - **Mac, Intel:** \`Skyglide-$version-macOS-Intel.dmg\`
           - **Windows 64-bit:** \`Skyglide-Windows-$version-64bit.exe\`
           - **Windows 32-bit:** \`Skyglide-Windows-$version-32bit.exe\`
+          - **Linux (any distro):** \`Skyglide-Linux-$version-x86_64.AppImage\`
+          - **Linux Debian/Ubuntu:** \`Skyglide-Linux-$version-amd64.deb\`
 
           **Mac:** download the DMG for your chip, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\", and talk. Needs macOS 14 or later.
 
           **Windows:** download the EXE for your Windows (64-bit or 32-bit) and run it — portable, nothing to install. SmartScreen warns because it is unsigned: More info → Run anyway. Paste your free Gemini key, hit Connect, and talk. Alt+Shift+Space toggles the panel; turn on \"Hey Skyglide\" in the panel for the wake word. Needs Windows 10/11.
+
+          **Linux:** AppImage (chmod +x, then run) or the .deb (pulls in xdotool + wmctrl). Best on an X11 session — on Wayland only XWayland apps respond to clicks yet, and there is no wake word on Linux yet: use Connect or Alt+Shift+Space to type. Local LLM hybrid (Ollama) works typed and offline.
 
           You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached)."
           gh release create "$tag" dist/*.dmg --title "Skyglide $tag" --notes "$notes" || gh release upload "$tag" dist/*.dmg --clobber

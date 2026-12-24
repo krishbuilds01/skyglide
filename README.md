@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/cover-v3-actual-logo.png" width="720" alt="Skyglide — free hands-free voice AI agent for Mac and Windows">
+<img src="docs/cover-v3-actual-logo.png" width="720" alt="Skyglide — free hands-free voice AI agent for Mac, Windows and Linux">
 
 # Skyglide
 
@@ -18,6 +18,7 @@ API key.
 [![Download](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20free&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#download)
 [![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows)](#download)
+[![Linux](https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black)](#download)
 [![Gemini Live free tier](https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white)](#is-it-really-free)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Repo visits](https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c)](https://github.com/krishbuilds01/skyglide)
@@ -41,7 +42,7 @@ Skydive does not have:
 - 🎙️ **True hands-free** — "Hey Skyglide" wake word, on-device. No holding
   keys down while you talk
 - 🖥️ **Every computer** — Mac Apple Silicon **and Intel**, Windows
-  **64-bit and 32-bit**
+  **64-bit and 32-bit**, and **Linux** (AppImage + deb)
 - ✍️ **Canvas** — writes and labels anywhere on screen, many boards at
   once, in colour; text fades after reading time
 - 🧠 **It remembers** — teach it routines once; recall them by meaning,
@@ -54,6 +55,7 @@ Skydive does not have:
 **Talk & control**
 - Wake word "Hey Skyglide" (opt-in, on-device, mic off when disconnected)
 - Real-time two-way voice (`gemini-4-live`), 6 voices with ▶ preview
+  (loads once, then plays instantly)
 - Voice replies and Screen text as independent toggles — hear it, read it,
   both, or neither
 - Floating type box (`Option+Shift+Space` Mac, `Alt+Shift+Space` Windows)
@@ -91,6 +93,8 @@ Skydive does not have:
 - Demo mode: a safe scripted tour on your screen, touches nothing
 - File tools on every platform: list/find/move/trash/read directly,
   never overwrites, trash is recoverable and undoable
+- Local LLM hybrid on Windows + Linux: typed mode via Ollama or any
+  OpenAI-compatible server — offline, no key (see below)
 - One-tap updates on Mac
 - Key in macOS Keychain, no server in between, **no telemetry**
 
@@ -110,7 +114,7 @@ for $0:
 | Wake word | ✅ "Hey Skyglide", hands-free | ❌ |
 | Mac | ✅ Apple Silicon **+ Intel**, macOS 14+ | macOS 26+, paid plan |
 | Windows | ✅ **64-bit + 32-bit** | ✅ paid plan |
-| Linux | ✅ AppImage + deb (preview) | ❌ |
+| Linux | ✅ AppImage + deb | ❌ |
 | Local LLM (offline, typed) | ✅ Ollama / OpenAI-compatible | ❌ |
 | Voice replies + screen text toggles | ✅ independent | Screen text mainly |
 | Canvas annotations, colours | ✅ many at once | ✅ |
@@ -139,7 +143,8 @@ Pick your file from [Releases](https://github.com/krishbuilds01/skyglide/release
 | Mac, Intel | `Skyglide-<version>-macOS-Intel.dmg` |
 | Windows 64-bit (most PCs) | `Skyglide-Windows-<version>-64bit.exe` |
 | Windows 32-bit | `Skyglide-Windows-<version>-32bit.exe` |
-| Linux x86_64 | `Skyglide-Linux-<version>-x86_64.AppImage` or `.deb` |
+| Linux x86_64 (any distro) | `Skyglide-Linux-<version>-x86_64.AppImage` |
+| Linux Debian/Ubuntu | `Skyglide-Linux-<version>-amd64.deb` |
 
 **Mac:** drag Skyglide into Applications and open it. Not notarized, so
 first launch: right-click → **Open**, or System Settings → Privacy &
@@ -157,7 +162,7 @@ Mouse/keyboard control needs `xdotool` and tiling needs `wmctrl`
 Wayland windows won't respond to clicks yet. No wake word on Linux yet;
 use Connect or `Alt+Shift+Space` to type.
 
-**Local LLM hybrid (Linux):** pick the brain in the panel — Gemini Live
+**Local LLM hybrid (Windows + Linux):** pick the brain in the panel — Gemini Live
 (voice), Local LLM (typed), or Hybrid (talk to Gemini, type for the local
 model). Local talks to [Ollama](https://ollama.com) at
 `http://127.0.0.1:11434` or any OpenAI-compatible server; use a vision
@@ -218,6 +223,72 @@ on X11, or ffmpeg). Mac needs Accessibility + Screen Recording permission
 for the app running the server. ⚠️ Whoever can call these tools can click
 and type as you — only connect clients you trust.
 
+## Say this
+
+| You say | Skyglide does |
+|---|---|
+| "Hey Skyglide, open YouTube and play some lofi" | Opens the browser, searches, plays it |
+| "Split Chrome into 4" | Tiles the window into quadrants |
+| "Show me where Export is — don't click, teach me" | Guide mode: points, labels, explains |
+| "Write the steps on my screen" | Canvas annotations, in colour, many at once |
+| "What does that small text say?" | Region zoom: crops and upscales just that part |
+| "Every weekday at 9, run my morning routine" | Scheduled routine, remembered on-device |
+| "Undo that" | Reverses typed text / clipboard / file moves where possible |
+| "Stop" | Stops instantly (or hit Esc, or grab the mouse) |
+
+## Privacy, honestly
+
+- **No Skyglide server.** The app talks directly from your computer to
+  Google's Gemini API with *your* free key. Your key stays on your
+  machine, encrypted at rest (macOS Keychain, Windows DPAPI, Linux
+  keyring).
+- **When connected, your voice and screenshots go to Google** — that's
+  how the agent sees and hears. On the free tier Google may use that
+  content to improve its products, so keep passwords and banking off
+  screen while it runs.
+- **Mic off when disconnected**, unless you turn the wake word on
+  (Mac/Windows) — then it listens on-device for "Hey Skyglide" only.
+- **Local LLM mode never leaves your machine** (Windows + Linux, typed):
+  Ollama or any OpenAI-compatible server on localhost, works offline.
+- **No telemetry.** Nothing phones home to us — there is no "us" server.
+
+## FAQ
+
+**Is it really free?** Yes — Gemini Live free tier, no-billing project,
+nothing to charge. Google's free limits apply and can change.
+
+**Mac says it can't verify the developer?** Skyglide isn't notarized
+(that costs $99/year). Right-click → **Open**, or Privacy & Security →
+**Open Anyway**, once.
+
+**Windows SmartScreen warns?** Same reason — no paid certificate.
+**More info → Run anyway**.
+
+**Linux: Wayland? Wake word?** Best on **X11**. On Wayland, `xdotool`
+only drives XWayland apps, so native Wayland windows won't respond to
+clicks yet. No wake word on Linux yet — use Connect or
+`Alt+Shift+Space` to type.
+
+**Which file do I download?** See the [Download](#download) table:
+Apple Silicon vs Intel DMG, Windows 64/32-bit EXE, Linux AppImage/deb.
+
+**Can it work offline?** Typed local-LLM mode on Windows + Linux, yes.
+Voice needs Gemini Live, so it needs internet.
+
+**Is this OpenAI's Skydive?** No. Skyglide is an independent open-source
+alternative, not affiliated with OpenAI or Google.
+
+## Contributing
+
+Issues and PRs welcome — bug reports with your OS, what you said, and
+what happened instead are gold. Keep changes small and simple.
+
+```sh
+swift test                 # Mac tests
+cd windows && npm test     # Windows unit tests
+cd linux && npm test       # Linux unit tests + selftest
+```
+
 ## Development
 
 Native Swift (Mac) + Electron (Windows/Linux), no third-party dependencies on Mac.
@@ -241,3 +312,7 @@ an independent open-source alternative to Skydive.
 
 **⭐ If Skyglide saves you $100/month, star the repo — it helps other
 people find the free one.**
+
+<sub>Free Skydive alternative · voice computer control · hands-free AI
+agent for Mac, Windows and Linux · talk to your computer, it clicks,
+types, scrolls and opens apps · Gemini Live free tier · open source MIT</sub>
