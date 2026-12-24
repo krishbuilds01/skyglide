@@ -18,11 +18,18 @@
       "overlay.html",
       "commandbar.html",
       "icon.png",
-      "../shared/history.js",
-      "../shared/schedule.js",
-      "../shared/region.js",
-      "../shared/demo.js",
-      "../shared/counter.js"
+      {
+        "from": "../shared",
+        "to": "shared",
+        "filter": [
+          "history.js",
+          "schedule.js",
+          "region.js",
+          "demo.js",
+          "counter.js",
+          "perf.js"
+        ]
+      }
     ],
     "linux": {
       "category": "Utility",

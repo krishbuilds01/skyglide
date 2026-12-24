@@ -587,6 +587,14 @@ final class Agent: ObservableObject {
         guard let frame = try? await Screen.capture(), worker == nil else { return }
         toolbox.bounds = frame.bounds
         lastFrameAt = Date()
+        // Region zoom the model asked for: send that crop upscaled by the
+        // model-side resize, even if the screen itself did not change.
+        if let zoom = toolbox.takePendingRegion(), let jpeg = frame.jpeg(crop: zoom) {
+            sentFingerprint = frame.fingerprint
+            client?.sendText("[Zoomed region: x \(Int(zoom.minX * 999))...\(Int(zoom.maxX * 999)), y \(Int(zoom.minY * 999))...\(Int(zoom.maxY * 999)) of the full screen. Coordinates for click/type are still full-screen 0-999.]")
+            client?.sendFrame(jpeg)
+            return
+        }
         // The same picture again would only add tokens that every later turn pays for.
         let fingerprint = frame.fingerprint
         guard Frame.changed(fingerprint, sentFingerprint) else { return }

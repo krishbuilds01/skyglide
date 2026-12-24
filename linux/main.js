@@ -5,22 +5,29 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, global
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions } = require('./tools');
+// Shared modules live in ../shared in the repo and ./shared inside
+// the packaged app (electron-builder files mapping); try both.
+const sharedRequire = (name) => {
+  try { return require('./shared/' + name); }
+  catch { return require('../shared/' + name); }
+};
+const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
 // History+undo is shared with Windows; if packaging ever drops it, the app
 // still runs, just without history (never crash over a log file).
 let history = null, schedules = null, regionMod = null, demoMod = null;
 try {
-  history = require('../shared/history')
+  history = sharedRequire('history')
     .createHistory(path.join(require('os').homedir(), '.skyglide-history.json'));
-  schedules = require('../shared/schedule')
+  schedules = sharedRequire('schedule')
     .createSchedules(path.join(require('os').homedir(), '.skyglide-schedules.json'));
-  regionMod = require('../shared/region');
-  demoMod = require('../shared/demo');
+  regionMod = sharedRequire('region');
+  demoMod = sharedRequire('demo');
 } catch {}
 let pendingRegion = null; // next observe() returns this zoomed crop
 // Opt-in anonymous counter (shared/counter.js); guarded like the rest.
 let counter = null;
 try {
-  counter = require('../shared/counter').createCounter({
+  counter = sharedRequire('counter').createCounter({
     file: path.join(require('os').homedir(), '.skyglide-counter.json'),
     platform: 'linux', arch: process.arch,
     appVersion: app.getVersion(), osVersion: require('os').release(),

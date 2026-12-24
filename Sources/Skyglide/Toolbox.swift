@@ -18,6 +18,13 @@ final class Toolbox {
     /// that were unique on screen are cached: two "Delete" buttons must never resolve
     /// to whichever one happened to be written last. Entries expire, because windows move.
     private var elementCache: [String: (x: Int, y: Int, at: Date)] = [:]
+    /// Region the model asked to zoom into; Agent sends that crop next.
+    private var pendingRegion: CGRect?
+
+    func takePendingRegion() -> CGRect? {
+        defer { pendingRegion = nil }
+        return pendingRegion
+    }
     private var currentApp = ""
 
     /// Labels safe to click by name alone: exactly one control carries each.
@@ -138,6 +145,8 @@ final class Toolbox {
         tool("schedule_routine", "Run a saved routine later: spec daily 09:00, weekdays 09:30, weekly mon 18:00, every 2h, in 30m.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
+        tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),
+        tool("demo", "Safe scripted demo tour on screen, touches nothing. Use when the user asks for a demo."),
         tool(endCall, "Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening."),
     ]
 
@@ -174,6 +183,31 @@ final class Toolbox {
                        movedTo: movedTo)
         try await settle(after: call)
         return ["result": result]
+    }
+
+    /// Safe scripted tour mirroring shared/demo.js: canvas, highlight,
+    /// cursor moves, clear. No clicks, no typing into user apps.
+    private func runDemo() async throws -> String {
+        let steps: [(String, [String: Any], String, Double)] = [
+            ("write", ["text": "Hi, I am Skyglide", "x": 400.0, "y": 300.0],
+             "I can write on your screen, like a teacher on a board.", 1.4),
+            ("write", ["text": "Talk. It clicks. For $0.", "x": 380.0, "y": 420.0],
+             "You talk, I click, type, scroll and open apps — hands-free.", 1.4),
+            ("highlight", ["x": 500.0, "y": 560.0, "width": 420.0, "height": 90.0,
+                           "label": "I can point things out"],
+             "In guide mode I point and teach, without touching your mouse.", 1.4),
+            ("move", ["x": 200.0, "y": 200.0], "I move the real cursor.", 0.7),
+            ("move", ["x": 800.0, "y": 700.0], "", 0.7),
+            ("write", ["text": "Try: \"Hey Skyglide, open YouTube\"", "x": 330.0, "y": 500.0],
+             "Say \"Hey Skyglide\" and tell me what to do.", 1.8),
+            ("clear_annotations", [:], "Demo done — your turn.", 0),
+        ]
+        for (name, args, caption, wait) in steps {
+            if !caption.isEmpty { overlay.showCaption(caption) }
+            _ = try await perform(ToolCall(id: "demo", name: name, args: args))
+            if wait > 0 { try await computer.pause(wait) }
+        }
+        return "demo complete"
     }
 
     /// Undo the most recent reversible action; honest when there is none.
@@ -308,6 +342,17 @@ final class Toolbox {
             return Schedules.add(name: routine, spec: try text(args, "spec"))
         case "list_schedules": return Schedules.list()
         case "cancel_schedule": return Schedules.cancel(name: try text(args, "name"))
+        case "look_region":
+            let cx = min(999, max(0, number(args, "x") ?? 500))
+            let cy = min(999, max(0, number(args, "y") ?? 500))
+            let w = min(999, max(40, number(args, "w") ?? 300))
+            let h = min(999, max(40, number(args, "h") ?? 300))
+            let x0 = min(999 - w, max(0, cx - w / 2))
+            let y0 = min(999 - h, max(0, cy - h / 2))
+            pendingRegion = CGRect(x: x0 / 999, y: y0 / 999,
+                                   width: w / 999, height: h / 999)
+            return "zooming into region x \(Int(x0))...\(Int(x0 + w)), y \(Int(y0))...\(Int(y0 + h)) — look_again to see it"
+        case "demo": return try await runDemo()
         default: throw ActionError("There is no tool called \(call.name)")
         }
         return "done"
