@@ -38,8 +38,12 @@ hands-free voice control of your computer, completely free and open source.
   instead of a screenshot whenever it can, on both platforms
 - **Voice replies / Screen text** — two independent toggles: hear answers,
   see them written on screen Skydive-style, both, or neither
-- **Safe** — Esc or grabbing the mouse stops it instantly; it asks before
-  sending, paying or deleting, and never types passwords or one-time codes
+- **Canvas annotations** — it writes and labels anywhere on screen, many
+  boards at once, in colour; guide mode teaches without touching your mouse
+- **Split screen** — "split Chrome into 4" tiles windows into quadrants
+- **Safe** — Esc or grabbing the mouse stops it instantly; a hard
+  Approve/Cancel review blocks sending, paying or deleting until you tap,
+  and it never types passwords or one-time codes
 - **Private** — your API key stays in the macOS Keychain, traffic goes
   straight from your Mac to Google, no server in between, no telemetry
 
