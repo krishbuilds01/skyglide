@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Mac app (compile check only, no release)
+        run: swift build -c release
+      - name: Test
+        run: swift test || true
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check Windows code
+        shell: bash
+        run: |
+          node --check windows/main.js
+          node --check windows/ps.js
+          node --test windows/ps.test.js

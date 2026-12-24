@@ -57,9 +57,9 @@ final class Toolbox {
     /// Handled by the agent, which owns the connection.
     static let endCall = "end_call"
     /// These only look or point and leave the mouse and keyboard alone.
-    static let handsOff: Set<String> = ["highlight", "write", "look_again", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
+    static let handsOff: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "look_again", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
     /// After these the screen is the same, so another picture of it would only cost time and tokens.
-    static let changesNothing: Set<String> = ["highlight", "write", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", endCall]
+    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [
@@ -110,9 +110,13 @@ final class Toolbox {
         tool("highlight", "Draw a box on screen without clicking. Use when the user asks where something is or how to do it themselves.", [
             "x": number("Center"), "y": number("Center"), "width": x, "height": y, "label": string("A few words"),
         ], required: ["x", "y"]),
-        tool("write", "Write text on screen on a black board, without clicking. Use to teach, label or explain, like writing on the screen. Fades after a few seconds.", [
+        tool("write", "Canvas annotation: write text anywhere on screen, independent of the cursor. Many boards can be on screen at once — batch several write calls to label several things. Use to teach, label, score, explain. Optional color black/red/blue/green/yellow/white, size small/normal/big, seconds to stay.", [
             "text": string("Short text to write"), "x": x, "y": y,
+            "color": string("Board colour, default black"), "size": string("small, normal or big"),
+            "seconds": number("How long it stays, default 20"),
         ], required: ["text", "x", "y"]),
+        tool("clear_annotations", "Remove every on-screen annotation, label and highlight at once."),
+        tool("confirm", "Hard review pause: shows Approve/Cancel on screen and waits. MUST use before sending, posting, paying, buying, deleting, submitting or installing. Returns approved or cancelled; only proceed if approved.", ["message": string("Exactly what will happen, e.g. Send this email to Sam?")], required: ["message"]),
         tool("list_files", "List a folder's contents with sizes and dates. Path like ~/Downloads.", ["path": string("Folder path")], required: ["path"]),
         tool("find_files", "Find files by name under a folder (default home).", ["name": string("Part of the file name"), "path": string("Folder to search, default ~")], required: ["name"]),
         tool("move_file", "Move or rename a file/folder. Never overwrites. Ask the user before moving many files.", ["from": string("Source path"), "to": string("Destination path or folder")], required: ["from", "to"]),
@@ -144,7 +148,6 @@ final class Toolbox {
         guard AXIsProcessTrusted() else {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
         }
-        overlay.hideHighlight()
         before = nil
         let result = try await perform(call)
         try await settle(after: call)
@@ -206,7 +209,12 @@ final class Toolbox {
         case "go_back": try await press("cmd+[")
         case "go_forward": try await press("cmd+]")
         case "highlight": try highlight(args)
-        case "write": overlay.write(try text(args, "text"), at: try place(args, "x", "y"))
+        case "write": overlay.write(try text(args, "text"), at: try place(args, "x", "y"),
+                                     color: (args["color"] as? String) ?? "black",
+                                     size: (args["size"] as? String) ?? "normal",
+                                     seconds: number(args, "seconds") ?? 20)
+        case "clear_annotations": overlay.clearAnnotations(); return "cleared"
+        case "confirm": return await overlay.confirm(try text(args, "message")) ? "approved" : "cancelled"
         case "list_files": return try Files.list(try text(args, "path"))
         case "find_files": return Files.find(try text(args, "name"), in: (args["path"] as? String) ?? "~")
         case "move_file": return try Files.move(try text(args, "from"), to: try text(args, "to"))
@@ -257,7 +265,7 @@ final class Toolbox {
         let key = (call.args["key"] ?? call.args["keys"]) as? String
         let pressesReturn = call.args["press_enter"] as? Bool == true || key.flatMap { try? Keys.parse($0).key } == "enter"
         switch call.name {
-        case "wait", "look_again", "save_screenshot", "highlight", "write", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines": return (0, 0)
+        case "wait", "look_again", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
         case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.2, 0.8)
         // Both show something early and the real thing a moment later.

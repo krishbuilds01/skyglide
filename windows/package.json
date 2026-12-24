@@ -2,6 +2,9 @@
   "build": {
     "appId": "com.krishbuilds01.skyglide",
     "artifactName": "Skyglide-Windows-${version}-${arch}.exe",
+    "electronLanguages": [
+      "en-US"
+    ],
     "files": [
       "main.js",
       "ps.js",

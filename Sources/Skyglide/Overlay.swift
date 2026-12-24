@@ -11,15 +11,14 @@ final class Overlay {
     private lazy var pointer = Self.panel(PointerView(model: pointerModel), size: CGSize(width: 72, height: 48))
     private let captionModel = CaptionModel()
     private var caption: NSPanel?
-    private var highlightPanel: NSPanel?
+    private var highlightPanels: [NSPanel] = []
     private var timer: Timer?
     private var position: CGPoint?
     private var lastStep = 0.0
     private(set) var showsPointer = false
     private var hideCaptionTask: Task<Void, Never>?
     private var hideHighlightTask: Task<Void, Never>?
-    private var writePanel: NSPanel?
-    private var hideWriteTask: Task<Void, Never>?
+    private var writePanels: [NSPanel] = []
 
     var mood: Mood {
         get { pointerModel.mood }
@@ -47,8 +46,17 @@ final class Overlay {
 
     func hide() {
         hideCaption()
-        hideHighlight()
+        clearAnnotations()
         hidePointer()
+    }
+
+    /// Wipes every annotation, highlight and board at once.
+    func clearAnnotations() {
+        for panel in writePanels + highlightPanels {
+            Self.fade(panel, to: 0) { panel.orderOut(nil) }
+        }
+        writePanels = []
+        highlightPanels = []
     }
 
     private func startFollowing() {
@@ -121,16 +129,14 @@ final class Overlay {
         }
     }
 
-    /// Under the pointer, flipped or shifted where the screen ends.
+    /// Screen-text replies live bottom-centre, independent of the cursor,
+    /// like Skydive's overlay text. Annotations go anywhere via write().
     private func placeCaption() {
-        guard let caption, let position else { return }
+        guard let caption else { return }
         let size = caption.frame.size
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
-        var origin = CGPoint(x: position.x, y: position.y - size.height + 22)
-        if origin.y < area.minY { origin.y = mouse.y + 6 }
-        origin.x = max(area.minX, min(origin.x, area.maxX - size.width))
-        caption.setFrameOrigin(origin)
+        caption.setFrameOrigin(CGPoint(x: area.midX - size.width / 2, y: area.minY + 36))
     }
 
     /// Long replies scroll: keep the most recent words.
@@ -144,47 +150,89 @@ final class Overlay {
 
     /// `rect` is in global top-left points.
     func highlight(_ rect: CGRect, label: String?) {
-        hideHighlight()
         let frame = Screen.toAppKit(rect.insetBy(dx: -HighlightView.margin, dy: -HighlightView.margin))
         let panel = Self.panel(HighlightView(label: label), size: frame.size)
         panel.setFrameOrigin(frame.origin)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         Self.fade(panel, to: 1)
-        highlightPanel = panel
-        hideHighlightTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
-            guard !Task.isCancelled else { return }
-            self?.hideHighlight()
+        highlightPanels.append(panel)
+        if highlightPanels.count > 8 { highlightPanels.removeFirst().orderOut(nil) }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            Self.fade(panel, to: 0) { panel.orderOut(nil) }
+            self.highlightPanels.removeAll { $0 === panel }
         }
     }
 
-    /// Skydive-style annotation: white writing on a black board, placed at a point.
-    /// `point` is global top-left. Fades by itself; clicks pass through.
-    func write(_ text: String, at point: CGPoint) {
-        hideWriteTask?.cancel()
-        writePanel?.orderOut(nil)
-        let view = WriteView(text: text)
-        let size = WriteView.size(for: text)
+    /// Canvas annotation, Skydive-style: text anywhere on screen, independent
+    /// of the cursor, many at once. `point` is global top-left. Each board
+    /// fades on its own; clicks pass through.
+    func write(_ text: String, at point: CGPoint, color: String = "black", size sizeName: String = "normal", seconds: Double = 20) {
+        let view = WriteView(text: text, color: color, sizeName: sizeName)
+        let size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)
-        let frame = Screen.toAppKit(CGRect(origin: point, size: size))
-        panel.setFrameOrigin(frame.origin)
+        // Keep the whole board on screen wherever the model puts it.
+        let mouse = NSEvent.mouseLocation
+        let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        var origin = Screen.toAppKit(CGRect(origin: point, size: size)).origin
+        origin.x = max(area.minX, min(origin.x, area.maxX - size.width))
+        origin.y = max(area.minY, min(origin.y, area.maxY - size.height))
+        panel.setFrameOrigin(origin)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         Self.fade(panel, to: 1)
-        writePanel = panel
-        hideWriteTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
-            guard !Task.isCancelled, let self, let panel = self.writePanel else { return }
+        writePanels.append(panel)
+        if writePanels.count > 12 { writePanels.removeFirst().orderOut(nil) }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(3, min(seconds, 120)) * 1e9))
+            guard !Task.isCancelled, let self else { return }
             Self.fade(panel, to: 0) { panel.orderOut(nil) }
-            self.writePanel = nil
+            self.writePanels.removeAll { $0 === panel }
         }
     }
 
-    func hideHighlight() {
-        hideHighlightTask?.cancel()
-        if let panel = highlightPanel { Self.fade(panel, to: 0) { panel.orderOut(nil) } }
-        highlightPanel = nil
+    func hideHighlight() { clearAnnotations() }
+
+    // MARK: Confirm
+
+    private var confirmPanel: NSPanel?
+    private var confirmAnswer: CheckedContinuation<Bool, Never>?
+
+    /// Hard review pause before risky actions, anchored bottom-centre:
+    /// the user taps Approve or Cancel. No answer in 30 s counts as Cancel.
+    /// This is enforced in code, not just asked of the model.
+    func confirm(_ message: String) async -> Bool {
+        finishConfirm(false)
+        return await withCheckedContinuation { continuation in
+            confirmAnswer = continuation
+            let view = ConfirmView(message: message,
+                                   approve: { [weak self] in self?.finishConfirm(true) },
+                                   cancel: { [weak self] in self?.finishConfirm(false) })
+            let size = CGSize(width: 420, height: 150)
+            let panel = Self.panel(view, size: size)
+            panel.ignoresMouseEvents = false
+            let mouse = NSEvent.mouseLocation
+            let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
+            panel.setFrameOrigin(CGPoint(x: area.midX - size.width / 2, y: area.minY + 90))
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            Self.fade(panel, to: 1)
+            confirmPanel = panel
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.finishConfirm(false)
+            }
+        }
+    }
+
+    private func finishConfirm(_ approved: Bool) {
+        if let panel = confirmPanel { Self.fade(panel, to: 0) { panel.orderOut(nil) } }
+        confirmPanel = nil
+        confirmAnswer?.resume(returning: approved)
+        confirmAnswer = nil
     }
 
     // MARK: Windows
@@ -375,9 +423,24 @@ private struct HighlightView: View {
 
 private struct WriteView: View {
     let text: String
-    private static let font = NSFont.systemFont(ofSize: 18, weight: .semibold)
+    var color = "black"
+    var sizeName = "normal"
 
-    static func size(for text: String) -> CGSize {
+    private var fontSize: CGFloat { sizeName == "big" ? 28 : sizeName == "small" ? 14 : 18 }
+    private var board: Color {
+        switch color.lowercased() {
+        case "red": return Color(red: 0.85, green: 0.16, blue: 0.16).opacity(0.92)
+        case "blue": return Color(red: 0.04, green: 0.28, blue: 0.85).opacity(0.92)
+        case "green": return Color(red: 0.05, green: 0.55, blue: 0.25).opacity(0.92)
+        case "yellow": return Color(red: 0.95, green: 0.78, blue: 0.1).opacity(0.95)
+        case "white": return Color.white.opacity(0.95)
+        default: return .black.opacity(0.88)
+        }
+    }
+    private var ink: Color { ["yellow", "white"].contains(color.lowercased()) ? .black : .white }
+
+    static func size(for text: String, sizeName: String = "normal") -> CGSize {
+        let font = NSFont.systemFont(ofSize: sizeName == "big" ? 28 : sizeName == "small" ? 14 : 18, weight: .semibold)
         let bounds = (text as NSString).boundingRect(with: CGSize(width: 420, height: CGFloat.infinity),
                                                      options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
         return CGSize(width: ceil(bounds.width) + 36, height: ceil(bounds.height) + 28)
@@ -385,12 +448,44 @@ private struct WriteView: View {
 
     var body: some View {
         Text(text)
-            .font(Font(Self.font))
-            .foregroundStyle(.white)
+            .font(.system(size: fontSize, weight: .semibold))
+            .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.88))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(board)
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 4))
+    }
+}
+
+private struct ConfirmView: View {
+    let message: String
+    let approve: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Review before I continue")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+            Text(message)
+                .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Cancel", action: cancel)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(Capsule().fill(.white.opacity(0.16)))
+                    .foregroundStyle(.white)
+                Button("Approve", action: approve)
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(Capsule().fill(Color.accentColor))
+                    .foregroundStyle(.white)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .bubble(cornerRadius: 20)
+        .padding(10)
     }
 }

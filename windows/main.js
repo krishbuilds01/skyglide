@@ -123,12 +123,18 @@ async function tool(name, a) {
       shell.openExternal(url);
       return 'opening ' + url;
     }
-    case 'write': case 'highlight':
+    case 'write': case 'highlight': case 'clear_annotations':
       if (!overlay || overlay.isDestroyed()) return 'overlay gone';
       overlay.webContents.send(name, a); overlay.showInactive();
       clearTimeout(overlayTimer);
-      overlayTimer = setTimeout(() => { if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); } }, name === 'write' ? 15000 : 6000);
-      return 'shown';
+      overlayTimer = setTimeout(() => { if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); } }, 30000);
+      return name === 'clear_annotations' ? 'cleared' : 'shown';
+    case 'confirm': {
+      const r = await dialog.showMessageBox(panel, { type: 'question', title: 'Skyglide review',
+        message: 'Review before I continue', detail: String(a.message || ''),
+        buttons: ['Approve', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+      return r.response === 0 ? 'approved' : 'cancelled';
+    }
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
     case 'set_clipboard': clipboard.writeText(String(a.text)); return 'Copied';
@@ -462,6 +468,13 @@ ipcMain.on('hide-bar', () => { if (bar && !bar.isDestroyed()) bar.hide(); });
 ipcMain.on('command', (_, text) => {
   if (bar && !bar.isDestroyed()) bar.hide();
   if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
+});
+ipcMain.on('caption', (_, text) => {
+  if (!overlay || overlay.isDestroyed()) return;
+  overlay.showInactive();
+  overlay.webContents.send('caption', String(text));
+  clearTimeout(overlayTimer);
+  overlayTimer = setTimeout(() => { if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); } }, 12000);
 });
 ipcMain.on('speaking', (_, level) => {
   if (!overlay || overlay.isDestroyed()) return;
