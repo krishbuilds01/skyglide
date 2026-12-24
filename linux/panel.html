@@ -108,7 +108,7 @@ a{color:var(--accent);cursor:pointer}
 <input id="key" type="password" placeholder="Free Gemini API key">
 <div class="hint">Free key from <a id="aistudio">aistudio.google.com/apikey</a> — no billing.</div>
 </div></div>
-<div class="footer"><span class="keycap">esc</span><span>stops</span>
+<div class="footer"><span class="keycap">esc</span><span>stops, twice disconnects</span>
 <button class="types" id="types"><span class="keycap">Alt+Shift+Space</span><span>types</span></button>
 <span class="sp"></span><button class="act" id="updates">Updates</button><button class="act" id="quit">Quit</button></div>
 </div><script>
@@ -201,7 +201,7 @@ function isNewer(tag,cur){const a=tag.replace(/^v/,'').split('.').map(Number),b=
 // Cursor colour swatches: light colours, black default, white stroke.
 const CURSORS={white:'#ffffff',black:'#111111',blue:'#7cc4ff',green:'#7ee2a8',red:'#ff9a9a',lavender:'#c9b8ff'};
 function paintSwatches(){
- const current=CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'white';
+ const current=CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'black';
  $('cursorName').textContent=current[0].toUpperCase()+current.slice(1);
  $('swatches').innerHTML=Object.entries(CURSORS).map(([name,hex])=>
   `<button data-c="${name}" title="${name[0].toUpperCase()+name.slice(1)}" style="background:${hex};border:${name===current?'2.5px solid var(--accent)':'1px solid rgba(128,128,128,.45)'}"></button>`).join('');
@@ -220,9 +220,8 @@ function paintSpeed(){
 document.querySelectorAll('#speedSeg button').forEach(b=>b.onclick=()=>{
  localStorage.speed=b.dataset.m;paintSpeed();});
 paintSpeed();
-ipcRenderer.on('stop',()=>{if(connected)disconnect();});
 paintSwatches();
-ipcRenderer.send('cursor-color',CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'white');
+ipcRenderer.send('cursor-color',CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'black');
 let prefetching=false;
 async function prefetchPreviews(){
  if(prefetching||!$('key').value.trim())return;
@@ -249,10 +248,10 @@ $('updates').onclick=async()=>{
    {method:'HEAD',signal:AbortSignal.timeout(8000)});
   const tag=r.url.split('/').pop();const cur='v'+await ipcRenderer.invoke('version');
   if(!/^v\d/.test(tag))$('updates').textContent='Check failed';
-  else if(tag!==cur)ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
+  else if(isNewer(tag,cur))ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
   else $('updates').textContent='Up to date';
  }catch{$('updates').textContent='Check failed';}
- setTimeout(()=>{$('updates').textContent='Updates';},2500);};
+ setTimeout(()=>{$('updates').textContent='Updates';},4000);};
 // Wake word is opt-in (it keeps the mic listening while disconnected), like Mac.
 $('voice').checked=localStorage.voice!=='0';$('screen').checked=localStorage.screen!=='0';
 function paintToggles(){
@@ -378,8 +377,9 @@ async function connectOnce(){
 const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file'];
 const perf=(()=>{try{return require('./shared/perf');}catch{try{return require('../shared/perf');}catch{return null;}}})();
 const SETTLE={open_app:320,navigate:320,scroll:70,wait:0}; // fallback if perf missing
-let batchGen=0;
-async function runBatch(calls){
+let batchGen=0,batchRunning=0;
+async function runBatch(calls){batchRunning++;try{await runBatchInner(calls);}finally{batchRunning--;}}
+async function runBatchInner(calls){
  const gen=batchGen;
  const responses=[];let failed=false;
  for(const call of calls){
@@ -388,6 +388,7 @@ async function runBatch(calls){
    :await ipcRenderer.invoke('tool',call.name,call.args||{});
   if(String(result).startsWith('error:'))failed=true;
   responses.push({id:call.id,name:call.name,response:{result}});}
+ if(gen!==batchGen)return; // Esc stopped it: no observe, no reply
  const acting=[...calls].reverse().find(c=>!NO_SHOT.includes(c.name));
  if(acting){
   await new Promise(r=>setTimeout(r,perf?perf.settleMs(acting.name,localStorage.speed||'balanced'):(SETTLE[acting.name]??80)*speedScale()));
@@ -395,6 +396,7 @@ async function runBatch(calls){
   const lastResp=responses[responses.length-1];
   if(obs.text)lastResp.response.result+='\n'+obs.text;
   if(obs.shot)lastResp.parts=[{inlineData:{mimeType:'image/jpeg',data:obs.shot}}];}
+ if(gen!==batchGen)return;
  if(ws&&ws.readyState===1)ws.send(JSON.stringify({toolResponse:{functionResponses:responses}}));
 }
 function stopMic(){stream?.getTracks().forEach(t=>t.stop());stream=null;
@@ -437,7 +439,6 @@ function play(b64){playCtx=playCtx||new AudioContext({sampleRate:24000});
  for(let i=0;i<pcm.length;i++)ch[i]=pcm[i]/32768;
  const src=playCtx.createBufferSource();src.buffer=buf;src.connect(playCtx.destination);
  nextPlay=Math.max(nextPlay,playCtx.currentTime);src.start(nextPlay);nextPlay+=buf.duration;}
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(connected||connecting))disconnect();});
 function sendText(text){ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text}]}],turnComplete:true}}));}
 // Alt+Shift+Space floating type box, like Mac: type instead of talking.
 // Connects first if needed, then sends the typed command.
@@ -543,7 +544,7 @@ $('connect').onclick=async()=>{
   }catch{setStatus('No local server — start Ollama first');}
   return;
  }
- if(connected)disconnect();else geminiConnect();
+ if(connected||connecting)disconnect();else geminiConnect();
 };
 ipcRenderer.removeAllListeners('command');
 ipcRenderer.on('command',(_,text)=>{
@@ -553,8 +554,19 @@ ipcRenderer.on('command',(_,text)=>{
  pendingText=text;connect();
 });
 function stopLocal(){localStop=true;localAbort?.abort();stopPlayback();}
-document.addEventListener('keydown',e=>{if(e.key==='Escape')stopLocal();});
-ipcRenderer.on('stop',stopLocal);
+// Esc like Mac: first press stops the task/voice/local model and stays
+// connected, second within 1.5s disconnects; idle first press only arms.
+const escMod=(()=>{try{return require('./shared/escape');}catch{try{return require('../shared/escape');}catch{return null;}}})();
+const escKey=escMod?escMod.createEscape():null;
+function escapePressed(){
+ const busy=batchRunning>0||localBusy||(playCtx&&nextPlay>playCtx.currentTime);
+ const act=escKey?escKey.press(Date.now()/1000,busy,connected||connecting||localBusy):'ignore';
+ if(act==='stop'){batchGen++;stopPlayback();if(localBusy)stopLocal();
+  setStatus(connected?'Stopped — Esc again to disconnect':'Stopped',connected);}
+ else if(act==='disconnect'){if(localBusy)stopLocal();disconnect();}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')escapePressed();});
+ipcRenderer.on('stop',escapePressed);
 
 // Local speech (shared/speech.js): optional user-run whisper.cpp + Piper
 // server on :8010, off by default, nothing bundled/downloaded. Dictate =

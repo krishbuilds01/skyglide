@@ -27,7 +27,8 @@
           "displays.js",
           "speech.js",
           "wake.js",
-          "files.js"
+          "files.js",
+          "escape.js"
         ]
       }
     ],
