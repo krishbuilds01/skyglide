@@ -52,7 +52,14 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 24; i++) KEY['f' + i] = 'F' + i; // F13+ are real keys (macro pads)
-for (let i = 0; i <= 9; i++) KEY['numpad' + i] = KEY['kp_' + i] = 'KP_' + i;
+for (let i = 0; i <= 9; i++)
+  KEY['numpad' + i] = KEY['numpad_' + i] = KEY['kp_' + i] = KEY['kp' + i] = 'KP_' + i;
+// "media_play_pause" / "left_alt" / "right_ctrl" spellings people use.
+KEY.media_play_pause = 'XF86AudioPlay';
+KEY.left_alt = 'Alt_L'; KEY.right_alt = 'Alt_R';
+KEY.left_ctrl = 'Control_L'; KEY.right_ctrl = 'Control_R';
+KEY.left_shift = 'Shift_L'; KEY.right_shift = 'Shift_R';
+KEY.left_super = 'Super_L'; KEY.right_super = 'Super_R';
 // Shifted symbols are shift+base on a US layout (Mac Keys.shifted parity):
 // xdotool key 'ctrl+!' silently ignores the '!' and presses ctrl alone.
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
@@ -89,7 +96,9 @@ function keyCombo(keys) {
   const mapped = expanded.map((k) => KEY[k] || (k.length === 1 ? k : null));
   if (mapped.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (other platforms reject too).
-  const mods = ['ctrl', 'alt', 'shift', 'super'];
+  const mods = ['ctrl', 'alt', 'shift', 'super',
+    'Alt_L', 'Alt_R', 'Control_L', 'Control_R', 'Shift_L', 'Shift_R',
+    'Super_L', 'Super_R'];
   if (mapped.filter((k) => !mods.includes(k)).length > 1) return null;
   if (new Set(mapped).size !== mapped.length) return null;
   return mapped.join('+');
@@ -145,7 +154,34 @@ function regions(layout, wa) {
     nw: 'top_left', ne: 'top_right', sw: 'bottom_left', se: 'bottom_right',
     north_west: 'top_left', north_east: 'top_right',
     south_west: 'bottom_left', south_east: 'bottom_right',
+    northwest: 'top_left', northeast: 'top_right',
+    southwest: 'bottom_left', southeast: 'bottom_right',
+    // "left 2/3" / "right 1/3" (shared/perf.js parity — Linux missed
+    // these and northwest/top_two_thirds, so tile failed only here).
+    'left_2/3': 'left_two_thirds', 'right_2/3': 'right_two_thirds',
+    'left_1/3': 'left_third', 'center_1/3': 'center_third',
+    'centre_1/3': 'center_third', 'right_1/3': 'right_third',
+    'top_1/3': 'top_third', 'bottom_1/3': 'bottom_third',
+    'top_2/3': 'top_two_thirds', 'bottom_2/3': 'bottom_two_thirds',
+    left_quarter: 'left_1/4', right_quarter: 'right_1/4',
+    top_quarter: 'top_1/4', bottom_quarter: 'bottom_1/4',
+    left_three_quarters: 'left_3/4', right_three_quarters: 'right_3/4',
+    top_three_quarters: 'top_3/4', bottom_three_quarters: 'bottom_3/4',
     }[layout] || layout;
+  // "left 40%" / "left 1/4" ultrawide split (perf.js parity).
+  const pct = layout.match(/^(left|right|top|bottom)_(\d{1,3})(%|_percent)$/);
+  const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/);
+  const share = pct ? +pct[2] / 100
+    : frac && +frac[3] > 0 ? +frac[2] / +frac[3] : null;
+  if (share != null) {
+    if (!(share > 0 && share < 1)) return null;
+    const side = (pct || frac)[1];
+    const w = Math.floor(wa.width * share), h = Math.floor(wa.height * share);
+    return side === 'left' ? [[wa.x, wa.y, w, wa.height]]
+      : side === 'right' ? [[wa.x + wa.width - w, wa.y, w, wa.height]]
+      : side === 'top' ? [[wa.x, wa.y, wa.width, h]]
+      : [[wa.x, wa.y + wa.height - h, wa.width, h]];
+  }
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const tw = Math.floor(wa.width / 3), th = Math.floor(wa.height / 3);
   const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
@@ -167,6 +203,8 @@ function regions(layout, wa) {
     top_third: [[wa.x, wa.y, wa.width, th]],
     middle_third: [[wa.x, wa.y + th, wa.width, th]],
     bottom_third: [[wa.x, wa.y + 2 * th, wa.width, wa.height - 2 * th]],
+    top_two_thirds: [[wa.x, wa.y, wa.width, 2 * th]],
+    bottom_two_thirds: [[wa.x, wa.y + th, wa.width, wa.height - th]],
     // Centered half-size window (Rectangle-style "center").
     center: [[wa.x + Math.floor(hw / 2), wa.y + Math.floor(hh / 2),
       hw, hh]],
@@ -284,7 +322,13 @@ for (const [row, start] of [['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 4
   row.split('').forEach((c, i) => { EVDEV[c] = start + i; });
 for (let i = 1; i <= 24; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : i <= 12 ? 76 + i : 170 + i; // F13=183
 [82, 79, 80, 81, 75, 76, 77, 71, 72, 73].forEach((c, i) => {
-  EVDEV['numpad' + i] = EVDEV['kp_' + i] = c; });
+  EVDEV['numpad' + i] = EVDEV['numpad_' + i] =
+    EVDEV['kp_' + i] = EVDEV['kp' + i] = c; });
+EVDEV.media_play_pause = 164;
+EVDEV.left_alt = 56; EVDEV.right_alt = 100;
+EVDEV.left_ctrl = 29; EVDEV.right_ctrl = 97;
+EVDEV.left_shift = 42; EVDEV.right_shift = 54;
+EVDEV.left_super = 125; EVDEV.right_super = 126;
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();
@@ -298,7 +342,7 @@ function ydKeyArgs(keys) {
   if (!expanded.length || expanded.some((k) => !EVDEV[k])) return null;
   const codes = expanded.map((k) => EVDEV[k]);
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (keyCombo/Windows reject).
-  const mods = [29, 42, 56, 125];
+  const mods = [29, 42, 56, 125, 97, 100, 54, 126];
   if (codes.filter((c) => !mods.includes(c)).length > 1) return null;
   if (new Set(codes).size !== codes.length) return null;
   return ['key', ...codes.map((c) => c + ':1'),
@@ -348,7 +392,9 @@ function isOllama(base) {
 // "ctrl+shift" as a hotkey presses nothing and reported "pressed";
 // key_down may hold modifiers alone, hotkey/press_key may not.
 const MODIFIERS = new Set(['ctrl', 'control', 'alt', 'shift', 'win', 'cmd',
-  'super', 'meta', 'command', 'option', 'opt', 'fn']);
+  'super', 'meta', 'command', 'option', 'opt', 'fn',
+  'left_alt', 'right_alt', 'left_ctrl', 'right_ctrl',
+  'left_shift', 'right_shift', 'left_super', 'right_super']);
 function modifierOnly(keys) {
   const text = String(keys || '').trim().toLowerCase();
   // "ctrl++" is ctrl+plus (zoom in), not modifiers alone: the empty

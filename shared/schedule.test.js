@@ -238,3 +238,29 @@ test('day ranges, slash days and bare single day parse', () => {
   assert.equal(parseSpec('mon-funday 9am'), null);
   assert.equal(parseSpec('funday 9am'), null);
 });
+
+test('next-day one-shot, dayparts, word order, after', () => {
+  assert.deepEqual(parseSpec('next friday 9am'),
+    { kind: 'onceDay', day: 5, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('this friday 9am'),
+    { kind: 'onceDay', day: 5, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('on monday 6pm'),
+    { kind: 'onceDay', day: 1, h: 18, min: 0 });
+  assert.equal(parseSpec('next funday 9am'), null);
+  const thu = new Date(2026, 11, 24, 10, 0); // Thursday
+  assert.equal(nextRun('next friday 9am', thu).getDate(), 25);
+  assert.equal(nextRun('next thursday 9am', thu).getDate(), 31);
+  assert.deepEqual(parseSpec('tomorrow morning'),
+    { kind: 'tomorrow', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every evening'),
+    { kind: 'daily', h: 18, min: 0 });
+  assert.deepEqual(parseSpec('weekday mornings'),
+    { kind: 'weekdays', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every weekday morning'),
+    { kind: 'weekdays', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('9am daily'), { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('9am weekdays'),
+    { kind: 'weekdays', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('after 30 minutes'),
+    { kind: 'once', ms: 1800000 });
+});

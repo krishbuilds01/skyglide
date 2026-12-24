@@ -73,7 +73,13 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 24; i++) KEY['f' + i] = 'F' + i;
-for (let i = 0; i <= 9; i++) KEY['numpad' + i] = KEY['kp_' + i] = 'KP_' + i;
+for (let i = 0; i <= 9; i++)
+  KEY['numpad' + i] = KEY['numpad_' + i] = KEY['kp_' + i] = KEY['kp' + i] = 'KP_' + i;
+KEY.media_play_pause = 'XF86AudioPlay';
+KEY.left_alt = 'Alt_L'; KEY.right_alt = 'Alt_R';
+KEY.left_ctrl = 'Control_L'; KEY.right_ctrl = 'Control_R';
+KEY.left_shift = 'Shift_L'; KEY.right_shift = 'Shift_R';
+KEY.left_super = 'Super_L'; KEY.right_super = 'Super_R';
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
   '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
   '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
@@ -100,7 +106,9 @@ function keyCombo(keys) {
   const mapped = expanded.map((k) => KEY[k] || (k.length === 1 ? k : null));
   if (mapped.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (other platforms reject too).
-  const mods = ['ctrl', 'alt', 'shift', 'super'];
+  const mods = ['ctrl', 'alt', 'shift', 'super',
+    'Alt_L', 'Alt_R', 'Control_L', 'Control_R', 'Shift_L', 'Shift_R',
+    'Super_L', 'Super_R'];
   if (mapped.filter((k) => !mods.includes(k)).length > 1) return null;
   if (new Set(mapped).size !== mapped.length) return null;
   return mapped.join('+');
@@ -297,7 +305,11 @@ function macDriver() {
         meta: 'command down', super: 'command down', win: 'command down',
         ctrl: 'control down', control: 'control down',
         alt: 'option down', option: 'option down', opt: 'option down',
-        shift: 'shift down' };
+        shift: 'shift down', left_alt: 'option down',
+        right_alt: 'option down', left_ctrl: 'control down',
+        right_ctrl: 'control down', left_shift: 'shift down',
+        right_shift: 'shift down', left_super: 'command down',
+        right_super: 'command down' };
       const codes = { enter: 36, return: 36, tab: 48, escape: 53, esc: 53,
         backspace: 51, delete: 117, space: 49, up: 126, down: 125,
         left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121,
@@ -318,7 +330,8 @@ function macDriver() {
         '`': 50, '\\': 42, '[': 33, ']': 30 };
       for (let i = 1; i <= 20; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90][i - 1];
       [82, 83, 84, 85, 86, 87, 88, 89, 91, 92].forEach((c, i) => {
-        codes['numpad' + i] = codes['kp_' + i] = c; });
+        codes['numpad' + i] = codes['numpad_' + i] =
+          codes['kp_' + i] = codes['kp' + i] = c; });
       // plus is shift+equal (code 24 alone types '='); duplicate
       // modifiers (ctrl+control) made System Events refuse the combo.
       if (names.includes('plus') && !names.includes('shift')) names.push('shift');
@@ -421,7 +434,8 @@ function windowsDriver() {
         return SYMBOL_NAMES[n] || n; }).filter(Boolean);
       if (raw === '+' || raw.endsWith('++')) names.push('plus');
       const mods = { ctrl: '^', control: '^', alt: '%', option: '%',
-        opt: '%', shift: '+' };
+        opt: '%', shift: '+', left_ctrl: '^', right_ctrl: '^',
+        left_alt: '%', right_alt: '%', left_shift: '+', right_shift: '+' };
       const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}',
         escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}',
         delete: '{DELETE}', space: ' ', up: '{UP}', down: '{DOWN}',
@@ -449,7 +463,9 @@ function windowsDriver() {
         "'": "'", '`': '`', '\\': '\\', '[': '{[}', ']': '{]}' };
       for (let i = 1; i <= 16; i++) special['f' + i] = '{F' + i + '}'; // SendKeys stops at F16
       // SendKeys has no numpad codes; the digit is the same keystroke.
-      for (let i = 0; i <= 9; i++) special['numpad' + i] = special['kp_' + i] = '' + i;
+      for (let i = 0; i <= 9; i++)
+        special['numpad' + i] = special['numpad_' + i] =
+          special['kp_' + i] = special['kp' + i] = '' + i;
       let prefix = '', key = null;
       for (const n of names) {
         if (mods[n]) { if (!prefix.includes(mods[n])) prefix += mods[n]; } // ^^ is not ctrl

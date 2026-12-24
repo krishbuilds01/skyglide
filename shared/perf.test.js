@@ -231,7 +231,7 @@ test('observeAfter: only last call or a failure earns the picture', () => {
   assert.equal(p.stepSettleMs('type', { press_enter: true }), 150);
   assert.equal(p.stepSettleMs('open_app', {}, 'fast'), 144);
   assert.equal(p.webUrl('localhost:3000'), 'http://localhost:3000/');
-  assert.equal(p.webUrl('example.com:8080/x'), 'https://example.com:8080/x');
+  assert.equal(p.webUrl('example.com:8080/x'), 'http://example.com:8080/x');
   assert.equal(p.webUrl('https://user:pass@example.com/'), null);
   assert.equal(p.cleanControls([{ label: 'Save', x: 1, y: 2, role: 'button' }])[0].role, 'button');
   // Newlines in a label/role forged extra control-list lines for the model.
@@ -557,7 +557,7 @@ test('warning glyphs, synonyms, compass words, fraction tiling, :80 and bare IPv
   assert.deepEqual(p.regions('top 2/3', wa), [[0, 0, 900, 400]]);
   assert.deepEqual(p.regions('bottom 2/3', wa), [[0, 200, 900, 400]]);
   assert.equal(p.webUrl('example.com:80'), 'http://example.com/');
-  assert.equal(p.webUrl('example.com:8080'), 'https://example.com:8080/');
+  assert.equal(p.webUrl('example.com:8080'), 'http://example.com:8080/'); // dev port = plain http
   assert.equal(p.webUrl('fe80::1'), 'http://[fe80::1]/');
   assert.equal(p.webUrl('2606:4700::6810:85e5'),
     'https://[2606:4700::6810:85e5]/');
@@ -566,4 +566,38 @@ test('warning glyphs, synonyms, compass words, fraction tiling, :80 and bare IPv
   new Function('return ' + js);
   new Function('return ' + p.browserClickJs('star'));
   assert.ok(p.browserClickJs('star').includes('SYN'));
+});
+
+test('more glyphs, synonyms, percent tiling, dev ports', () => {
+  assert.equal(p.norm('🏡'), 'home');
+  assert.equal(p.norm('🔑'), 'password');
+  assert.equal(p.norm('✅'), 'check');
+  assert.equal(p.norm('❓'), 'help');
+  assert.equal(p.norm('📝'), 'edit');
+  assert.equal(p.norm('🔧'), 'settings');
+  assert.equal(p.norm('📩'), 'email');
+  assert.equal(p.scoreLabel('Delete', 'trash'), 90);
+  assert.equal(p.scoreLabel('Settings', 'gear'), 90);
+  assert.equal(p.scoreLabel('Cart', 'basket'), 90);
+  assert.equal(p.scoreLabel('Notifications', 'bell'), 90);
+  assert.equal(p.scoreLabel('Search', 'find'), 90);
+  assert.equal(p.scoreLabel('Profile', 'account'), 90);
+  assert.equal(p.scoreLabel('Trash', 'trash'), 100); // exact still wins
+  const wa = { x: 0, y: 0, width: 1000, height: 600 };
+  assert.deepEqual(p.regions('left 40%', wa), [[0, 0, 400, 600]]);
+  assert.deepEqual(p.regions('right 60%', wa), [[400, 0, 600, 600]]);
+  assert.deepEqual(p.regions('right 60 percent', wa), [[400, 0, 600, 600]]);
+  assert.deepEqual(p.regions('top 25%', wa), [[0, 0, 1000, 150]]);
+  assert.deepEqual(p.regions('left quarter', wa), [[0, 0, 250, 600]]);
+  assert.deepEqual(p.regions('left 3/4', wa), [[0, 0, 750, 600]]);
+  assert.equal(p.regions('left 0%', wa), null);
+  assert.equal(p.regions('left 100%', wa), null);
+  assert.equal(p.webUrl('example.com:8080'), 'http://example.com:8080/');
+  assert.equal(p.webUrl('example.com:3000'), 'http://example.com:3000/');
+  assert.equal(p.webUrl('example.com:8443'), 'https://example.com:8443/');
+  assert.equal(p.webUrl('example.com:443'), 'https://example.com/');
+  const js = p.browserTypeJs('date', 'next monday');
+  assert.ok(js.includes('relDay') && js.includes('spokenT'));
+  new Function('return ' + js);
+  new Function('return ' + p.browserClickJs('trash'));
 });

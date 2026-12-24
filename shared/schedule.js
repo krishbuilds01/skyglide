@@ -54,6 +54,25 @@ function parseSpec(spec) {
       (m, k, u) => k + ' 1' + u[0])
     .replace(/^every minute$/, 'every 1m')
     .replace(/^(every|in) half (?:an? )?hour$/, '$1 30m')
+    .replace(/^after /, 'in ') // "after 30 minutes" is "in 30m"
+    // "9am daily" / "9am weekdays" word order.
+    .replace(/^(\d{1,2}(?::\d{1,2})?\s*(?:am|pm)) (daily|every day|weekdays?|weekends?)$/,
+      '$2 $1')
+    // "tomorrow morning" / "every evening" / "weekday mornings":
+    // morning 9, afternoon 2, evening 6, night 9 — the routine times
+    // people mean, instead of rejecting the spec outright.
+    .replace(/^(tomorrow|daily|every day|every|weekdays?|weekends?) (morning|afternoon|evening|night)s?$/,
+      (m, k, w) => (k === 'every' ? 'daily' : k) + ' ' +
+        { morning: '9:00am', afternoon: '2:00pm',
+          evening: '6:00pm', night: '9:00pm' }[w])
+    .replace(/^every (weekday|weekend) (morning|afternoon|evening|night)s?$/,
+      (m, k, w) => k + 's ' +
+        { morning: '9:00am', afternoon: '2:00pm',
+          evening: '6:00pm', night: '9:00pm' }[w])
+    // "next friday 9am" / "this friday" / "on friday": one-shot on
+    // that weekday's next occurrence, not weekly forever.
+    .replace(/^(?:next|this|on) ([a-z]+) (?=\d|noon|midnight)/,
+      (m, d) => DAYS[d] != null ? 'once-day ' + d + ' ' : m)
     .replace(/^every (weekdays?|weekends?) /, '$1 ')
     .replace(/^every ([a-z]+) (?=\d|noon|midnight)/, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
     .replace(/(\d{1,2})\.(\d{2})\s*(am|pm)$/, '$1:$2$3')
@@ -111,6 +130,12 @@ function parseSpec(spec) {
     if (!t) return null;
     return { kind: m[1], h: t[0], min: t[1] };
   }
+  if ((m = s.match(/^once-day ([a-z]+) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) &&
+      DAYS[m[1]] != null) {
+    const t = parseTime(m[2], m[3], m[4]);
+    if (!t) return null;
+    return { kind: 'onceDay', day: DAYS[m[1]], h: t[0], min: t[1] };
+  }
   // Compound durations: "in 1h30m" / "every 2 hours 30 minutes" is how
   // people say it; rejecting it burned a turn teaching single units.
   if ((m = s.match(/^(every|in) (.+)$/))) {
@@ -157,7 +182,7 @@ function nextRun(spec, from) {
       : p.kind === 'weekdays' ? (d.getDay() >= 1 && d.getDay() <= 5)
       : p.kind === 'weekends' ? (d.getDay() === 0 || d.getDay() === 6)
       : p.kind === 'days' ? p.days.includes(d.getDay())
-      : d.getDay() === p.day;
+      : d.getDay() === p.day; // weekly + onceDay
     if (okDay && d > from) return d;
     d.setDate(d.getDate() + 1);
   }
@@ -229,7 +254,8 @@ function createSchedules(file) {
         if (new Date(e.nextAt) > now) return true;
         fired.push(e);
         const kind = parseSpec(e.spec)?.kind;
-        if (kind === 'once' || kind === 'tomorrow' || kind === 'tonight') return false;
+        if (kind === 'once' || kind === 'tomorrow' || kind === 'tonight' ||
+            kind === 'onceDay') return false;
         const next = nextRun(e.spec, now);
         if (!next) return false;
         e.nextAt = next.toISOString();

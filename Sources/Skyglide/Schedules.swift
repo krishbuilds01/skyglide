@@ -59,6 +59,7 @@ enum Schedules {
         case once(seconds: TimeInterval)
         case tomorrow(hour: Int, minute: Int)
         case tonight(hour: Int, minute: Int)
+        case onceDay(day: Int, hour: Int, minute: Int)
     }
 
     static func parse(_ text: String) -> Spec? {
@@ -72,6 +73,37 @@ enum Schedules {
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
         if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {
             parts = [parts[1], parts[0]]
+        }
+        // "after 30 minutes" is "in 30m" (JS parity).
+        if parts.first == "after" { parts[0] = "in" }
+        // "9am daily" / "9am weekdays" / "9am every day" word order.
+        if parts.count == 2,
+           ["daily", "weekday", "weekdays", "weekend", "weekends"]
+               .contains(parts[1]) {
+            parts = [parts[1], parts[0]]
+        }
+        if parts.count == 3, parts[1] == "every", parts[2] == "day" {
+            parts = ["daily", parts[0]]
+        }
+        // "tomorrow morning" / "every evening" / "weekday mornings":
+        // morning 9, afternoon 2, evening 6, night 9 (JS parity).
+        let daypart = ["morning": "9:00am", "mornings": "9:00am",
+                       "afternoon": "2:00pm", "afternoons": "2:00pm",
+                       "evening": "6:00pm", "evenings": "6:00pm",
+                       "night": "9:00pm", "nights": "9:00pm"]
+        if parts.count == 2, let when = daypart[parts[1]],
+           ["tomorrow", "daily", "weekday", "weekdays",
+            "weekend", "weekends"].contains(parts[0]) {
+            parts = [parts[0], when]
+        }
+        if parts.count == 2, parts[0] == "every",
+           let when = daypart[parts[1]] {
+            parts = ["daily", when]
+        }
+        if parts.count == 3, parts[0] == "every",
+           ["day", "weekday", "weekend"].contains(parts[1]),
+           let when = daypart[parts[2]] {
+            parts = [parts[1] == "day" ? "daily" : parts[1] + "s", when]
         }
         if parts == ["every", "other", "day"] { parts = ["every", "2d"] }
         // "every 2nd day" is every 2d (JS parity).
@@ -154,6 +186,18 @@ enum Schedules {
                 else { return nil }
             }
             return (hour, minute)
+        }
+        // "next friday 9am" / "this friday" / "on friday": one-shot
+        // on that weekday's next occurrence (JS parity).
+        if parts.count == 3, ["next", "this", "on"].contains(parts[0]) {
+            let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
+                          "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
+                          "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
+                          "thursday": 5, "fri": 6, "friday": 6,
+                          "sat": 7, "saturday": 7]
+            guard let day = dayMap[parts[1]],
+                  let (hour, minute) = time(parts[2]) else { return nil }
+            return .onceDay(day: day, hour: hour, minute: minute)
         }
         if parts.count == 2, (parts[0] == "tomorrow" || parts[0] == "tonight") {
             guard let (hour, minute) = time(parts[1]) else { return nil }
@@ -292,6 +336,7 @@ enum Schedules {
              .weekdays(let hour, let minute),
              .weekends(let hour, let minute),
              .weekly(_, let hour, let minute),
+             .onceDay(_, let hour, let minute),
              .days(_, let hour, let minute):
             let calendar = Calendar.current
             var day = calendar.startOfDay(for: from)
@@ -303,6 +348,7 @@ enum Schedules {
                 case .weekdays: okDay = weekday >= 2 && weekday <= 6
                 case .weekends: okDay = weekday == 1 || weekday == 7
                 case .weekly(let wanted, _, _): okDay = weekday == wanted
+                case .onceDay(let wanted, _, _): okDay = weekday == wanted
                 case .days(let wanted, _, _): okDay = wanted.contains(weekday)
                 default: okDay = false
                 }
@@ -383,6 +429,7 @@ enum Schedules {
                 if case .once = parsed { continue }
                 if case .tomorrow = parsed { continue }
                 if case .tonight = parsed { continue }
+                if case .onceDay = parsed { continue }
                 if let next = nextRun(parsed, after: now) {
                     entry.nextAt = ISO8601DateFormatter().string(from: next)
                     kept.append(entry)

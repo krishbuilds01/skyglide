@@ -486,7 +486,7 @@ import Testing
         #expect(Browser.webURL("") == nil)
         #expect(Browser.webURL("https://exa mple.com") == nil)
         #expect(Browser.webURL("localhost:3000") == "http://localhost:3000")
-        #expect(Browser.webURL("example.com:8080/x") == "https://example.com:8080/x")
+        #expect(Browser.webURL("example.com:8080/x") == "http://example.com:8080/x")
         #expect(Browser.webURL("https://user:pass@example.com/") == nil)
         #expect(Browser.webURL("//example.com/a") == "https://example.com/a")
         #expect(Browser.webURL("0177.0.0.1:9222") == "http://0177.0.0.1:9222")
@@ -690,5 +690,23 @@ import Testing
         #expect(Browser.webURL("[0:0:0:0:0:0:0:1]:3000")?.hasPrefix("http://") == true)
         #expect(Browser.webURL("[::ffff:192.168.1.1]")?.hasPrefix("http://") == true)
         #expect(Browser.webURL("[::ffff:8.8.8.8]")?.hasPrefix("https://") == true)
+    }
+}
+
+@Suite struct WorkerAYTests {
+    @Test func nextDayDaypartsDevPortsAndSidedKeys() throws {
+        #expect(Schedules.parse("next friday 9am") != nil)
+        #expect(Schedules.parse("this friday 9am") != nil)
+        #expect(Schedules.parse("on monday 6pm") != nil)
+        #expect(Schedules.parse("next funday 9am") == nil)
+        #expect(Schedules.parse("tomorrow morning") != nil)
+        #expect(Schedules.parse("every evening") != nil)
+        #expect(Schedules.parse("weekday mornings") != nil)
+        #expect(Schedules.parse("9am daily") != nil)
+        #expect(Schedules.parse("after 30 minutes") != nil)
+        #expect(Browser.webURL("example.com:8080")?.hasPrefix("http://") == true)
+        #expect(Browser.webURL("example.com:8443")?.hasPrefix("https://") == true)
+        #expect(try Keys.parse("left_ctrl+c") == Keys.parse("ctrl+c"))
+        #expect(try Keys.parse("numpad_5") == Keys.parse("numpad5"))
     }
 }

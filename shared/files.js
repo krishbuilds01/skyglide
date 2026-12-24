@@ -139,14 +139,21 @@ function find(name, dir) {
       // Cap inside the loop too: one flat folder with 100k entries
       // never recursed, so the walk-entry check never fired.
       if (++seen > 20000) { capped = true; return; }
+      // One stat per symlink, shared by the hidden check and the
+      // descend check below (hidden symlinks stat-ed twice).
+      const linkDir = entry.isSymbolicLink() && (() => {
+        try {
+          return fs.statSync(path.join(current, entry.name)).isDirectory();
+        } catch { return false; }
+      })();
       // Hidden files still match ("*.env" finds ".env"); hidden folders
       // are not descended unless asked — that walk was the slow part.
       if (entry.name.startsWith('.') && !wantHidden &&
-          (entry.isDirectory() || (entry.isSymbolicLink() &&
-            (() => { try {
-              return fs.statSync(path.join(current, entry.name)).isDirectory();
-            } catch { return false; } })()))) continue;
-      const full = path.join(current, entry.name);
+          (entry.isDirectory() || linkDir)) continue;
+      // Full path only for hits/dirs: path.join per entry was most of
+      // a miss walk over a big folder.
+      let full = null;
+      const fullPath = () => full ??= path.join(current, entry.name);
       // Path-fragment match only when the needle has a separator:
       // a plain "Downloads" must return the folder, not its contents.
       // relPath built only then (or for recursion), not per file.
@@ -160,17 +167,14 @@ function find(name, dir) {
       // "data1" instead and missed the real file. Literal wins below.
       if (glob && (nameLower.includes(frag) ||
           (fragSlash && relLower.includes(frag))))
-        literalHits.push(full);
+        literalHits.push(fullPath());
       else if ((glob ? globHit(nameLower) : nameLower.includes(frag)) ||
           (fragSlash && (glob ? globHit(relLower)
             : relLower.includes(frag))))
-        hits.push(full);
-      const linkDir = entry.isSymbolicLink() && (() => {
-        try { return fs.statSync(full).isDirectory(); } catch { return false; }
-      })();
+        hits.push(fullPath());
       if (entry.isDirectory())
-        walk(full, depth + 1, relPath, path.join(realCurrent, entry.name));
-      else if (linkDir) walk(full, depth + 1, relPath, null);
+        walk(fullPath(), depth + 1, relPath, path.join(realCurrent, entry.name));
+      else if (linkDir) walk(fullPath(), depth + 1, relPath, null);
       if (hits.length >= 50) return;
     }
   };

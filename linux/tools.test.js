@@ -251,3 +251,17 @@ test('media/browser keys, compass tiling', () => {
   assert.deepEqual(regions('north', { x: 0, y: 0, width: 900, height: 600 }),
     [[0, 0, 900, 300]]);
 });
+
+test('numpad underscore, sided mods, percent tiling parity', () => {
+  assert.equal(keyCombo('numpad_5'), 'KP_5');
+  assert.equal(keyCombo('kp5'), 'KP_5');
+  assert.equal(keyCombo('media_play_pause'), 'XF86AudioPlay');
+  assert.equal(keyCombo('left_ctrl+c'), 'Control_L+c');
+  assert.deepEqual(ydKeyArgs('right_alt+tab'),
+    ['key', '100:1', '15:1', '15:0', '100:0']);
+  const wa = { x: 0, y: 0, width: 1000, height: 600 };
+  assert.deepEqual(regions('left 40%', wa), [[0, 0, 400, 600]]);
+  assert.deepEqual(regions('northwest', wa), [[0, 0, 500, 300]]);
+  assert.deepEqual(regions('top_two_thirds', wa), [[0, 0, 1000, 400]]);
+  assert.deepEqual(regions('left 2/3', wa), [[0, 0, 666, 600]]);
+});

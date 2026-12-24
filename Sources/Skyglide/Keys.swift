@@ -47,6 +47,13 @@ enum Keys {
         "kpmultiply": "numpadmultiply", "kpdivide": "numpaddivide",
         "kpdecimal": "numpaddecimal", "kpenter": "numpadenter",
         "kpequal": "numpadequal", "backtick": "`",
+        // Sided modifiers (Linux/Windows left_ctrl parity): Mac flags
+        // do not distinguish sides here, the plain modifier is meant.
+        "leftalt": "option", "rightalt": "option",
+        "leftctrl": "ctrl", "rightctrl": "ctrl",
+        "leftshift": "shift", "rightshift": "shift",
+        "leftsuper": "cmd", "rightsuper": "cmd",
+        "leftcmd": "cmd", "rightcmd": "cmd",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but

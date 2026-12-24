@@ -856,6 +856,16 @@ async function main() {
       check('browser_type tomorrow date',
         String(tmr).includes(wantLocal) || String(tmr).includes(want),
         String(tmr).slice(0, 60) + ' want ' + wantLocal);
+      const halfPast = await inv('browser_type', { field: 'Time', text: 'half past 2' });
+      check('browser_type half past converts', String(halfPast).includes('02:30'), String(halfPast).slice(0, 60));
+      const fracAmt = await inv('browser_type', { field: 'Amount', text: '1/2' });
+      check('browser_type fraction amount', String(fracAmt).includes('0.5'), String(fracAmt).slice(0, 60));
+      const inDays = await inv('browser_type', { field: 'Date', text: 'in 3 days' });
+      const want3 = (() => { const d = new Date(); d.setDate(d.getDate() + 3);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+          '-' + String(d.getDate()).padStart(2, '0'); })();
+      check('browser_type in 3 days date', String(inDays).includes(want3),
+        String(inDays).slice(0, 60) + ' want ' + want3);
       const gl = await inv('browser_click', { label: 'close' });
       check('browser_click glyph button by word', String(gl).startsWith('clicked'), String(gl).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);

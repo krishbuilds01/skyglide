@@ -13,7 +13,7 @@ const normCache = new Map();
 // Icon-only controls are labelled with a glyph ("✕", "☰", "▶"): normed
 // away to "" they could never match click_named "close"/"menu"/"play".
 // Whole-label glyphs only — "2 × 3" must not become "2 close 3".
-const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark'};
+const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip'};
 const norm = (s) => {
   const key = String(s ?? '');
   let v = normCache.get(key);
@@ -56,7 +56,14 @@ function scoreLabel(candidate, query) {
 const SYN = { star: 'favorite', stars: 'favorite', favourite: 'favorite',
   favourites: 'favorite', favorites: 'favorite', heart: 'like',
   mic: 'microphone', notification: 'notifications', message: 'messages',
-  setting: 'settings' };
+  setting: 'settings', trash: 'delete', bin: 'delete', gear: 'settings',
+  preferences: 'settings', house: 'home', plus: 'add', basket: 'cart',
+  bell: 'notifications', mail: 'email', prev: 'previous',
+  reload: 'refresh', hamburger: 'menu', chat: 'messages',
+  account: 'profile', user: 'profile', find: 'search', pencil: 'edit',
+  cross: 'close', photo: 'camera', directory: 'folder',
+  document: 'file', printer: 'print', eye: 'show', options: 'more',
+  forward: 'next' };
 function scoreNormed(c, q, words) {
   if (!c || !q) return 0;
   if (c === q) return 100;
@@ -266,7 +273,26 @@ function regions(layout, wa) {
     'centre_1/3': 'center_third', 'right_1/3': 'right_third',
     'top_1/3': 'top_third', 'bottom_1/3': 'bottom_third',
     'top_2/3': 'top_two_thirds', 'bottom_2/3': 'bottom_two_thirds',
+    left_quarter: 'left_1/4', right_quarter: 'right_1/4',
+    top_quarter: 'top_1/4', bottom_quarter: 'bottom_1/4',
+    left_three_quarters: 'left_3/4', right_three_quarters: 'right_3/4',
+    top_three_quarters: 'top_3/4', bottom_three_quarters: 'bottom_3/4',
     }[layout] || layout;
+  // "left 40%" / "right 60 percent" / "left 1/4" is how people split
+  // an ultrawide; rejecting it burned a turn teaching thirds.
+  const pct = layout.match(/^(left|right|top|bottom)_(\d{1,3})(%|_percent)$/);
+  const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/);
+  const share = pct ? +pct[2] / 100
+    : frac && +frac[3] > 0 ? +frac[2] / +frac[3] : null;
+  if (share != null) {
+    if (!(share > 0 && share < 1)) return null;
+    const side = (pct || frac)[1];
+    const w = Math.floor(wa.width * share), h = Math.floor(wa.height * share);
+    return side === 'left' ? [[wa.x, wa.y, w, wa.height]]
+      : side === 'right' ? [[wa.x + wa.width - w, wa.y, w, wa.height]]
+      : side === 'top' ? [[wa.x, wa.y, wa.width, h]]
+      : [[wa.x, wa.y + wa.height - h, wa.width, h]];
+  }
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const tw = Math.floor(wa.width / 3), th = Math.floor(wa.height / 3);
   const rw = wa.width - hw, rh = wa.height - hh;
@@ -464,9 +490,11 @@ function webUrl(text) {
     // Embedded credentials would land in history summaries and logs.
     if (u.username || u.password) return null;
     if (u.port === '0') return null; // port 0 is not a place a browser can go
-    // An explicit :80 is a plain-http server: https://host:80 fails TLS
-    // against it exactly like https://localhost:3000 did.
-    if (!hasScheme && u.port === '80') u.protocol = 'http:';
+    // An explicit non-TLS port is a plain-http server: https://host:8080
+    // fails TLS against it exactly like https://localhost:3000 did.
+    // :443/:8443 are the TLS ports people actually type.
+    if (!hasScheme && u.port && u.port !== '443' && u.port !== '8443')
+      u.protocol = 'http:';
     // URL accepts "example..com" / "-bad.com" and the browser then fails:
     // reported "opening" for a host that can never resolve. Labels must
     // be non-empty (one trailing dot is a real FQDN), not start/end with
@@ -569,7 +597,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/\\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
+const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/\\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}
@@ -582,7 +610,7 @@ function browserClickJs(label) {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
   const wFlat=w.replace(/ /g,'');
-  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'like',mic:'microphone',notification:'notifications',message:'messages',setting:'settings'};
+  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'like',mic:'microphone',notification:'notifications',message:'messages',setting:'settings',trash:'delete',bin:'delete',gear:'settings',preferences:'settings',house:'home',plus:'add',basket:'cart',bell:'notifications',mail:'email',prev:'previous',reload:'refresh',hamburger:'menu',chat:'messages',account:'profile',user:'profile',find:'search',pencil:'edit',cross:'close',photo:'camera',directory:'folder',document:'file',printer:'print',eye:'show',options:'more',forward:'next'};
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(SYN[c]===w||SYN[w]===c||(SYN[c]&&SYN[c]===SYN[w]))return 90;
     if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
@@ -820,18 +848,40 @@ function browserTypeJs(field, text) {
     // first number cannot be a month, else it is ambiguous, not a guess.
     // "tomorrow" / "today" is how people say a date out loud.
     const rel=text.trim().toLowerCase();
-    const relD={today:0,tomorrow:1,yesterday:-1}[rel];
-    const relIso=relD!=null?(()=>{const t2=new Date();
-      t2.setDate(t2.getDate()+relD);
+    // "next monday" / "in 3 days" / "3 days ago" / "day after
+    // tomorrow" is how people say a date out loud, like "tomorrow".
+    const relDate=rel.replace(/\\s+\\d{1,2}[:.]\\d{2}\\s*(am|pm)?$/,'');
+    const relM=relDate.match(/^(?:in (\\d{1,3}) days?|(\\d{1,3}) days? ago)$/);
+    const relDay=relDate.match(/^(?:next |this |on )?(sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)$/);
+    const relD={today:0,tomorrow:1,yesterday:-1,'day after tomorrow':2}[relDate]
+      ??(relM?(relM[1]!=null?+relM[1]:-+relM[2]):null);
+    const relIso=relD!=null||relDay?(()=>{const t2=new Date();
+      if(relDay){const want={sun:0,sunday:0,mon:1,monday:1,tue:2,tues:2,
+          tuesday:2,wed:3,wednesday:3,thu:4,thur:4,thurs:4,thursday:4,
+          fri:5,friday:5,sat:6,saturday:6}[relDay[1]];
+        t2.setDate(t2.getDate()+((want-t2.getDay()+7)%7||7));}
+      else t2.setDate(t2.getDate()+relD);
       return t2.getFullYear()+'-'+String(t2.getMonth()+1).padStart(2,'0')+
         '-'+String(t2.getDate()).padStart(2,'0');})():null;
     const dm=text.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4}|\\d{2})$/);
     const dmy=dm&&+dm[1]>12&&+dm[2]>=1&&+dm[2]<=12
       ?(dm[3].length===2?'20'+dm[3]:dm[3])+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
-    const d=/[a-z]/i.test(text)?new Date(text):null;
+    const d=/[a-z]/i.test(text)?new Date(text.replace(/(\\d)(st|nd|rd|th)\\b/gi,'$1')):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
     const tm=text.match(/^(1[0-2]|0?[1-9])(?:[:.]([0-5]\\d))?\\s*(am|pm)$/i);
+    // "half past 2" / "quarter to 3" / "2 o'clock" said out loud.
+    const spokenT=(()=>{const s=rel.replace(/\\s+/g,' ');
+      let m=s.match(/^(half|quarter) (past|to) (1[0-2]|0?[1-9])(\\s*(am|pm))?$/);
+      if(m){let h=+m[3]%12+(m[5]==='pm'?12:0);
+        const mins=m[1]==='half'?30:15;
+        const total=m[2]==='past'?h*60+mins:h*60-mins;
+        const t=((total%1440)+1440)%1440;
+        return String(Math.floor(t/60)).padStart(2,'0')+':'+
+          String(t%60).padStart(2,'0');}
+      m=s.match(/^(1[0-2]|0?[1-9]) o'?clock(\\s*(am|pm))?$/);
+      if(m)return String((+m[1]%12)+(m[3]==='pm'?12:0)).padStart(2,'0')+':00';
+      return null;})();
     const t24=text.match(/^([01]?\\d|2[0-3]):([0-5]\\d)(?::[0-5]\\d)?$/);
     const ym=text.match(/^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/);
     const ymd=ym&&+ym[2]>=1&&+ym[2]<=12&&+ym[3]>=1&&+ym[3]<=31
@@ -844,7 +894,11 @@ function browserTypeJs(field, text) {
       :+dt[2]>12&&+dt[1]<=12?dt[3]+'-'+dt[1].padStart(2,'0')+'-'+dt[2].padStart(2,'0'):null):null;
     const dtTime=dt?(dt[6]?String((+dt[4]%12)+(dt[6].toLowerCase()==='pm'?12:0)).padStart(2,'0')
       :dt[4].padStart(2,'0'))+':'+dt[5]:null;
-    const dtIso=dtDate&&dtTime?dtDate+'T'+dtTime
+    const dtRel=relIso&&text.match(/(\\d{1,2})[:.]([0-5]\\d)\\s*(am|pm)?\\s*$/i);
+    const dtIso=dtRel?relIso+'T'+String(dtRel[3]?(+dtRel[1]%12)+
+        (dtRel[3].toLowerCase()==='pm'?12:0):+dtRel[1]).padStart(2,'0')+
+        ':'+dtRel[2]
+      :dtDate&&dtTime?dtDate+'T'+dtTime
       :iso&&d&&/\\d{1,2}:\\d{2}/.test(text)?iso+'T'+String(d.getHours()).padStart(2,'0')+
         ':'+String(d.getMinutes()).padStart(2,'0'):null;
     const COLORS={red:'#ff0000',green:'#008000',blue:'#0000ff',black:'#000000',
@@ -873,7 +927,9 @@ function browserTypeJs(field, text) {
     // "50 percent" / "(1,000)" accounting / "₹500/-" / "500 rupees".
     const num=(()=>{let s=text.trim();
       // "1.5 lakh" / "50k" / "2 million": the amount people say out loud.
-      const mag=s.match(/^[\\u20b9$\\u20ac\\u00a3]?\\s*([+-]?[\\d,]*\\.?\\d+)\\s*(lakhs?|crores?|k|thousand|million|billion)$/i);
+      const mag=s.match(/^[\\u20b9$\\u20ac\\u00a3]?\\s*([+-]?[\\d,]*\\.?\\d+)\\s*(lakhs?|crores?|k|thousand|million|billion)(\\s*(rupees?|rs\\.?|inr))?$/i);
+      const fr=s.match(/^([+-]?\\d+)\\/(\\d+)$/);
+      if(fr&&+fr[2])return String(Math.round(+fr[1]/+fr[2]*1e6)/1e6);
       if(mag){const mult={lakh:1e5,lakhs:1e5,crore:1e7,crores:1e7,k:1e3,
           thousand:1e3,million:1e6,billion:1e9}[mag[2].toLowerCase()];
         return String(Math.round(parseFloat(mag[1].replace(/,/g,''))*mult*100)/100);}
@@ -883,7 +939,8 @@ function browserTypeJs(field, text) {
       const neg=/^\\(.*\\)$/.test(s);
       s=s.replace(/[₹$€£¥,\\s()]/g,'');
       return neg&&s&&!s.startsWith('-')?'-'+s:s;})();
-    const urlConv=(()=>{const s=text.trim();
+    const urlConv=(()=>{const s=text.trim()
+      .replace(/\\s+dot\\s+/gi,'.').replace(/\\s+/g,'');
       if(/^https?:\\/\\//i.test(s))return s;
       if(/^localhost([:\\/?#]|$)/i.test(s))return 'http://'+s;
       return /^[^\\s]+\\.[^\\s]+$/.test(s)?'https://'+s:null;})();
@@ -893,10 +950,12 @@ function browserTypeJs(field, text) {
       :f.type==='week'?week
       // "john at gmail dot com" is how an address is said out loud.
       :f.type==='email'?text.trim().replace(/\\s+at\\s+/gi,'@')
-          .replace(/\\s+dot\\s+/gi,'.').replace(/\\s+/g,'')
+          .replace(/\\s+dot\\s+/gi,'.').replace(/\\s+underscore\\s+/gi,'_')
+          .replace(/\\s+hyphen\\s+/gi,'-').replace(/\\s+/g,'')
       :f.type==='url'?urlConv
       :f.type==='datetime-local'?dtIso
       :f.type==='time'?(rel==='noon'?'12:00':rel==='midnight'?'00:00'
+        :spokenT?spokenT
         :tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
           .padStart(2,'0')+':'+(tm[2]||'00')
         :t24?t24[1].padStart(2,'0')+':'+t24[2]:null)

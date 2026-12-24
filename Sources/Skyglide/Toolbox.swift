@@ -48,7 +48,12 @@ final class Toolbox {
             "⚠": "warning", "ℹ": "info", "ⓘ": "info", "👍": "like",
             "👎": "dislike", "🛑": "stop", "⛔": "stop", "✚": "add",
             "＋": "add", "－": "remove", "🔕": "mute", "📸": "camera",
-            "🎥": "video", "📌": "pin", "📎": "attach", "🔖": "bookmark"]
+            "🎥": "video", "📌": "pin", "📎": "attach", "🔖": "bookmark",
+            "🏡": "home", "🔑": "password", "📥": "inbox", "🔄": "refresh",
+            "✅": "check", "☑": "check", "➡": "next", "⬅": "back",
+            "❓": "help", "📝": "edit", "🌐": "web", "🔧": "settings",
+            "👥": "people", "📢": "notifications", "📩": "email",
+            "📦": "orders", "🛍": "shop", "💳": "payment"]
         var key = label.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\u{FE0F}", with: "")
         if let word = glyphs[key] { return word }
@@ -58,7 +63,17 @@ final class Toolbox {
             "favourite": "favorite", "favourites": "favorite",
             "favorites": "favorite", "heart": "like",
             "mic": "microphone", "notification": "notifications",
-            "message": "messages", "setting": "settings"]
+            "message": "messages", "setting": "settings",
+            "trash": "delete", "bin": "delete", "gear": "settings",
+            "preferences": "settings", "house": "home", "plus": "add",
+            "basket": "cart", "bell": "notifications", "mail": "email",
+            "prev": "previous", "reload": "refresh",
+            "hamburger": "menu", "chat": "messages",
+            "account": "profile", "user": "profile", "find": "search",
+            "pencil": "edit", "cross": "close", "photo": "camera",
+            "directory": "folder", "document": "file",
+            "printer": "print", "eye": "show", "options": "more",
+            "forward": "next"]
         if let word = synonyms[key.lowercased()] { return word }
         key = key.lowercased()
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -159,7 +174,7 @@ final class Toolbox {
             "left": x, "top": y, "right": x, "bottom": y,
         ]),
         tool("open_app", "Open a Mac app or bring it to the front.", ["name": string("App name")], required: ["name"]),
-        tool("tile_windows", "Tile an app's windows on screen: quadrants (top-left, top-right, bottom-left, bottom-right), halves, thirds, or one window left/right/top/bottom/top_left/top_right/bottom_left/bottom_right/left_third/center_third/right_third/full. Use for split screen requests; never say tiling is impossible.", ["layout": string("quadrants, halves, thirds, left, right, top, bottom, top_left, top_right, bottom_left, bottom_right, left_third, center_third, right_third or full"), "app": string("App name, default front app")], required: ["layout"]),
+        tool("tile_windows", "Tile an app's windows on screen: quadrants (top-left, top-right, bottom-left, bottom-right), halves, thirds, or one window left/right/top/bottom/top_left/top_right/bottom_left/bottom_right/left_third/center_third/right_third, left 40%, full. Use for split screen requests; never say tiling is impossible.", ["layout": string("quadrants, halves, thirds, left, right, top, bottom, top_left, top_right, bottom_left, bottom_right, left_third, center_third, right_third, left 40% or full"), "app": string("App name, default front app")], required: ["layout"]),
         tool("show_desktop", "Go to the Mac's desktop, from full screen apps too. Use when the user wants to go back to the desktop. Closes nothing."),
         tool("navigate", "Open a web address in the default browser.", ["url": string("http or https address")], required: ["url"]),
         tool("go_back", "Back, in a browser or Finder."),
@@ -192,7 +207,7 @@ final class Toolbox {
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
-        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, every 2h, in 30m, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
+        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, in 30m, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
         tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),

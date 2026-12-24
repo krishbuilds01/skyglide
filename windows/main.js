@@ -131,7 +131,14 @@ const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32,
   browser_favorites: 171, mic_mute: 173, backtick: 192,
   f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
 for (let i = 13; i <= 24; i++) VK['f' + i] = 111 + i; // VK_F13=124, macro pads
-for (let i = 0; i <= 9; i++) VK['numpad' + i] = VK['kp_' + i] = 96 + i;
+for (let i = 0; i <= 9; i++)
+  VK['numpad' + i] = VK['numpad_' + i] = VK['kp_' + i] = VK['kp' + i] = 96 + i;
+// "media_play_pause" / sided modifiers (VK_LCONTROL etc).
+VK.media_play_pause = 179;
+VK.left_ctrl = 162; VK.right_ctrl = 163;
+VK.left_shift = 160; VK.right_shift = 161;
+VK.left_alt = 164; VK.right_alt = 165;
+VK.left_super = 91; VK.right_super = 92;
 const esc = (s) => String(s).replace(/'/g, "''");
 // A PowerShell error comes back as "error: ..." and is shown to the model as-is,
 // so it retries a different way instead of believing a click that never happened.
@@ -164,7 +171,7 @@ function vkKeys(text) {
     : [VK[k] || (k.length === 1 && /[a-z0-9]/.test(k) ? k.toUpperCase().charCodeAt(0) : null)]);
   if (!keys.length || keys.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (Linux/Mac reject too).
-  if (keys.filter((k) => ![16, 17, 18, 91].includes(k)).length > 1) return null;
+  if (keys.filter((k) => ![16, 17, 18, 91, 92, 160, 161, 162, 163, 164, 165].includes(k)).length > 1) return null;
   if (new Set(keys).size !== keys.length) return null;
   return keys;
 }
@@ -618,6 +625,7 @@ $wa = New-Object System.Drawing.Rectangle(${wa.x}, ${wa.y}, ${wa.width}, ${wa.he
 $hw = [int][Math]::Floor($wa.Width / 2); $hh = [int][Math]::Floor($wa.Height / 2)
 $rw = $wa.Width - $hw; $rh = $wa.Height - $hh
 $tw = [int][Math]::Floor($wa.Width / 3); $th = [int][Math]::Floor($wa.Height / 3)
+$qw = [int][Math]::Floor($wa.Width / 4); $qh = [int][Math]::Floor($wa.Height / 4)
 $tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $rw, $hh)
 $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $rw, $rh)
 $regions = switch ($layout) {
@@ -651,6 +659,18 @@ $regions = switch ($layout) {
   { $_ -in 'lower_left','bottom_left_quarter' } { @($bl) }
   { $_ -in 'lower_right','bottom_right_quarter' } { @($br) }
   { $_ -in 'right_two_thirds','two_thirds_right','right_2/3' } { @( @(($wa.X + $tw), $wa.Y, ($wa.Width - $tw), $wa.Height) ) }
+  { $_ -in 'left_quarter' } { @( @($wa.X, $wa.Y, $qw, $wa.Height) ) }
+  { $_ -in 'right_quarter' } { @( @(($wa.X + $wa.Width - $qw), $wa.Y, $qw, $wa.Height) ) }
+  { $_ -in 'top_quarter' } { @( @($wa.X, $wa.Y, $wa.Width, $qh) ) }
+  { $_ -in 'bottom_quarter' } { @( @($wa.X, ($wa.Y + $wa.Height - $qh), $wa.Width, $qh) ) }
+  { $_ -in 'left_three_quarters' } { @( @($wa.X, $wa.Y, ($wa.Width - $qw), $wa.Height) ) }
+  { $_ -in 'right_three_quarters' } { @( @(($wa.X + $qw), $wa.Y, ($wa.Width - $qw), $wa.Height) ) }
+  { $_ -in 'top_three_quarters' } { @( @($wa.X, $wa.Y, $wa.Width, ($wa.Height - $qh)) ) }
+  { $_ -in 'bottom_three_quarters' } { @( @($wa.X, ($wa.Y + $qh), $wa.Width, ($wa.Height - $qh)) ) }
+  { $_ -match '^(left|right)_(\d{1,3})(%|_percent)$' } { $p = [int]$Matches[2]; if ($p -lt 1 -or $p -gt 99) { @() } else { $w = [int][Math]::Floor($wa.Width * $p / 100); if ($Matches[1] -eq 'left') { @( @($wa.X, $wa.Y, $w, $wa.Height) ) } else { @( @(($wa.X + $wa.Width - $w), $wa.Y, $w, $wa.Height) ) } } }
+  { $_ -match '^(top|bottom)_(\d{1,3})(%|_percent)$' } { $p = [int]$Matches[2]; if ($p -lt 1 -or $p -gt 99) { @() } else { $h = [int][Math]::Floor($wa.Height * $p / 100); if ($Matches[1] -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
+  { $_ -match '^(left|right)_(\d)/(\d)$' } { $n = [int]$Matches[2]; $d = [int]$Matches[3]; if ($d -eq 0 -or $n -lt 1 -or $n -ge $d) { @() } else { $w = [int][Math]::Floor($wa.Width * $n / $d); if ($Matches[1] -eq 'left') { @( @($wa.X, $wa.Y, $w, $wa.Height) ) } else { @( @(($wa.X + $wa.Width - $w), $wa.Y, $w, $wa.Height) ) } } }
+  { $_ -match '^(top|bottom)_(\d)/(\d)$' } { $n = [int]$Matches[2]; $d = [int]$Matches[3]; if ($d -eq 0 -or $n -lt 1 -or $n -ge $d) { @() } else { $h = [int][Math]::Floor($wa.Height * $n / $d); if ($Matches[1] -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
   { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }

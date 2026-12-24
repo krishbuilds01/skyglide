@@ -61,6 +61,55 @@ enum Tiling {
     }
 
     private static func regions(for layout: String, in area: CGRect) -> [CGRect] {
+        // "left 40%" / "right 60 percent" / "left 1/4" / "left quarter"
+        // ultrawide split (JS parity).
+        let shareLayout = ["left_quarter": "left_1/4",
+                           "right_quarter": "right_1/4",
+                           "top_quarter": "top_1/4",
+                           "bottom_quarter": "bottom_1/4",
+                           "left_three_quarters": "left_3/4",
+                           "right_three_quarters": "right_3/4",
+                           "top_three_quarters": "top_3/4",
+                           "bottom_three_quarters": "bottom_3/4"][layout] ?? layout
+        for side in ["left", "right", "top", "bottom"]
+        where shareLayout.hasPrefix(side + "_") {
+            let rest = String(shareLayout.dropFirst(side.count + 1))
+            var share: CGFloat? = nil
+            if rest.hasSuffix("%"), let n = Double(rest.dropLast()) {
+                share = CGFloat(n / 100)
+            } else if rest.hasSuffix("percent"),
+                      let n = Double(rest.dropLast(7).trimmingCharacters(
+                          in: CharacterSet(charactersIn: "_"))) {
+                share = CGFloat(n / 100)
+            } else {
+                let bits = rest.split(separator: "/")
+                if bits.count == 2, let n = Double(bits[0]),
+                   let d = Double(bits[1]), d > 0 {
+                    share = CGFloat(n / d)
+                }
+            }
+            if let share {
+                guard share > 0, share < 1 else { return [] }
+                let sw = (area.width * share).rounded(.down)
+                let sh = (area.height * share).rounded(.down)
+                switch side {
+                case "left":
+                    return [CGRect(x: area.minX, y: area.minY,
+                                   width: sw, height: area.height)]
+                case "right":
+                    return [CGRect(x: area.minX + area.width - sw,
+                                   y: area.minY, width: sw,
+                                   height: area.height)]
+                case "top":
+                    return [CGRect(x: area.minX, y: area.minY,
+                                   width: area.width, height: sh)]
+                default:
+                    return [CGRect(x: area.minX,
+                                   y: area.minY + area.height - sh,
+                                   width: area.width, height: sh)]
+                }
+            }
+        }
         let w = area.width / 2, h = area.height / 2
         let tl = CGRect(x: area.minX, y: area.minY, width: w, height: h)
         let tr = CGRect(x: area.minX + w, y: area.minY, width: w, height: h)
