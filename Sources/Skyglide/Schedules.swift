@@ -86,7 +86,12 @@ enum Schedules {
         // More spelling variants: paintees, chhattees.
         "paintees": "35", "chhattees": "36",
         "saintees": "37", "adtees": "38",
-        "untaalees": "39", "iktaalees": "41"]
+        "untaalees": "39", "iktaalees": "41",
+        // More spelling variants: bayalees, paitaalees.
+        "bayalees": "42", "taintaalees": "43",
+        "chavaalees": "44", "paitaalees": "45",
+        "chhiyaalees": "46", "saitaalees": "47",
+        "artaalees": "48", "baavan": "52"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -118,7 +123,10 @@ enum Schedules {
         // "har tadke 5 baje" / "sandhya 6 baje".
         "tadke": "morning", "bhor": "morning",
         "sandhya": "evening", "dupahar": "afternoon",
-        "sanjh": "evening"]
+        "sanjh": "evening",
+        // Subha/shyam/dopahr spellings, said plainly.
+        "subha": "morning", "shyam": "evening",
+        "dopahr": "afternoon"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -529,13 +537,25 @@ enum Schedules {
                         && parts[index + 1] == "baad"
                     mapped.append(counted || after
                                   ? "month" : "monthly")
-                } else if ["pehle", "pehla"].contains(part),
+                } else if let dom = ["pehle": "1st",
+                                     "pehla": "1st",
+                                     "doosre": "2nd",
+                                     "dusre": "2nd",
+                                     "doosra": "2nd",
+                                     "dusra": "2nd",
+                                     "teesre": "3rd",
+                                     "teesra": "3rd",
+                                     "tisre": "3rd",
+                                     "tisra": "3rd",
+                                     "chauthe": "4th",
+                                     "chauthhe": "4th",
+                                     "chautha": "4th"][part],
                           mapped.last == "monthly",
                           index + 1 < parts.count,
                           parts[index + 1] == "din" {
-                    // "mahine ke pehle din subah 9" is
-                    // monthly on the 1st, said Hinglish.
-                    mapped.append("1st"); index += 1
+                    // "mahine ke pehle/doosre din subah 9"
+                    // is monthly on the 1st/2nd, Hinglish.
+                    mapped.append(dom); index += 1
                 } else if part == "ki", mapped.last == "monthly" {
                     // the ki in "mahine ki 1 tareekh" is grammar
                 } else if part == "ki",

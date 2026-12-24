@@ -4067,4 +4067,63 @@ import Testing
         #expect(Schedules.parse("roz sanjh 6 baje") != nil)
         #expect(Schedules.parse("paintees minute baad") != nil)
     }
+
+    @Test func cont46PapajiKholoPasteKaroDoosreDin() throws {
+        // Papaji/mummyji/bhabhi/beta prefix and tail.
+        #expect(Instant.parseIntents("papaji youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("bhabhi scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("beta youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down mummyji")
+            .first?.args["direction"] == "down")
+        // Bare paste/cut/save/print and the karo forms.
+        #expect(Instant.parseIntents("paste")
+            .first?.args["keys"] == "cmd+v")
+        #expect(Instant.parseIntents("paste karo")
+            .first?.args["keys"] == "cmd+v")
+        #expect(Instant.parseIntents("cut karo")
+            .first?.args["keys"] == "cmd+x")
+        #expect(Instant.parseIntents("save karo")
+            .first?.args["keys"] == "cmd+s")
+        #expect(Instant.parseIntents("print karo")
+            .first?.args["keys"] == "cmd+p")
+        #expect(Instant.parseIntents("back jao")
+            .first?.tool == "go_back")
+        #expect(Instant.parseIntents("aage le jao")
+            .first?.tool == "go_forward")
+        #expect(Instant.parseIntents("open hailuo")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open higgsfield")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open linear")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open ollama")
+            .first?.tool == "open_app")
+        // Wake papaji/beta, skyglyid, sky glyid split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "papaji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "beta skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglyid open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glyid open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glyid is on") == nil)
+        // Schedules: doosre din, subha/shyam, bayalees.
+        #expect(Schedules.parse(
+            "mahine ke doosre din subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "mahine ke teesre din subah 9 baje") != nil)
+        #expect(Schedules.parse("roz subha 9 baje") != nil)
+        #expect(Schedules.parse("roz shyam 6 baje") != nil)
+        #expect(Schedules.parse("roz dopahr 2 baje") != nil)
+        #expect(Schedules.parse("bayalees minute baad") != nil)
+        #expect(Schedules.parse("paitaalees minute baad") != nil)
+    }
 }
