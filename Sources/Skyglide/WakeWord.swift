@@ -113,7 +113,7 @@ final class WakeListener {
 
     // "Play" is what the recognizer makes of "hey" in some American voices.
     private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play", "oye", "suno", "suniye", "please", "heyy", "hii", "yo",
-        "namaste", "um", "uh", "erm", "hmm", "okayy", "hallo", "eh", "aey", "bhai",
+        "namaste", "um", "uh", "erm", "hmm", "well", "right", "alright", "anyway", "okayy", "hallo", "eh", "aey", "bhai",
         "heya", "hiya", "acha", "accha", "namaskar", "helloo",
         "heyyy", "hiii",
         "salaam", "adaab", "ram",

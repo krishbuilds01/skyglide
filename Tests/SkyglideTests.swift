@@ -5561,4 +5561,50 @@ import Testing
             "kal subah not that parso shaam 6 baje") != nil)
         #expect(Schedules.parse("whenever not that") == nil)
     }
+
+    @Test func cont73HedgeInsideInsteadStripe() throws {
+        // Hedge words inside the command, miss only.
+        #expect(Instant.deduped("open like youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("open like youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open you know youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll sort of down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("youtube kind of kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open basically stripe")
+            .first?.tool == "browser_open")
+        // A matched search keeps its hedge word.
+        #expect(Instant.parseIntents("search like cats")
+            .first?.label == "like cats")
+        // New correction markers retry on a miss only.
+        #expect(Instant.parseIntents(
+            "open stripe instead open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("balki open twilio")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents(
+            "open stripe nahi toh open graphql")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open lemon squeezy")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("instead ruk jao"))
+        // Wake: well/right/alright/anyway are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "well skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "alright skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide well is on") == nil)
+        // Schedules hedge/correction on a miss only.
+        #expect(Schedules.parse(
+            "kal like subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "kal subah instead parso shaam 6 baje") != nil)
+        #expect(Schedules.parse("whenever instead") == nil)
+    }
 }

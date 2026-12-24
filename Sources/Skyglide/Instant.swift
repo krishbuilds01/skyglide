@@ -672,6 +672,22 @@ enum Instant {
         "chroma": "https://www.trychroma.com",
         "milvus": "https://milvus.io",
         "llamaindex": "https://www.llamaindex.ai",
+        // Stripe/Twilio/GraphQL, said plainly.
+        "stripe": "https://stripe.com",
+        "graphql": "https://graphql.org",
+        "grpc": "https://grpc.io",
+        "webrtc": "https://webrtc.org",
+        "paypal": "https://www.paypal.com",
+        "razorpay": "https://razorpay.com",
+        "paddle": "https://www.paddle.com",
+        "lemonsqueezy": "https://www.lemonsqueezy.com",
+        "twilio": "https://www.twilio.com",
+        "sendgrid": "https://sendgrid.com",
+        "postmark": "https://postmarkapp.com",
+        "mailgun": "https://www.mailgun.com",
+        "vonage": "https://www.vonage.com",
+        "plivo": "https://www.plivo.com",
+        "exotel": "https://exotel.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -857,6 +873,12 @@ enum Instant {
         "meili search": "https://www.meilisearch.com",
         "llama index": "https://www.llamaindex.ai",
         "apache cassandra": "https://cassandra.apache.org",
+        "lemon squeezy": "https://www.lemonsqueezy.com",
+        "send grid": "https://sendgrid.com",
+        "mail gun": "https://www.mailgun.com",
+        "razor pay": "https://razorpay.com",
+        "pay pal": "https://www.paypal.com",
+        "web rtc": "https://webrtc.org",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2650,7 +2672,35 @@ enum Instant {
         if defillered.count < words.count, !defillered.isEmpty {
             restarted.append(defillered.joined(separator: " "))
         }
-        for marker in [["not", "that"], ["change", "that"],
+        // Hedge words inside the command ("open like
+        // youtube", "open you know youtube", "scroll sort
+        // of down", "open basically youtube"): thinking
+        // aloud, not part of the target. On a miss only;
+        // a matched search ("search like cats") is kept.
+        var dehedged: [String] = []
+        var hedgeIndex = 0
+        while hedgeIndex < words.count {
+            if hedgeIndex + 1 < words.count,
+               [["you", "know"], ["sort", "of"],
+                ["kind", "of"], ["i", "guess"]]
+                   .contains(Array(words[hedgeIndex..<(hedgeIndex + 2)])) {
+                hedgeIndex += 2
+            } else if ["like", "well", "basically",
+                       "actually", "matlab"]
+                .contains(words[hedgeIndex]) {
+                hedgeIndex += 1
+            } else {
+                dehedged.append(words[hedgeIndex])
+                hedgeIndex += 1
+            }
+        }
+        if dehedged.count < words.count, !dehedged.isEmpty {
+            restarted.append(dehedged.joined(separator: " "))
+        }
+        for marker in [["instead"], ["or", "rather"],
+                       ["rather"], ["balki"],
+                       ["nahi", "toh"], ["make", "it"],
+                       ["not", "that"], ["change", "that"],
                        ["wrong", "one"], ["wrong"],
                        ["galat", "bola"], ["nahi", "yaar"],
                        ["strike", "that"], ["cancel", "that"],
