@@ -125,6 +125,16 @@ enum Keys {
             "squarebracketright": "]", "curlybraceleft": "{",
             "curlybraceright": "}"]
 
+    private static let symbolKeys: [Character: String] = [
+        "\u{2318}": "cmd", "\u{2325}": "option",
+        "\u{2303}": "ctrl", "\u{21E7}": "shift",
+        "\u{21A9}": "enter", "\u{232B}": "backspace",
+        "\u{2326}": "forwarddelete", "\u{238B}": "escape",
+        "\u{21E5}": "tab", "\u{2191}": "up",
+        "\u{2193}": "down", "\u{2190}": "left",
+        "\u{2192}": "right", "\u{2423}": "space",
+    ]
+
     /// Parses "cmd+shift+t", "enter" or "cmd++".
     static func parse(_ rawText: String) throws -> Combo {
         // A pasted book lowercased/split whole to throw Unknown key.
@@ -132,8 +142,28 @@ enum Keys {
         // A lone space is the space key, not an empty combo.
         let trimmedText = Settings.trimmed(rawText, cap: 200)
         let head = rawText.prefix(100_001)
-        let text = trimmedText.isEmpty && head.contains(" ")
+        var text = trimmedText.isEmpty && head.contains(" ")
             && head.allSatisfy({ $0.isWhitespace }) ? " " : trimmedText
+        // Symbol combos the model copies from shortcut lists:
+        // "\u{2318}\u{21E7}T", "\u{2318}+t", "\u{2318}" alone
+        // (key_down) all threw Unknown key.
+        if text.contains(where: { Self.symbolKeys[$0] != nil }) {
+            var expanded = ""
+            for character in text {
+                if let name = Self.symbolKeys[character] {
+                    if !expanded.isEmpty, !expanded.hasSuffix("+") {
+                        expanded += "+"
+                    }
+                    expanded += name
+                    if modifiers[name] != nil { expanded += "+" }
+                } else if !(character == "+"
+                                && expanded.hasSuffix("+")) {
+                    expanded.append(character)
+                }
+            }
+            while expanded.hasSuffix("+") { expanded.removeLast() }
+            text = expanded
+        }
         // One pass: split, strip, symbol-name and shifted-symbol
         // expansion used to build three intermediate arrays.
         // A lone capital is shift+letter ("A" typed "a" before);
@@ -182,6 +212,15 @@ enum Keys {
                     words.append(word)
                 }
             }
+            // "cmd plus t" said out loud: plus between words is
+            // the separator; a trailing plus is the plus key
+            // itself ("cmd plus" = cmd+shift+=, kept).
+            if words.count >= 3 {
+                words = words.enumerated().compactMap { index, word in
+                    word == "plus" && index < words.count - 1
+                        ? nil : word
+                }
+            }
             let joined = words.joined()
             if words.count <= 1 {
                 pieces = [lowered]
@@ -214,6 +253,7 @@ enum Keys {
             var name = raw.count == 1 ? String(raw)
                 : String(raw.filter { $0 != " " && $0 != "\t" && $0 != "_"
                     && $0 != "\n" && $0 != "\r" })
+            if name.isEmpty { continue }
             name = symbolNames[name] ?? name
             // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1):
             // they used to throw Unknown key while "+" expanded.

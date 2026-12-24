@@ -683,7 +683,7 @@ final class Toolbox {
         tool("press_key", "Press one key: enter, tab, escape, backspace, arrows, f5...", [
             "key": string("Key name"), "times": number("Default 1"),
         ], required: ["key"]),
-        tool("hotkey", "Press a macOS shortcut. ctrl+left and ctrl+right move between Spaces and full screen apps.", ["keys": string("Like cmd+c or cmd+shift+t")], required: ["keys"]),
+        tool("hotkey", "Press a macOS shortcut. ctrl+left and ctrl+right move between Spaces and full screen apps.", ["keys": string("Like cmd+c or cmd+shift+t"), "times": number("Default 1, e.g. zoom in twice")], required: ["keys"]),
         tool("system_key", "Volume, brightness and playback.", [
             "key": ["type": "STRING", "enum": Computer.systemKeys.keys.sorted()] as [String: Any], "times": number("Default 1"),
         ], required: ["key"]),
@@ -1013,7 +1013,7 @@ final class Toolbox {
         case "scroll": try await scroll(args)
         case "type": try await type(args)
         case "press_key": try await press(try text(args, "key"), times: number(args, "times"))
-        case "hotkey": try await press(try text(args, "keys"))
+        case "hotkey": try await press(try text(args, "keys"), times: number(args, "times"))
         case "system_key":
             await look()
             try await computer.pressSystemKey(try text(args, "key"), times: Int(clamped: number(args, "times") ?? 1))
@@ -1837,6 +1837,13 @@ final class Toolbox {
                 .compactMap({ $0 }) where out[want] == nil {
                 out[want] = value
             }
+        }
+        // count/repeat is times for the pressing tools; ignored
+        // before, so "zoom in" with count 3 pressed once.
+        if ["press_key", "hotkey", "system_key"].contains(name),
+           out["times"] == nil {
+            out["times"] = out["count"] ?? out["repeat"]
+                ?? out["repetitions"]
         }
         if name == "wait", out["seconds"] == nil {
             out["seconds"] = out["time"] ?? out["duration"]

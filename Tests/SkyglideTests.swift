@@ -3059,4 +3059,81 @@ import Testing
         #expect(WakeListener.wordsAfterCall(
             in: "hey there friend skyglide") == nil)
     }
+
+    @Test func cont31CountedHinglishAndTabs() throws {
+        // Counted reversible commands fire once, scaled.
+        let vol = Instant.parseIntents("volume up 3 times").first
+        #expect(vol?.tool == "system_key")
+        #expect(vol?.args["times"] == "3")
+        #expect(Instant.parseIntents("volume badhao do baar")
+            .first?.args["times"] == "4")
+        #expect(Instant.parseIntents("do baar volume badhao")
+            .first?.args["times"] == "4")
+        #expect(Instant.parseIntents("scroll down twice")
+            .first?.args["amount"] == "1000")
+        let zoom = Instant.parseIntents("zoom in thrice").first
+        #expect(zoom?.tool == "hotkey" && zoom?.args["times"] == "3")
+        #expect(Instant.parseIntents("page down 5 times")
+            .first?.args["times"] == "5")
+        // No times argument / absurd count: model gets the turn.
+        #expect(Instant.parseIntents("go back twice").isEmpty)
+        #expect(Instant.parseIntents("volume up 99 times").isEmpty)
+        // Hinglish joins split like and/then.
+        #expect(Instant.parseIntents(
+            "chrome kholo aur youtube kholo").map(\.tool)
+            == ["open_app", "browser_open"])
+        #expect(Instant.parseIntents(
+            "youtube kholo phir mr beast search karo").count == 2)
+        // Tabs 4-9 and dynamic tab numbers.
+        #expect(Instant.parseIntents("tab 3").first?.args["keys"]
+            == "cmd+3")
+        #expect(Instant.parseIntents("fourth tab").first?.args["keys"]
+            == "cmd+4")
+        #expect(Instant.parseIntents("go to tab 9").first?.args["keys"]
+            == "cmd+9")
+        #expect(Instant.parseIntents("tab 12").isEmpty)
+        #expect(Instant.parseIntents("search for tab 3").first?.tool
+            == "browser_open")
+        // Danda/curly quotes are punctuation, not part of it.
+        #expect(Instant.parseIntents("scroll down\u{964}")
+            .first?.tool == "scroll")
+        #expect(Instant.parseIntents(
+            "\u{201C}open youtube\u{201D}").first?.tool
+            == "browser_open")
+        // Symbol and spoken-plus key combos.
+        #expect(try Keys.parse("\u{2318}\u{21E7}T")
+            == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("\u{2318}+t") == Keys.parse("cmd+t"))
+        #expect(try Keys.parse("\u{2318}")
+            == .init(modifiers: ["cmd"], key: nil))
+        #expect(try Keys.parse("\u{21E7}\u{2318}\u{21A9}")
+            == Keys.parse("shift+cmd+enter"))
+        #expect(try Keys.parse("cmd plus t") == Keys.parse("cmd+t"))
+        #expect(try Keys.parse("command plus shift plus t")
+            == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("cmd plus") == Keys.parse("cmd++"))
+        // Two wake fillers still call; a real word does not.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey there you skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "ok so then skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey um skyglide") == [])
+        // Hinglish schedule clock and counts.
+        #expect(Schedules.parse("kal subah 9 baje") != nil)
+        #expect(Schedules.parse("har roz shaam 6 baje") != nil)
+        #expect(Schedules.parse("aaj raat 9 baje") != nil)
+        #expect(Schedules.parse("roz subah 9 baje") != nil)
+        #expect(Schedules.parse("monday shaam 6 baje") != nil)
+        #expect(Schedules.parse("in paanch minute") != nil)
+        #expect(Schedules.parse("every paanch minute") != nil)
+        // count/repeat is times for pressing tools, hotkey included.
+        let norm = Toolbox.normalizedArgs
+        #expect(norm("hotkey", ["keys": "cmd+=", "count": 3])["times"]
+            as? Int == 3)
+        #expect(norm("system_key",
+            ["key": "volume_up", "repeat": 2])["times"] as? Int == 2)
+        #expect(norm("click", ["x": 1, "count": 2])["times"] == nil)
+    }
 }

@@ -28,11 +28,18 @@ enum Schedules {
     // (load() parses every stored spec on every check).
     private static let wordNums = ["one": "1", "two": "2", "three": "3",
         "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
-        "nine": "9", "ten": "10", "eleven": "11", "twelve": "12"]
+        "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
+        // Hinglish counts: "in paanch minute" is "in 5 minutes".
+        "ek": "1", "do": "2", "teen": "3", "chaar": "4", "paanch": "5",
+        "chhe": "6", "saat": "7", "aath": "8", "nau": "9", "das": "10",
+        "gyarah": "11", "barah": "12"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
         "fridays": "friday", "saturdays": "saturday"]
+    private static let hinglishDayparts = ["subah": "morning",
+        "dopahar": "afternoon", "shaam": "evening",
+        "sham": "evening", "raat": "night"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -162,6 +169,32 @@ enum Schedules {
         var parts = lowered
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
             .filter { $0 != "at" } // tabs too, like schedule.js \s+
+        // Hinglish clock: "kal subah 9 baje" / "har roz shaam 6
+        // baje" / "aaj raat 9 baje" is tomorrow/daily/tonight at
+        // the daypart hour the parser below already knows.
+        do {
+            var mapped: [String] = []
+            var index = 0
+            while index < parts.count {
+                let part = parts[index]
+                if part == "baje" || part == "bajey" {
+                    // the o'clock word, not part of the spec
+                } else if part == "har", index + 1 < parts.count,
+                          ["roz", "din"].contains(parts[index + 1]) {
+                    mapped.append("daily"); index += 1
+                } else if part == "kal" {
+                    mapped.append("tomorrow")
+                } else if part == "aaj" {
+                    mapped.append("tonight")
+                } else if part == "roz" || part == "rozana" {
+                    mapped.append("daily")
+                } else {
+                    mapped.append(Self.hinglishDayparts[part] ?? part)
+                }
+                index += 1
+            }
+            parts = mapped
+        }
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
         if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {
             parts = [parts[1], parts[0]]

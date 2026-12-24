@@ -416,7 +416,7 @@ enum Instant {
     private static let domain = try! NSRegularExpression(
         pattern: "^((localhost|[a-z0-9-]+(\\.[a-z0-9-]+)+|[a-z0-9-]+:[0-9]{1,5})(:[0-9]{1,5})?)(/\\S*)?$")
     private static let boundary = try! NSRegularExpression(
-        pattern: "\\s+(?:and then|then|and)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
+        pattern: "\\s+(?:and then|then|and|uske baad|aur|phir|fir)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
 
     static func clean(_ text: String) -> String {
         // Already-clean partials (lowercase, single spaces, no trailing
@@ -430,11 +430,24 @@ enum Instant {
         // "open chrome. " kept its period (space came last), and
         // "open chrome ." too: collapse first, then strip.
         var out = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        while let last = out.last, ".!?,;:".contains(last) { out.removeLast() }
+        // Danda/ellipsis/curly quotes are punctuation too:
+        // "scroll down\u{964}" and "\u{201C}open youtube\u{201D}"
+        // matched no command and waited for the model.
+        while let first = out.first,
+              "\"'\u{201C}\u{2018}\u{AB}".contains(first) {
+            out.removeFirst()
+        }
+        while let last = out.last,
+              ".!?,;:\u{964}\u{2026}\"'\u{201D}\u{2019})]".contains(last) {
+            out.removeLast()
+        }
         return out
     }
 
     private static func isAlreadyClean(_ text: String) -> Bool {
+        // A leading/trailing quote is punctuation clean() strips,
+        // not part of the command ("open chrome'").
+        if text.hasPrefix("'") || text.hasSuffix("'") { return false }
         var previousWasSpace = true // also rejects a leading space
         for byte in text.utf8 {
             switch byte {
@@ -493,6 +506,90 @@ enum Instant {
         return seg
     }
 
+    private static let countWords: [String: Int] = [
+        "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+        "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+        "ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5,
+        "chhe": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
+    ]
+    private static let ordinalWords: [String: Int] = [
+        "first": 1, "second": 2, "third": 3, "fourth": 4,
+        "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+        "ninth": 9,
+    ]
+
+    /// "volume up 3 times" / "scroll down twice" / "volume badhao
+    /// do baar" / "do baar volume badhao": a counted reversible
+    /// command is one instant fire with times/amount scaled, not
+    /// a model round trip. Tools without a times/amount argument
+    /// (go_back, show_desktop) still wait for the model.
+    private static func countedIntent(_ seg: String) -> Intent? {
+        let words = seg.split(separator: " ").map(String.init)
+        func number(_ word: String) -> Int? {
+            countWords[word] ?? Int(word)
+        }
+        var base: String?, count: Int?
+        if seg.hasSuffix(" twice") {
+            base = String(seg.dropLast(6)); count = 2
+        } else if seg.hasSuffix(" thrice") {
+            base = String(seg.dropLast(7)); count = 3
+        } else if words.count >= 3,
+                  ["times", "time", "baar"].contains(words[words.count - 1]) {
+            count = number(words[words.count - 2])
+            base = words.dropLast(2).joined(separator: " ")
+        } else if words.count >= 3,
+                  ["times", "baar"].contains(words[1]) {
+            count = number(words[0])
+            base = words.dropFirst(2).joined(separator: " ")
+        }
+        guard let base, let count, (1...20).contains(count),
+              let (tool, raw) = commands[base],
+              ["system_key", "scroll", "hotkey", "press_key"]
+                  .contains(tool)
+        else { return nil }
+        var args = raw
+        switch tool {
+        case "system_key":
+            let each = Int(raw["times"] ?? "1") ?? 1
+            args["times"] = String(min(16, each * count))
+        case "scroll":
+            let each = Int(raw["amount"] ?? "500") ?? 500
+            args["amount"] = String(min(5000, each * count))
+        default:
+            args["times"] = String(min(10, count))
+        }
+        let mark = (args["keys"] ?? args["key"]
+            ?? args["direction"] ?? "")
+            + ":" + (args["times"] ?? args["amount"] ?? "")
+        return Intent(tool: tool, args: args,
+                      key: "cmd:\(tool):\(mark)", label: seg)
+    }
+
+    /// "tab 3" / "go to tab 3" / "fourth tab": only first-third
+    /// and last were exact commands, tabs 4-9 waited for the model.
+    private static func tabIntent(_ seg: String) -> Intent? {
+        let words = seg.split(separator: " ").map(String.init)
+        // "search for tab 3" is a search, not a tab switch.
+        guard let first = words.first,
+              !["search", "google", "play", "look"].contains(first)
+        else { return nil }
+        func number(_ word: String) -> Int? {
+            ordinalWords[word] ?? countWords[word] ?? Int(word)
+        }
+        var n: Int?
+        if words.count == 2, words[0] == "tab" {
+            n = number(words[1])
+        } else if words.count == 2, words[1] == "tab" {
+            n = number(words[0])
+        } else if words.count >= 3,
+                  words[words.count - 2] == "tab" {
+            n = number(words[words.count - 1])
+        }
+        guard let n, (1...9).contains(n) else { return nil }
+        return Intent(tool: "hotkey", args: ["keys": "cmd+\(n)"],
+                      key: "cmd:hotkey:cmd+\(n):", label: seg)
+    }
+
     /// Segment already through clean(): parseIntents cleans once for the
     /// whole partial, re-cleaning every segment was repeat work on the
     /// partial hot path (bench/cont5-mac.js).
@@ -509,6 +606,8 @@ enum Instant {
             return Intent(tool: tool, args: args,
                           key: "cmd:\(tool):\(mark)", label: seg)
         }
+        if let counted = countedIntent(seg) { return counted }
+        if let tab = tabIntent(seg) { return tab }
         // "youtube kholo" / "chrome khol do": verb last, same targets.
         for suffix in kholSuffixes where seg.hasSuffix(suffix) {
             return segmentIntent(cleaned: "open " + String(seg.dropLast(suffix.count)),
@@ -624,6 +723,18 @@ enum Instant {
             if !query.isEmpty { return search(query, "youtube") }
             return nil
         }
+        // "mr beast search karo" / "cats google karo": verb last,
+        // on whatever was just opened, else Google.
+        for (suffix, site) in [(" search karo", opened),
+                               (" google karo", "google")]
+        where seg.hasSuffix(suffix) {
+            let query = String(seg.dropLast(suffix.count))
+            if !query.isEmpty {
+                return search(query, site == "youtube"
+                    ? "youtube" : "google")
+            }
+            return nil
+        }
         for suffix in chalaoEndings
         where seg.hasSuffix(suffix) {
             let query = String(seg.dropLast(suffix.count))
@@ -668,7 +779,8 @@ enum Instant {
         for byte in rest.utf8 {
             if byte == 44 { maySplit = true; break } // ,
             if previous == 32, byte == 97 || byte == 116 || byte == 103
-                || byte == 115 || byte == 112 { maySplit = true; break }
+                || byte == 115 || byte == 112 || byte == 102
+                || byte == 117 { maySplit = true; break }
             previous = byte
         }
         if !maySplit {
@@ -758,14 +870,15 @@ enum Instant {
         let verbs = clickVerbs
         // No separator, no second command: skip the 6x3 backwards
         // range searches on every plain partial.
-        if seg.contains(" and ") || seg.contains(" then ") || seg.contains(", "),
+        if seg.contains(" and ") || seg.contains(" then ") || seg.contains(", ")
+            || seg.contains(" aur ") || seg.contains(" phir "),
            !verbs.contains(where: { seg.hasPrefix($0) }) {
             // Only a verb after a separator starts a new command:
             // "click the press release" is one label, while
             // "open chrome and click sign in" is two.
             var latest: Range<String.Index>?
             for verb in verbs {
-                for sep in [" and ", " then ", ", "] {
+                for sep in [" and ", " then ", ", ", " aur ", " phir "] {
                     if let range = seg.range(of: sep + verb, options: .backwards),
                        latest == nil || range.lowerBound > latest!.lowerBound {
                         latest = Range(uncheckedBounds: (

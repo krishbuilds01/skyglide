@@ -215,19 +215,23 @@ final class WakeListener {
                 words.append(raw[index]); index += 1
             }
         }
+        // Up to two filler words may sit between greeting and
+        // name ("hey there you skyglide", "ok so then skyglide",
+        // "hey um skyglide"); a real word there ("hey there
+        // friend skyglide") is still not a call.
+        let fillers: Set<String> = ["there", "so", "then", "now",
+            "you", "um", "uh", "please"]
         guard let call = words.indices.first(where: {
             // A variant at a sentence start ("Skylide, open…")
             // is the call; mid-sentence it still needs a greeting.
-            // One filler word may sit between ("hey there
-            // skyglide", "ok so skyglide"): the greeting had to
-            // touch the name and those calls were never heard.
             soundsLike.contains(words[$0])
                 && (wordStarts.contains($0)
                     || ($0 > 0 && greetings.contains(words[$0 - 1]))
-                    || ($0 > 1
-                        && ["there", "so", "then", "now"]
-                            .contains(words[$0 - 1])
-                        && greetings.contains(words[$0 - 2])))
+                    || ($0 > 1 && fillers.contains(words[$0 - 1])
+                        && greetings.contains(words[$0 - 2]))
+                    || ($0 > 2 && fillers.contains(words[$0 - 1])
+                        && fillers.contains(words[$0 - 2])
+                        && greetings.contains(words[$0 - 3])))
         }) else { return nil }
         // Calling twice is still only calling: skip greetings, the name
         // again and a possessive "s" right after the call, but keep
