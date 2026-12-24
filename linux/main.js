@@ -1,7 +1,7 @@
 // Skyglide for Linux: same voice agent, same tools, X11 input via xdotool.
 // Wayland note: xdotool only drives X11/XWayland windows; native Wayland
 // apps need ydotool (daemon + uinput). We say so instead of failing silently.
-const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard, dialog, safeStorage } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions } = require('./tools');
@@ -91,11 +91,18 @@ async function tool(name, a) {
       return ok(await xdo(scrollArgs(X(a.x ?? 500), Y(a.y ?? 500), a.direction || 'down', a.amount)), 'scrolled');
     case 'tile_windows': return tileWindows(String(a.layout || 'quadrants').toLowerCase(), String(a.app || ''));
     case 'open_app': {
-      // Desktop-entry / PATH launch, detached like a user would.
-      const child = spawn(String(a.name), [], { detached: true, stdio: 'ignore' });
-      child.on('error', () => spawn('gtk-launch', [String(a.name)], { detached: true, stdio: 'ignore' }).on('error', () => {}));
-      child.unref();
-      return 'opening ' + a.name;
+      // PATH binary first, then a .desktop id via gtk-launch. Verify one
+      // exists instead of reporting "opening" for an app that never starts.
+      const name = String(a.name || '').trim();
+      if (!name) return 'error: no app name given';
+      const inPath = await run('sh', ['-c', 'command -v -- "$1"', 'sh', name]);
+      if (inPath && !inPath.startsWith('error:')) {
+        spawn(name, [], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+        return 'opening ' + name;
+      }
+      const launched = await run('gtk-launch', [name]);
+      if (!launched.startsWith('error:')) return 'opening ' + name;
+      return 'error: no app "' + name + '" found — use its binary or .desktop name (e.g. firefox, org.gnome.Nautilus)';
     }
     case 'navigate': {
       if (/^[a-z][a-z0-9+.-]*:/i.test(a.url) && !/^https?:\/\//i.test(a.url)) return 'error: only http and https links can be opened';
@@ -124,7 +131,11 @@ async function tool(name, a) {
     case 'save_routine': case 'get_routine': case 'list_routines': {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-      if (name === 'save_routine') { all[a.name.toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
+      if (name !== 'list_routines' && !String(a.name || '').trim())
+        return 'error: routine needs a name';
+      if (name === 'save_routine') {
+        if (!String(a.steps || '').trim()) return 'error: routine needs steps';
+        all[a.name.toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
       if (all[a.name.toLowerCase()]) return all[a.name.toLowerCase()];
       const q = new Set(String(a.name).toLowerCase().split(/[^a-z]+/).filter(Boolean));
@@ -192,6 +203,13 @@ function cdpRun(url, expr) {
   });
 }
 async function browser(name, a) {
+  if (name === 'browser_open') {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(a.url || '') && !/^https?:\/\//i.test(a.url || ''))
+      return 'error: only http and https links can be opened';
+    const url = /^https?:\/\//i.test(a.url || '') ? a.url : 'https://' + a.url;
+    if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
+    a = { ...a, url };
+  }
   const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list')).json(); } catch { return null; } };
   let targets = await list();
   if (!targets) {
@@ -263,7 +281,7 @@ async function screenshot() {
     let minX = 48, minY = 30, maxX = -1, maxY = -1;
     for (let y = 0; y < 30; y++) for (let x = 0; x < 48; x++) {
       const i = (y * 48 + x) * 4;
-      if (Math.abs(small[i] - lastThumb[i]) > 24) {
+      if (Math.abs(small[i] - lastThumb[i]) > 24 || Math.abs(small[i + 1] - lastThumb[i + 1]) > 24 || Math.abs(small[i + 2] - lastThumb[i + 2]) > 24) {
         minX = Math.min(minX, x); maxX = Math.max(maxX, x);
         minY = Math.min(minY, y); maxY = Math.max(maxY, y);
       }
@@ -324,6 +342,27 @@ ipcMain.handle('tool', async (_, name, args) => {
 ipcMain.handle('shot', async () => (await screenshot())?.shot || null);
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
+// Gemini key encrypted at rest (DPAPI on Windows, keyring on Linux), never
+// plaintext localStorage. No keyring -> 'plain:' file, mode 600, still out
+// of the renderer's storage; it re-encrypts on the next save if one appears.
+const keyFile = () => path.join(app.getPath('userData'), 'gemini-key.bin');
+ipcMain.handle('key-get', () => {
+  try {
+    const buf = fs.readFileSync(keyFile());
+    if (buf.subarray(0, 6).toString() === 'plain:') return buf.subarray(6).toString();
+    return safeStorage.decryptString(buf);
+  } catch { return ''; }
+});
+ipcMain.handle('key-set', (_, key) => {
+  try {
+    if (!key) { fs.rmSync(keyFile(), { force: true }); return true; }
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    const data = safeStorage.isEncryptionAvailable()
+      ? safeStorage.encryptString(String(key)) : Buffer.from('plain:' + key);
+    fs.writeFileSync(keyFile(), data, { mode: 0o600 });
+    return true;
+  } catch { return false; }
+});
 
 // Wake word: no free on-device engine wired on Linux yet. The toggle stays
 // honest — turning it on reports unavailable instead of listening silently.

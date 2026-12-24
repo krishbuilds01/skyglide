@@ -55,7 +55,18 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 </div><script>
 const {ipcRenderer}=require('electron');
 const $=id=>document.getElementById(id);
-$('key').value=localStorage.getItem('key')||''; // .key is a built-in method, not the item
+// Key lives encrypted in main (safeStorage), not localStorage. Migrate any
+// old plaintext key once, then wipe it from renderer storage.
+const keyReady=ipcRenderer.invoke('key-get').then(async saved=>{
+ const old=localStorage.getItem('key');
+ if(!saved&&old){saved=old;await ipcRenderer.invoke('key-set',old);}
+ if(old)localStorage.removeItem('key');
+ if(saved&&!$('key').value)$('key').value=saved;
+ paintPreview();prefetchPreviews();
+}).catch(()=>{});
+$('key').addEventListener('change',async()=>{
+ await ipcRenderer.invoke('key-set',$('key').value.trim());
+ paintPreview();prefetchPreviews();});
 $('voiceName').value=localStorage.voiceName||'Charon';
 $('voiceName').onchange=()=>{localStorage.voiceName=$('voiceName').value;};
 // Voice preview: fetched once per voice, saved forever, prefetched in the
@@ -73,7 +84,7 @@ async function fetchPreviewOnce(name){
  if(saved)return saved;
  const key=$('key').value.trim();if(!key)throw new Error('no key');
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+key,
-  {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+  {method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify({
    contents:[{parts:[{text:"Hi, I'm Skyglide."}]}],
    generationConfig:{responseModalities:['AUDIO'],
     speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}}})});
@@ -122,17 +133,26 @@ $('speed').onchange=()=>{localStorage.speed=$('speed').value;
 ipcRenderer.on('stop',()=>{if(connected)disconnect();});
 paintSwatches();
 ipcRenderer.send('cursor-color',localStorage.cursorColor||'white');
-if($('key').value.trim()){
+let prefetching=false;
+async function prefetchPreviews(){
+ if(prefetching||!$('key').value.trim())return;
+ prefetching=true;
  const first=$('voiceName').value;
  const names=[first,...['Charon','Orus','Puck','Kore','Aoede','Zephyr'].filter(n=>n!==first)];
- (async()=>{for(const n of names){try{await fetchPreview(n);}catch{}paintPreview();}})();
+ for(const n of names){try{await fetchPreview(n);}catch{}paintPreview();}
+ prefetching=false;
 }
 ipcRenderer.invoke('version').then(v=>$('ver').textContent='v'+v);
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
-$('updates').onclick=async()=>{const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',{method:'HEAD'});
- const tag=r.url.split('/').pop();const cur='v'+await ipcRenderer.invoke('version');
- if(tag!==cur)ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
- else $('updates').textContent='Up to date';};
+$('updates').onclick=async()=>{
+ try{
+  const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',
+   {method:'HEAD',signal:AbortSignal.timeout(8000)});
+  const tag=r.url.split('/').pop();const cur='v'+await ipcRenderer.invoke('version');
+  if(tag!==cur)ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
+  else $('updates').textContent='Up to date';
+ }catch{$('updates').textContent='Check failed';}
+ setTimeout(()=>{$('updates').textContent='Updates';},2500);};
 // Wake word is opt-in (it keeps the mic listening while disconnected), like Mac.
 $('voice').checked=localStorage.voice!=='0';$('screen').checked=localStorage.screen!=='0';
 $('voice').onchange=()=>localStorage.voice=$('voice').checked?'1':'0';
@@ -185,10 +205,11 @@ Before sending, posting, paying, deleting, submitting or installing: get it read
 
 let ws,stream,audioCtx,playCtx,micSrc,micProc,nextPlay=0,connected=false,userStopped=true,resumeHandle=null,reconnects=[],pendingText=null;
 function setStatus(t,on){$('status').textContent=t;$('dot').className='dot'+(on?' on':'');$('connect').textContent=on?'Disconnect':'Connect';}
-$('connect').onclick=()=>{if(connected)disconnect();else{sessionTokens=0;connect();}};
+$('connect').onclick=()=>{if(connected)disconnect();else connect();};
 async function connect(){
+ if(!$('key').value.trim())await keyReady;
  const key=$('key').value.trim();if(!key)return setStatus('Paste your free key first');
- localStorage.setItem('key',key);userStopped=false;setStatus('Connecting…');
+ ipcRenderer.invoke('key-set',key);userStopped=false;setStatus('Connecting…');
  ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+key);
  ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/gemini-4-live',
   generationConfig:{responseModalities:['AUDIO'],mediaResolution:'MEDIA_RESOLUTION_HIGH',
@@ -197,14 +218,13 @@ async function connect(){
   sessionResumption:resumeHandle?{handle:resumeHandle}:{},
   realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',silenceDurationMs:500}},
   contextWindowCompression:{triggerTokens:'16000',slidingWindow:{targetTokens:'12000'}}}}));
- ws.onmessage=async(e)=>{const m=JSON.parse(await e.data.text());
+ ws.onmessage=async(e)=>{const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());
   if(m.setupComplete){connected=true;setStatus('Connected — just talk',true);ipcRenderer.send('state',true);startMic();if(pendingText){sendText(pendingText);pendingText=null;}}
   if(m.sessionResumptionUpdate?.newHandle)resumeHandle=m.sessionResumptionUpdate.newHandle;
   const parts=m.serverContent?.modelTurn?.parts||[];
   for(const p of parts)if(p.inlineData&&$('voice').checked)play(p.inlineData.data);
   const said=m.serverContent?.outputTranscription?.text;
   if(said&&$('screen').checked)ipcRenderer.send('caption',said);
-  if(m.usageMetadata?.totalTokenCount)
   if(m.toolCall)runBatch(m.toolCall.functionCalls);};
  // Gemini ends sessions routinely (~10 min); resume instead of dying mid-task.
  ws.onclose=()=>{const was=connected;connected=false;ipcRenderer.send('state',false);
@@ -278,7 +298,6 @@ function sendText(text){ws.send(JSON.stringify({clientContent:{turns:[{role:'use
 // Connects first if needed, then sends the typed command.
 ipcRenderer.on('command',(_,text)=>{
  if(connected&&ws&&ws.readyState===1)return sendText(text);
- if(!$('key').value.trim())return setStatus('Paste your free key first');
  pendingText=text;connect();
 });
 </script></body></html>

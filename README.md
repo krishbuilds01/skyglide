@@ -159,7 +159,8 @@ Gemini Live; that's the honest trade.
 
 **Free key (1 minute):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 — create a key in a project with **no billing attached**, so it can never
-charge you. Paste it into Skyglide only; it stays on your machine.
+charge you. Paste it into Skyglide only; it stays on your machine,
+encrypted at rest (macOS Keychain, Windows DPAPI, Linux keyring).
 
 ## Is it really free?
 

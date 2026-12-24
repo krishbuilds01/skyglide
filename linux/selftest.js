@@ -24,6 +24,9 @@ const mock = http.createServer((req, res) => {
     if (req.url === '/api/chat') {
       ollamaCalls++;
       const j = JSON.parse(body || '{}');
+      if (j.model === 'slow-model') // Esc must abort this wait, not sit 8 s
+        return setTimeout(() => res.end(JSON.stringify(
+          { message: { content: '{"say":"slow done","tools":[],"done":true}' } })), 8000);
       const sawShot = JSON.stringify(j).includes('"images"');
       const reply = ollamaCalls === 1
         ? { say: 'Copying', tools: [{ name: 'set_clipboard', args: { text: 'selftest-clip' } }], done: false }
@@ -157,6 +160,59 @@ async function main() {
       status + ' (' + (Date.now() - tLocal) + 'ms, ' + ollamaCalls + ' model calls)');
     const clip = await ev("require('electron').ipcRenderer.invoke('tool','get_clipboard',{})");
     check('local tool actually ran (clipboard)', clip === 'selftest-clip', clip);
+
+    // Regression: quota-meter removal once left a dangling if that gated
+    // every Gemini tool call in both panels.
+    for (const plat of ['linux', 'windows']) {
+      const html = fs.readFileSync(path.join(__dirname, '..', plat, 'panel.html'), 'utf8');
+      check(plat + ' tool calls not gated by usageMetadata',
+        !html.includes('usageMetadata') && html.includes('if(m.toolCall)runBatch'));
+    }
+    // browser_open must refuse javascript:/file: before touching Chrome.
+    for (const url of ['javascript:alert(1)', 'file:///etc/passwd']) {
+      const r = await ev(`require('electron').ipcRenderer.invoke('tool','browser_open',{url:${JSON.stringify(url)}})`);
+      check('browser_open refuses ' + url.split(':')[0] + ':', String(r).startsWith('error: only http'), r);
+    }
+    // Routines round-trip + honest errors on missing name/steps.
+    const inv = (n, a) => ev(`require('electron').ipcRenderer.invoke('tool',${JSON.stringify(n)},${JSON.stringify(a)})`);
+    check('routine save', (await inv('save_routine', { name: 'morning', steps: 'open mail' })) === 'saved: morning');
+    check('routine get', (await inv('get_routine', { name: 'morning' })) === 'open mail');
+    check('routine missing name errors', String(await inv('save_routine', { steps: 'x' })).startsWith('error:'));
+    check('routine missing steps errors', String(await inv('save_routine', { name: 'x' })).startsWith('error:'));
+    const tOpen = Date.now();
+    const noApp = await inv('open_app', { name: 'skyglide-no-such-app-xyz' });
+    check('open_app unknown app errors honestly', String(noApp).startsWith('error: no app'),
+      (Date.now() - tOpen) + 'ms: ' + noApp);
+
+    // Esc aborts a hung local-model wait fast.
+    await ev("document.getElementById('localModel').value='slow-model'");
+    const tEsc = Date.now();
+    await ev("require('electron').ipcRenderer.send('command','slow task')");
+    await sleep(700);
+    await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+    let escStatus = '';
+    for (let i = 0; i < 20; i++) {
+      await sleep(200);
+      escStatus = await ev("document.getElementById('status').textContent");
+      if (escStatus.includes('Stopped')) break;
+    }
+    check('Esc aborts local wait', escStatus.includes('Stopped') && Date.now() - tEsc < 4000,
+      escStatus + ' (' + (Date.now() - tEsc) + 'ms)');
+    await ev("document.getElementById('localModel').value='qwen2.5vl'");
+
+    // Secure key: saved via main, survives reload, never in localStorage.
+    // Cache fake previews first so reload does not fetch TTS with a fake key.
+    await ev(`['Charon','Orus','Puck','Kore','Aoede','Zephyr']
+      .forEach(n=>localStorage['preview_'+n]='AAAA');
+      require('electron').ipcRenderer.invoke('key-set','test-key-123')`);
+    await ev("location.reload()");
+    await sleep(1500);
+    check('key restored from secure storage after reload',
+      (await ev("document.getElementById('key').value")) === 'test-key-123',
+      JSON.stringify(await ev("document.getElementById('key').value")));
+    check('key not in localStorage',
+      (await ev("localStorage.getItem('key')")) === null);
+    await ev("require('electron').ipcRenderer.invoke('key-set','')");
 
     // Browser CDP timing against a local mock search page (YouTube-shaped).
     const tCdp = Date.now();
