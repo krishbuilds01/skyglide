@@ -90,11 +90,12 @@ test('full day names and every-day specs parse', () => {
   assert.equal(parseSpec('weekly funday 9:00'), null);
 });
 
-test('day-unit specs parse, capped at a week', () => {
+test('day-unit specs parse, capped at a month', () => {
   const { parseSpec } = require('./schedule');
   assert.deepEqual(parseSpec('in 2d'), { kind: 'once', ms: 2 * 86400000 });
   assert.deepEqual(parseSpec('every 1d'), { kind: 'every', ms: 86400000 });
-  assert.equal(parseSpec('in 8d'), null);
+  assert.deepEqual(parseSpec('in 8d'), { kind: 'once', ms: 691200000 });
+  assert.equal(parseSpec('in 32d'), null); // over the 31d cap
   assert.equal(parseSpec('every 0d'), null);
 });
 
@@ -153,7 +154,7 @@ test('compound durations and tomorrow', () => {
     { kind: 'every', ms: 9000000 });
   assert.deepEqual(parseSpec('every 1d12h'), { kind: 'every', ms: 129600000 });
   assert.equal(parseSpec('in 1x'), null);
-  assert.equal(parseSpec('every 7d1h'), null); // over the 7d cap
+  assert.deepEqual(parseSpec('every 7d1h'), { kind: 'every', ms: 608400000 });
   assert.deepEqual(parseSpec('tomorrow 9am'), { kind: 'tomorrow', h: 9, min: 0 });
   assert.equal(parseSpec('tomorrow 9'), null); // bare hour still ambiguous
   const next = nextRun('tomorrow 9am', thu(23, 0));
@@ -174,7 +175,7 @@ test('an hour / half hour / week specs parse', () => {
   assert.deepEqual(parseSpec('in half an hour'), { kind: 'once', ms: 1800000 });
   assert.deepEqual(parseSpec('in 1 week'), { kind: 'once', ms: 604800000 });
   assert.deepEqual(parseSpec('every 1w'), { kind: 'every', ms: 604800000 });
-  assert.equal(parseSpec('in 2 weeks'), null); // over the 7d cap
+  assert.deepEqual(parseSpec('in 2 weeks'), { kind: 'once', ms: 1209600000 });
 });
 
 test('decimal and a-minute/day durations parse', () => {
@@ -184,4 +185,11 @@ test('decimal and a-minute/day durations parse', () => {
   assert.deepEqual(parseSpec('in a day'), { kind: 'once', ms: 86400000 });
   assert.deepEqual(parseSpec('every minute'), { kind: 'every', ms: 60000 });
   assert.equal(parseSpec('in 1.5'), null); // no unit is not a duration
+});
+
+test('a.m./p.m. and two-week specs parse', () => {
+  assert.deepEqual(parseSpec('daily 9 a.m.'), { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('daily 9.30 p.m.'), { kind: 'daily', h: 21, min: 30 });
+  assert.deepEqual(parseSpec('every 2 weeks'), { kind: 'every', ms: 1209600000 });
+  assert.equal(parseSpec('in 100 years'), null);
 });

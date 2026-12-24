@@ -68,7 +68,11 @@ const mock = http.createServer((req, res) => {
         '<label for="em">Email</label><input id="em" type="email">' +
         '<label for="em2">Email address</label><input id="em2" type="email">' +
         '<label for="dt">Date</label><input id="dt" type="date">' +
-        '<label for="cd">Code</label><input id="cd" maxlength="4">');
+        '<label for="cd">Code</label><input id="cd" maxlength="4">' +
+        '<button onclick="this.textContent=\'Icon done\'">' +
+        '<img alt="Play Icon" width="20" height="20"></button>' +
+        '<input autocomplete="username">' +
+        '<label for="tm">Time</label><input id="tm" type="time">');
     if (req.url === '/notes.txt') {
       res.setHeader('Content-Type', 'text/plain');
       return res.end('skyglide notes file\n');
@@ -405,6 +409,11 @@ async function main() {
       String(await inv('browser_click', { label: '' })).startsWith('error:'));
     check('browser_open empty url errors',
       String(await inv('browser_open', {})).startsWith('error:'));
+    check('partial coords error, not centre/focus guess',
+      String(await inv('type', { text: 'x', x: 100 })).startsWith('error:') &&
+      String(await inv('scroll', { direction: 'down', y: 100 })).startsWith('error:'));
+    check('navigate tel: refused',
+      String(await inv('navigate', { url: 'tel:123' })).startsWith('error:'));
 
     // Screenshot of the panel itself + the app's own screen capture.
     const shot = await timed('CDP screenshot', () => cdp('Page.captureScreenshot', { format: 'png' }));
@@ -806,6 +815,14 @@ async function main() {
       check('browser_type maxlength partial', String(cd).startsWith('partial:'), String(cd).slice(0, 60));
       const rd = await inv('browser_read', {});
       check('browser_read duplicate count', String(rd).includes('Save \u00d72'), String(rd).slice(-160));
+      check('browser_read lists icon button by img alt',
+        String(rd).includes('Play Icon'), String(rd).slice(-200));
+      const ic = await inv('browser_click', { label: 'Play Icon' });
+      check('browser_click icon-only button', String(ic).startsWith('clicked'), String(ic).slice(0, 60));
+      const un = await inv('browser_type', { field: 'username', text: 'krish' });
+      check('browser_type autocomplete-only field', String(un).startsWith('typed'), String(un).slice(0, 60));
+      const tm2 = await inv('browser_type', { field: 'Time', text: '2pm' });
+      check('browser_type 2pm converts', String(tm2).includes('14:00'), String(tm2).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));

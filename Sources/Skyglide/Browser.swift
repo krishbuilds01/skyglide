@@ -123,6 +123,10 @@ enum Browser {
         if (trimmed.hasPrefix("/") && !trimmed.hasPrefix("//")) ||
             lowered.hasPrefix("http:///") || lowered.hasPrefix("https:///") ||
             trimmed.hasPrefix("///") { return nil }
+        // "tel:123" is a phone link, not host "tel" port 123 (JS parity).
+        if ["tel:", "sms:", "callto:", "fax:"].contains(where: { lowered.hasPrefix($0) }) {
+            return nil
+        }
         // "localhost:3000" is host:port, not a scheme (shared/perf.js webUrl).
         let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])",
                                       options: .regularExpression) != nil
@@ -251,8 +255,10 @@ enum Browser {
         const c=l.cloneNode(true);
         c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());
         return c.textContent;})();
+      const icon=e.querySelector&&e.querySelector('img[alt],[aria-label]');
       return (e.getAttribute('aria-label')||lab||
-        (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,80))||
+        (e.tagName==='SELECT'?'':(e.textContent||'').trim().slice(0,80))||
+        (icon&&(icon.alt||icon.getAttribute('aria-label')))||
         e.placeholder||(/^(submit|button|reset)$/.test(e.type||'')?e.value:'')||
         e.alt||e.title||e.name||'')
         .trim().replace(/\s+/g,' ').slice(0,60);})
@@ -280,12 +286,14 @@ enum Browser {
     if(e.closest('[aria-hidden="true"],[inert]'))return false;
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
+  const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
+  const wFlat=w.replace(/ /g,'');
   const score=c=>{if(!c)return 0;if(c===w)return 100;
-    if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
+    if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
     if(wh(c,w))return 72-p;
-    const ws=w.split(' ');return ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
+    return ws&&ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
   // Names: aria-label, aria-labelledby, associated <label> (checkbox/radio/
   // select have no text of their own), visible text, value, title. textContent
   // not innerText: innerText forces layout per element (~150ms on rich pages).
@@ -298,20 +306,25 @@ enum Browser {
     const by=(e.getAttribute('aria-labelledby')||'').split(/\s+/)
       .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
       .filter(Boolean).join(' ');
+    const icon=(e.querySelector&&e.querySelector('img[alt],[aria-label]'));
     return [e.getAttribute('aria-label'),by,lab,
       e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200),
       /^(submit|button|reset)$/.test(e.type||'')?e.value:'',
-      e.placeholder,e.alt,e.title]
+      e.placeholder,e.alt,e.title,
+      icon&&(icon.alt||icon.getAttribute('aria-label'))]
       .filter(Boolean).map(norm);};
   // Cheap prefilter before names() (shared/perf.js parity): scoring
   // every element cost ~60ms on a 4000-button page, the probe ~7ms.
-  const probe=w.split(' ')[0].slice(0,3);
+  const probe=(ws?ws[0]:w).slice(0,3); // longest word probes rarest (JS)
   const maybe=e=>{if(e.getAttribute('aria-labelledby'))return true;
-    const hay=((e.getAttribute('aria-label')||'')+' '+
+    let hay=((e.getAttribute('aria-label')||'')+' '+
       (e.labels&&e.labels[0]?e.labels[0].textContent:'')+' '+
       (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200))+' '+
       (e.value||'')+' '+(e.placeholder||'')+' '+(e.alt||'')+' '+(e.title||''))
       .toLowerCase();
+    if(hay.trim().length<3&&e.querySelector){
+      const icon=e.querySelector('img[alt],[aria-label]');
+      if(icon)hay+=' '+((icon.alt||icon.getAttribute('aria-label')||'').toLowerCase());}
     return /[^\x00-\x7F]/.test(hay)||/[^\x00-\x7F]/.test(w)||hay.includes(probe)||
       (w.includes('and')&&hay.includes('&'));};
   const els=collect("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex=\"-1\"]),[onclick]")
@@ -321,8 +334,9 @@ enum Browser {
       (e.matches('a,button,input,select,summary,[role]')||
        (e.textContent||'').trim().length<=160))
     .filter(maybe)
-    .map(e=>{const best=names(e).map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
-      return{e,n:best[1],s:best[0]};})
+    .map(e=>{let bn='',bs=0;for(const n of names(e)){const s=score(n);
+        if(s>bs){bs=s;bn=n;if(s===100)break;}}
+      return{e,n:bn,s:bs};})
     .filter(o=>o.s>=42)
     // Custom checkboxes hide the input and show the label: click the label,
     // it toggles the same control. Disabled still refuses (vis checks it).
@@ -422,16 +436,22 @@ enum Browser {
       const by=(e.getAttribute('aria-labelledby')||'').split(/\s+/)
         .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
         .filter(Boolean).join(' ');
-      return [e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id]
-        .filter(Boolean).map(norm);};
+      // Weak names: autocomplete/type must not tie an exact label
+      // (type=email made "Email" vs "Email address" ambiguous again).
+      const kind=/^(email|tel|url|search|number|date|time)$/.test(e.type||'')?e.type:'';
+      return {names:[e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id]
+        .filter(Boolean).map(norm),
+        weak:[e.getAttribute('autocomplete'),kind].filter(Boolean).map(norm)};};
     // Word bands only: mid-word contains typed into "username" for "name".
     // Each name scored alone, like browser_click: joining them made an
     // exact "Email" field tie with "Email address" and refuse both.
     const scored=collect('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]')
       .filter(e=>editable(e)||e.type==='password'||(e.tagName==='SELECT'&&!e.disabled))
-      .map(e=>{const s=Math.max(0,...lab(e).map(n=>
-          n===w?100:n.startsWith(w)&&bd(n,w.length)?84-Math.min(9,(n.length-w.length)/12)
-          :wh(n,w)?72:0));
+      .map(e=>{const L=lab(e);
+        const score=n=>n===w?100:n.startsWith(w)&&bd(n,w.length)
+          ?84-Math.min(9,(n.length-w.length)/12):wh(n,w)?72:0;
+        const s=Math.max(0,...L.names.map(score),
+          ...L.weak.map(n=>Math.min(72,score(n))));
         return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
     // Two equally-good fields (billing vs shipping Email): typing into a
     // guessed one is worse than saying so, like ambiguous browser_click.
@@ -496,10 +516,14 @@ enum Browser {
     const d=/[a-z]/i.test(text)?new Date(text):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
-    const tm=text.match(/^(1[0-2]|0?[1-9]):([0-5]\d)\s*(am|pm)$/i);
-    const conv=f.type==='date'?(dmy||iso)
+    const tm=text.match(/^(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)$/i);
+    const ym=text.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+    const ymd=ym&&+ym[2]>=1&&+ym[2]<=12&&+ym[3]>=1&&+ym[3]<=31
+      ?ym[1]+'-'+ym[2].padStart(2,'0')+'-'+ym[3].padStart(2,'0'):null;
+    const conv=f.type==='date'?(dmy||ymd||iso)
+      :f.type==='month'?(ymd?ymd.slice(0,7):iso?iso.slice(0,7):null)
       :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
-        .padStart(2,'0')+':'+tm[2]
+        .padStart(2,'0')+':'+(tm[2]||'00')
       :f.type==='number'?text.replace(/[,\s]/g,''):null;
     if(conv){set(conv);got=String(f.value??'');
       if(got===conv)return 'typed: '+got.slice(0,120);}}

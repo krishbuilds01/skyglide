@@ -27,9 +27,12 @@ function inverseFor(name, a, before) {
       // Backspace deletes graphemes, not UTF-16 units: "👨‍👩‍👧" is 8 units
       // but 1 backspace. Counting units deleted text before the typing.
       const text = String(a.text ?? '');
+      // No +1 for press_enter: in a textarea Enter inserts a newline
+      // (undo leaves it, harmless), in a single-line field it submits
+      // and the extra backspace deleted a pre-existing character.
       const count = (typeof Intl !== 'undefined' && Intl.Segmenter
         ? [...new Intl.Segmenter().segment(text)].length
-        : [...text].length) + (a.press_enter ? 1 : 0);
+        : [...text].length);
       return { kind: 'backspace', window: before.window || null, count };
     }
     case 'move_file':

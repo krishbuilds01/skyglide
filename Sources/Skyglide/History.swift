@@ -122,8 +122,9 @@ enum History {
                 }
             } else {
                 entry.undoKind = "backspace"
-                entry.undoCount = ((args["text"] as? String)?.count ?? 0) +
-                    (args["press_enter"] as? Bool == true ? 1 : 0)
+                // No +1 for press_enter (history.js parity): single-line
+                // fields submit on Enter, extra backspace ate old text.
+                entry.undoCount = (args["text"] as? String)?.count ?? 0
             }
         case "move_file":
             if let movedTo {

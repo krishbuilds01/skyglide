@@ -66,34 +66,41 @@ enum Files {
         // Searching ".env" must see hidden files (JS find parity); other
         // searches skip them so home scans stay fast and clean.
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        // "sub/*.pdf" / ".config/*.json" asks for hidden explicitly (JS).
+        let wantHidden = trimmedName.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/").contains {
+                $0.hasPrefix(".") || $0.hasPrefix("*.") || $0.hasPrefix("?.") }
         let hidden: FileManager.DirectoryEnumerationOptions =
-            trimmedName.hasPrefix(".") || trimmedName.hasPrefix("*.") ? [] : [.skipsHiddenFiles]
+            wantHidden ? [] : [.skipsHiddenFiles]
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: hidden.union([.skipsPackageDescendants])) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
         // "sub\\report" / "/sub/report" / "sub/" are the same fragment
         // as "sub/report" (JS find parity); a leading slash never
         // appears in a relative path, so it matched nothing.
-        let needle = name.trimmingCharacters(in: .whitespaces)
+        var needle = name.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\\", with: "/")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // "**/*.pdf" is find-anywhere; ** never appears in a relative
+        // path, so it missed top-level files (JS parity).
+        while needle.hasPrefix("**/") { needle = String(needle.dropFirst(3)) }
+        needle = needle.replacingOccurrences(of: "/**/", with: "/")
+        if needle.hasSuffix("/**") { needle = String(needle.dropLast(2)) + "*" }
         if needle.isEmpty || needle == "*" { return "error: find needs a name" }
-        // "*.pdf" / "report*" is how people ask; literal matching found
-        // nothing (JS find parity). Glob-lite: * parts in order,
-        // anchored unless *-edged.
-        let globParts = needle.contains("*")
-            ? needle.lowercased().split(separator: "*", omittingEmptySubsequences: false).map(String.init)
+        // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
+        // matching found nothing. Glob-lite compiled once: * any run,
+        // ? one char, anchored unless *-edged (JS parity).
+        let glob: NSRegularExpression? = needle.contains("*") || needle.contains("?")
+            ? try? NSRegularExpression(pattern: "^" + needle.lowercased().map {
+                $0 == "*" ? ".*" : $0 == "?" ? "."
+                    : NSRegularExpression.escapedPattern(for: String($0))
+              }.joined() + "$")
             : nil
         func globHit(_ text: String) -> Bool {
-            guard let globParts else { return false }
+            guard let glob else { return false }
             let text = text.lowercased()
-            var at = text.startIndex
-            for (i, part) in globParts.enumerated() where !part.isEmpty {
-                guard let found = text.range(of: part, range: at..<text.endIndex),
-                      i > 0 || found.lowerBound == text.startIndex else { return false }
-                at = found.upperBound
-            }
-            return globParts.last?.isEmpty != false || text.hasSuffix(globParts.last!)
+            return glob.firstMatch(in: text,
+                range: NSRange(text.startIndex..., in: text)) != nil
         }
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).
@@ -111,10 +118,10 @@ enum Files {
             let rel = item.path.hasPrefix(root.path + "/")
                 ? String(item.path.dropFirst(root.path.count + 1))
                 : item.lastPathComponent
-            if (globParts != nil ? globHit(item.lastPathComponent)
+            if (glob != nil ? globHit(item.lastPathComponent)
                 : item.lastPathComponent.localizedCaseInsensitiveContains(needle)) ||
                 (needle.contains("/") &&
-                 (globParts != nil ? globHit(rel)
+                 (glob != nil ? globHit(rel)
                   : rel.localizedCaseInsensitiveContains(needle))) {
                 hits.append(item.path)
                 if hits.count >= 50 { break }

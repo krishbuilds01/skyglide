@@ -35,7 +35,9 @@ function parseTime(h, min, ampm) {
 function parseSpec(spec) {
   // "every monday 9am" / "every weekday" is how people say weekly/
   // weekdays; "9.30am" and noon/midnight too. Normalise, then parse.
-  const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ')
+  const s = String(spec || '').trim().toLowerCase()
+    .replace(/\b(a\.m\.|p\.m\.)/g, (m) => m[0] + 'm') // "9 a.m." is 9am
+    .replace(/\s+/g, ' ')
     .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:every hour|hourly)$/, 'every 1h')
     // "in an hour" / "every half hour" is how people say 1h / 30m.
@@ -84,7 +86,9 @@ function parseSpec(spec) {
       ms += Math.round(+u[1] * unit[u[2][0]]);
       rest = rest.slice(u[0].length);
     }
-    if (ms >= 60000 && ms <= 7 * 24 * 3600000)
+    // 31d cap: "in 2 weeks" / "every 2 weeks" is a real ask, the old
+    // 7d cap rejected it; a year still reads as a typo, not a routine.
+    if (ms >= 60000 && ms <= 31 * 24 * 3600000)
       return { kind: m[1] === 'in' ? 'once' : 'every', ms };
   }
   return null;

@@ -63,6 +63,8 @@ enum Schedules {
         // "daily at 9am" / "9:30 pm" / "in 30 minutes" (schedule.js parity):
         // people say am/pm, rejecting it burned a turn teaching 24h.
         var parts = text.lowercased()
+            .replacingOccurrences(of: "a.m.", with: "am") // "9 a.m." is 9am
+            .replacingOccurrences(of: "p.m.", with: "pm")
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
             .filter { $0 != "at" } // tabs too, like schedule.js \s+
         if parts == ["every", "hour"] || parts == ["hourly"] {
@@ -183,7 +185,8 @@ enum Schedules {
                 chunks += 1
                 rest = String(rest.dropFirst(word.count))
             }
-            guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
+            // 31d cap like JS: "in 2 weeks" is a real ask, a year is a typo.
+            guard seconds >= 60, seconds <= 31 * 24 * 3600 else { return nil }
             return parts[0] == "in"
                 ? .once(seconds: seconds)
                 : .every(seconds: seconds)

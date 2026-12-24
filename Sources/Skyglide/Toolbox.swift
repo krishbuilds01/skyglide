@@ -118,7 +118,7 @@ final class Toolbox {
             "left": x, "top": y, "right": x, "bottom": y,
         ]),
         tool("open_app", "Open a Mac app or bring it to the front.", ["name": string("App name")], required: ["name"]),
-        tool("tile_windows", "Tile an app's windows on screen: quadrants (top-left, top-right, bottom-left, bottom-right), halves, or one window left/right/top/bottom/top_left/top_right/bottom_left/bottom_right/full. Use for split screen requests; never say tiling is impossible.", ["layout": string("quadrants, halves, left, right, top, bottom, top_left, top_right, bottom_left, bottom_right or full"), "app": string("App name, default front app")], required: ["layout"]),
+        tool("tile_windows", "Tile an app's windows on screen: quadrants (top-left, top-right, bottom-left, bottom-right), halves, thirds, or one window left/right/top/bottom/top_left/top_right/bottom_left/bottom_right/left_third/center_third/right_third/full. Use for split screen requests; never say tiling is impossible.", ["layout": string("quadrants, halves, thirds, left, right, top, bottom, top_left, top_right, bottom_left, bottom_right, left_third, center_third, right_third or full"), "app": string("App name, default front app")], required: ["layout"]),
         tool("show_desktop", "Go to the Mac's desktop, from full screen apps too. Use when the user wants to go back to the desktop. Closes nothing."),
         tool("navigate", "Open a web address in the default browser.", ["url": string("http or https address")], required: ["url"]),
         tool("go_back", "Back, in a browser or Finder."),
@@ -274,6 +274,12 @@ final class Toolbox {
 
     private func perform(_ call: ToolCall) async throws -> String {
         let args = call.args
+        // Half a coordinate pair was silently ignored (JS parity): the
+        // action landed wherever focus already was.
+        if ["scroll", "type", "mouse_down", "mouse_up"].contains(call.name),
+           (args["x"] == nil) != (args["y"] == nil) {
+            throw ActionError("\(call.name) needs both x and y, or neither")
+        }
         switch call.name {
         case "click": try await click(args)
         case "click_named":

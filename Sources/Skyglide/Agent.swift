@@ -400,7 +400,8 @@ final class Agent: ObservableObject {
                             }
                             // Failed step stops the batch, like Gemini:
                             // the next step must not send/pay/delete anyway.
-                            if result.hasPrefix("error:") || result.hasPrefix("not found")
+                            if result.hasPrefix("error:") || result.hasPrefix("failed:")
+                                || result.hasPrefix("not found")
                                 || result.hasPrefix("ambiguous") || result.hasPrefix("no field")
                                 || result.hasPrefix("partial:") || result.hasPrefix("No fresh")
                                 || result.hasPrefix("Nothing matching")
@@ -814,7 +815,9 @@ final class Agent: ObservableObject {
                 // "cancelled schedule ..." is a success, exact only).
                 if let raw = body["result"] as? String {
                     let result = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    if result == "cancelled" || result.hasPrefix("error:") ||
+                    if result == "cancelled" || result == "canceled" ||
+                       result.hasPrefix("error:") || result.hasPrefix("failed:") ||
+                       result.hasPrefix("failure:") ||
                        result.hasPrefix("not found") || result.hasPrefix("ambiguous") ||
                        result.hasPrefix("no field") || result.hasPrefix("partial:") ||
                        result.hasPrefix("no fresh") || result.hasPrefix("nothing matching") ||

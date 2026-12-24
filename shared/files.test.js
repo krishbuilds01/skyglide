@@ -267,3 +267,19 @@ test('find wildcards, cp1252 read, ~user expand', () => {
     path.join(path.dirname(os.homedir()), 'nosuchuser42', 'x'));
   fs.rmSync(dir, { recursive: true });
 });
+
+test('find ? glob, **/ prefix, hidden fragment', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'report1.pdf'), 'x');
+  fs.writeFileSync(path.join(dir, 'report12.pdf'), 'x');
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'report2.pdf'), 'x');
+  fs.mkdirSync(path.join(dir, '.config'));
+  fs.writeFileSync(path.join(dir, '.config', 'app.json'), 'x');
+  const q = files.find('report?.pdf', dir);
+  assert.ok(q.includes('report1.pdf') && !q.includes('report12.pdf'));
+  const star = files.find('**/*.pdf', dir);
+  assert.ok(star.includes('report1.pdf') && star.includes('report2.pdf'));
+  assert.ok(files.find('.config/*.json', dir).includes('app.json'));
+  assert.ok(files.find('app.json', dir).startsWith('Nothing matching')); // hidden skipped plain
+});

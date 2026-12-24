@@ -214,7 +214,7 @@ function fromPx(px, offset, size) {
 function regions(layout, wa) {
   // "top left" / "top-left" / Mac's quarters/maximize aliases: one
   // layout vocabulary on every platform, not a rejected guess.
-  layout = String(layout || '').toLowerCase().replace(/[\s-]+/g, '_');
+  layout = String(layout || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
     split: 'halves', maximize: 'full', maximise: 'full', maximized: 'full',
     fullscreen: 'full', full_screen: 'full',
@@ -224,8 +224,14 @@ function regions(layout, wa) {
     bottomleft: 'bottom_left', bottomright: 'bottom_right',
     left_half: 'left', half_left: 'left', right_half: 'right',
     half_right: 'right', top_half: 'top', half_top: 'top',
-    bottom_half: 'bottom', half_bottom: 'bottom' }[layout] || layout;
+    bottom_half: 'bottom', half_bottom: 'bottom',
+    // Thirds are the ultrawide split people ask for ("left third").
+    third_left: 'left_third', third_center: 'center_third',
+    centre_third: 'center_third', third_right: 'right_third',
+    two_thirds_left: 'left_two_thirds',
+    two_thirds_right: 'right_two_thirds' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
+  const tw = Math.floor(wa.width / 3);
   const rw = wa.width - hw, rh = wa.height - hh;
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
   const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
@@ -235,6 +241,14 @@ function regions(layout, wa) {
     left: [[wa.x, wa.y, hw, wa.height]], right: [[wa.x + hw, wa.y, rw, wa.height]],
     top: [[wa.x, wa.y, wa.width, hh]], bottom: [[wa.x, wa.y + hh, wa.width, rh]],
     top_left: [tl], top_right: [tr], bottom_left: [bl], bottom_right: [br],
+    thirds: [[wa.x, wa.y, tw, wa.height],
+      [wa.x + tw, wa.y, tw, wa.height],
+      [wa.x + 2 * tw, wa.y, wa.width - 2 * tw, wa.height]],
+    left_third: [[wa.x, wa.y, tw, wa.height]],
+    center_third: [[wa.x + tw, wa.y, tw, wa.height]],
+    right_third: [[wa.x + 2 * tw, wa.y, wa.width - 2 * tw, wa.height]],
+    left_two_thirds: [[wa.x, wa.y, 2 * tw, wa.height]],
+    right_two_thirds: [[wa.x + tw, wa.y, wa.width - tw, wa.height]],
     full: [[wa.x, wa.y, wa.width, wa.height]],
   }[layout] || null;
 }
@@ -353,8 +367,8 @@ function toolFailed(result) {
   const r = String(result ?? '').trim(); // 'cancelled\n' still stops the batch
   // Case-insensitive: "Error:" from a platform helper is still a failure
   // (but "cancelled schedule ..." is a success — exact match only).
-  return r === 'cancelled' ||
-    /^(error:|not found|ambiguous|no field|partial:|no routine named|nothing matching|no fresh|cannot read|overlay gone)/i.test(r);
+  return r === 'cancelled' || r === 'canceled' ||
+    /^(error:|failed:|failure:|not found|ambiguous|no field|partial:|no routine named|nothing matching|no fresh|cannot read|overlay gone)/i.test(r);
 }
 
 // Only http/https, parsed for real: the old regex accepted
@@ -369,6 +383,8 @@ function webUrl(text) {
     return null;
   // "localhost:3000" / "example.com:8080" is host:port, not a scheme:
   // only a colon not followed by a port number starts a scheme.
+  // "tel:123" is a phone link, not host "tel" port 123 (same sms/callto).
+  if (/^(tel|sms|callto|fax):/i.test(t)) return null;
   const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t);
   if (hasScheme && !/^https?:\/\//i.test(t)) return null; // https:example.com is not a URL to open
   // Bare IPv6 loopback has colons but no scheme: "::1" / "::1:3000" is a
@@ -503,8 +519,9 @@ function browserClickJs(label) {
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
+  const wFlat=w.replace(/ /g,'');
   const score=c=>{if(!c)return 0;if(c===w)return 100;
-    if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
+    if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
     if(wh(c,w))return 72-p;
@@ -521,22 +538,35 @@ function browserClickJs(label) {
     const by=(e.getAttribute('aria-labelledby')||'').split(/\\s+/)
       .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
       .filter(Boolean).join(' ');
+    // Icon-only button: its name lives on a nested img alt / child
+    // aria-label, neither is in textContent — it was invisible.
+    const icon=(e.querySelector&&e.querySelector('img[alt],[aria-label]'));
     return [e.getAttribute('aria-label'),by,lab,
       e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200),
       /^(submit|button|reset)$/.test(e.type||'')?e.value:'',
-      e.placeholder,e.alt,e.title]
+      e.placeholder,e.alt,e.title,
+      icon&&(icon.alt||icon.getAttribute('aria-label'))]
       .filter(Boolean).map(norm);};
   // Cheap prefilter before names(): norm+label-clone per element cost
   // ~60ms on a 4000-button page, a lowercase includes probe is ~7ms.
   // Probe = first 3 chars of the first query word; non-ASCII on either
   // side (accents/CJK norm away) and aria-labelledby always score fully.
-  const probe=w.split(' ')[0].slice(0,3);
+  // Longest word probes rarest: "the settings" probed "the" and scored
+  // half the page. A scoring name contains every query word, so any
+  // word is a safe probe; the longest fails fastest.
+  const probe=(ws?ws[0]:w).slice(0,3);
   const maybe=e=>{if(e.getAttribute('aria-labelledby'))return true;
-    const hay=((e.getAttribute('aria-label')||'')+' '+
+    let hay=((e.getAttribute('aria-label')||'')+' '+
       (e.labels&&e.labels[0]?e.labels[0].textContent:'')+' '+
       (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200))+' '+
       (e.value||'')+' '+(e.placeholder||'')+' '+(e.alt||'')+' '+(e.title||''))
       .toLowerCase();
+    // Icon name (nested img alt / child aria-label) only where the
+    // element has no real text of its own — querySelector per button
+    // on a rich page would eat the probe saving.
+    if(hay.trim().length<3&&e.querySelector){
+      const icon=e.querySelector('img[alt],[aria-label]');
+      if(icon)hay+=' '+((icon.alt||icon.getAttribute('aria-label')||'').toLowerCase());}
     return /[^\\x00-\\x7F]/.test(hay)||/[^\\x00-\\x7F]/.test(w)||hay.includes(probe)||
       (w.includes('and')&&hay.includes('&'));}; // norm turns & into and
   const els=collect(${JSON.stringify(CLICK_SEL)})
@@ -546,8 +576,9 @@ function browserClickJs(label) {
       (e.matches('a,button,input,select,summary,[role]')||
        (e.textContent||'').trim().length<=160))
     .filter(maybe)
-    .map(e=>{const best=names(e).map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
-      return{e,n:best[1],s:best[0]};})
+    .map(e=>{let bn='',bs=0;for(const n of names(e)){const s=score(n);
+        if(s>bs){bs=s;bn=n;if(s===100)break;}}
+      return{e,n:bn,s:bs};})
     .filter(o=>o.s>=42)
     // Custom checkboxes hide the input and show the label: click the label,
     // it toggles the same control. Disabled still refuses (vis checks it).
@@ -634,16 +665,24 @@ function browserTypeJs(field, text) {
       const by=(e.getAttribute('aria-labelledby')||'').split(/\\s+/)
         .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
         .filter(Boolean).join(' ');
-      return [e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id]
-        .filter(Boolean).map(norm);};
+      // A field named only by autocomplete="email" / type=email (no
+      // label, placeholder, name or id worth reading) was unmatchable.
+      // Weak names: autocomplete/type must not tie an exact label
+      // (type=email made "Email" vs "Email address" ambiguous again).
+      const kind=/^(email|tel|url|search|number|date|time)$/.test(e.type||'')?e.type:'';
+      return {names:[e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id]
+        .filter(Boolean).map(norm),
+        weak:[e.getAttribute('autocomplete'),kind].filter(Boolean).map(norm)};};
     // Word bands only: mid-word contains typed into "username" for "name".
     // Each name scored alone, like browser_click: joining them made an
     // exact "Email" field tie with "Email address" and refuse both.
     const scored=collect('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]')
       .filter(e=>editable(e)||e.type==='password'||(e.tagName==='SELECT'&&!e.disabled))
-      .map(e=>{const s=Math.max(0,...lab(e).map(n=>
-          n===w?100:n.startsWith(w)&&bd(n,w.length)?84-Math.min(9,(n.length-w.length)/12)
-          :wh(n,w)?72:0));
+      .map(e=>{const L=lab(e);
+        const score=n=>n===w?100:n.startsWith(w)&&bd(n,w.length)
+          ?84-Math.min(9,(n.length-w.length)/12):wh(n,w)?72:0;
+        const s=Math.max(0,...L.names.map(score),
+          ...L.weak.map(n=>Math.min(72,score(n))));
         return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
     // Two equally-good fields (billing vs shipping Email): typing into a
     // guessed one is worse than saying so, like ambiguous browser_click.
@@ -716,10 +755,14 @@ function browserTypeJs(field, text) {
     const d=/[a-z]/i.test(text)?new Date(text):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
-    const tm=text.match(/^(1[0-2]|0?[1-9]):([0-5]\d)\s*(am|pm)$/i);
-    const conv=f.type==='date'?(dmy||iso)
+    const tm=text.match(/^(1[0-2]|0?[1-9])(?::([0-5]\\d))?\\s*(am|pm)$/i);
+    const ym=text.match(/^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/);
+    const ymd=ym&&+ym[2]>=1&&+ym[2]<=12&&+ym[3]>=1&&+ym[3]<=31
+      ?ym[1]+'-'+ym[2].padStart(2,'0')+'-'+ym[3].padStart(2,'0'):null;
+    const conv=f.type==='date'?(dmy||ymd||iso)
+      :f.type==='month'?(ymd?ymd.slice(0,7):iso?iso.slice(0,7):null)
       :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
-        .padStart(2,'0')+':'+tm[2]
+        .padStart(2,'0')+':'+(tm[2]||'00')
       :f.type==='number'?text.replace(/[,\s]/g,''):null;
     if(conv){set(conv);got=String(f.value??'');
       if(got===conv)return 'typed: '+got.slice(0,120);}}
@@ -754,8 +797,10 @@ const browserReadJs = (limit = 3000) => (limit = Math.min(20000, Math.max(0, lim
         const c=l.cloneNode(true);
         c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());
         return c.textContent;})();
+      const icon=e.querySelector&&e.querySelector('img[alt],[aria-label]');
       return (e.getAttribute('aria-label')||lab||
-        (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,80))||
+        (e.tagName==='SELECT'?'':(e.textContent||'').trim().slice(0,80))||
+        (icon&&(icon.alt||icon.getAttribute('aria-label')))||
         e.placeholder||(/^(submit|button|reset)$/.test(e.type||'')?e.value:'')||
         e.alt||e.title||e.name||'')
         .trim().replace(/\\s+/g,' ').slice(0,60);})

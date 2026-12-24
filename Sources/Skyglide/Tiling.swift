@@ -27,11 +27,11 @@ enum Tiling {
         let area = CGRect(x: visible.minX, y: screen.frame.maxY - visible.maxY,
                           width: visible.width, height: visible.height)
         // "top left" / "top-left" like Linux/Windows tile_windows.
-        let regions = regions(for: layout.lowercased()
+        let regions = regions(for: layout.trimmingCharacters(in: .whitespaces).lowercased()
             .replacingOccurrences(of: " ", with: "_")
             .replacingOccurrences(of: "-", with: "_"), in: area)
         guard !regions.isEmpty else {
-            return "error: unknown layout \"\(layout)\" — use quadrants, halves, left, right, top, bottom, top_left, top_right, bottom_left or bottom_right"
+            return "error: unknown layout \"\(layout)\" — use quadrants, halves, thirds, left, right, top, bottom, corners, left_third, center_third or right_third"
         }
         let count = min(windows.count, regions.count)
         for i in 0..<count {
@@ -79,6 +79,29 @@ enum Tiling {
         case "top_right", "topright": return [tr]
         case "bottom_left", "bottomleft": return [bl]
         case "bottom_right", "bottomright": return [br]
+        case "thirds", "left_third", "third_left", "center_third",
+             "centre_third", "third_center", "right_third", "third_right",
+             "left_two_thirds", "two_thirds_left",
+             "right_two_thirds", "two_thirds_right":
+            let tw = area.width / 3
+            let third = { (i: CGFloat, n: CGFloat) in
+                CGRect(x: area.minX + tw * i, y: area.minY,
+                       width: tw * n, height: area.height) }
+            switch layout {
+            case "thirds": return [third(0, 1), third(1, 1),
+                CGRect(x: area.minX + 2 * tw, y: area.minY,
+                       width: area.width - 2 * tw, height: area.height)]
+            case "left_third", "third_left": return [third(0, 1)]
+            case "center_third", "centre_third", "third_center":
+                return [third(1, 1)]
+            case "right_third", "third_right":
+                return [CGRect(x: area.minX + 2 * tw, y: area.minY,
+                               width: area.width - 2 * tw, height: area.height)]
+            case "left_two_thirds", "two_thirds_left": return [third(0, 2)]
+            default:
+                return [CGRect(x: area.minX + tw, y: area.minY,
+                               width: area.width - tw, height: area.height)]
+            }
         case "full", "maximize", "maximise", "maximized", "fullscreen", "full_screen": return [area]
         default: return []
         }

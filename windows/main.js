@@ -131,8 +131,16 @@ const done = (r, ok) => (r.startsWith('error:') ? r : ok);
 function vkKeys(text) {
   const t = String(text || '').trim().toLowerCase();
   // "page down" / "arrow left" (Mac strips spaces; Linux parity).
+  const SYMBOL_NAMES = { underscore: '_', tilde: '~', pipe: '|', colon: ':',
+    quote: '"', double_quote: '"', doublequote: '"', single_quote: "'",
+    less: '<', greater: '>', question: '?', exclaim: '!', exclamation: '!',
+    at: '@', hash: '#', pound: '#', dollar: '$', percent: '%', caret: '^',
+    ampersand: '&', asterisk: '*', star: '*', left_paren: '(', open_paren: '(',
+    right_paren: ')', close_paren: ')', left_brace: '{', right_brace: '}',
+    left_bracket: '[', right_bracket: ']' };
   const names = t.split('+').map((k) => { k = k.trim();
-    return k.length > 1 ? k.replace(/[\s-]+/g, '_') : k; });
+    const n = k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
+    return SYMBOL_NAMES[n] || n; });
   if (t === '+' || t.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   // plus/shifted symbols expand to shift+base (US layout, Mac/Linux
   // parity): "ctrl+!" was an unknown key, "ctrl+shift+!" too. Shift
@@ -343,6 +351,11 @@ async function toolInner(name, a) {
   if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
       ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y))))
     return 'error: ' + name + ' x/y must be numbers (0-999)';
+  // Half a coordinate pair was silently ignored (type) or defaulted to
+  // screen centre (scroll): the action landed somewhere unnamed.
+  if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
+      (a.x == null) !== (a.y == null))
+    return 'error: ' + name + ' needs both x and y, or neither';
   if (name === 'type' && !String(a.text ?? '') && !a.clear_first && !a.press_enter)
     return 'error: type needs text';
   if (name === 'type' && String(a.text ?? '').length > 10000)
@@ -438,7 +451,11 @@ async function toolInner(name, a) {
         return 'error: open_app takes an app name, not a path or script';
       const alias = { 'google chrome': 'chrome', edge: 'msedge', 'microsoft edge': 'msedge',
         word: 'winword', powerpoint: 'powerpnt', 'file explorer': 'explorer',
-        vscode: 'code', 'visual studio code': 'code' }[name.toLowerCase()] || name;
+        vscode: 'code', 'visual studio code': 'code', excel: 'excel',
+        outlook: 'outlook', calculator: 'calc', settings: 'ms-settings:',
+        'microsoft teams': 'ms-teams', teams: 'ms-teams',
+        'windows terminal': 'wt', terminal: 'wt', paint: 'mspaint',
+        'task manager': 'taskmgr', 'control panel': 'control' }[name.toLowerCase()] || name;
       const r = await ps(`Start-Process '${esc(alias)}'`);
       return r.startsWith('error:')
         ? 'error: could not open "' + name + '" — try its exe name, or navigate for web apps'
@@ -591,6 +608,7 @@ if ($script:wins.Count -eq 0) { Write-Output 'error: no windows found to tile'; 
 $wa = New-Object System.Drawing.Rectangle(${wa.x}, ${wa.y}, ${wa.width}, ${wa.height})
 $hw = [int][Math]::Floor($wa.Width / 2); $hh = [int][Math]::Floor($wa.Height / 2)
 $rw = $wa.Width - $hw; $rh = $wa.Height - $hh
+$tw = [int][Math]::Floor($wa.Width / 3)
 $tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $rw, $hh)
 $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $rw, $rh)
 $regions = switch ($layout) {
@@ -608,6 +626,12 @@ $regions = switch ($layout) {
   { $_ -in 'right_half','half_right' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   { $_ -in 'top_half','half_top' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
   { $_ -in 'bottom_half','half_bottom' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
+  { $_ -in 'thirds' } { @( @($wa.X, $wa.Y, $tw, $wa.Height), @(($wa.X + $tw), $wa.Y, $tw, $wa.Height), @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
+  { $_ -in 'left_third','third_left' } { @( @($wa.X, $wa.Y, $tw, $wa.Height) ) }
+  { $_ -in 'center_third','centre_third','third_center' } { @( @(($wa.X + $tw), $wa.Y, $tw, $wa.Height) ) }
+  { $_ -in 'right_third','third_right' } { @( @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
+  { $_ -in 'left_two_thirds','two_thirds_left' } { @( @($wa.X, $wa.Y, (2 * $tw), $wa.Height) ) }
+  { $_ -in 'right_two_thirds','two_thirds_right' } { @( @(($wa.X + $tw), $wa.Y, ($wa.Width - $tw), $wa.Height) ) }
   { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }

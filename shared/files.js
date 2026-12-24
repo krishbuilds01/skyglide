@@ -80,22 +80,24 @@ function find(name, dir) {
   // normalised so "sub/report" and "sub\\report" both work anywhere.
   // "/sub/report" and "sub/" mean the same fragment as "sub/report":
   // the leading slash never appears in a relative path, so it missed.
-  const frag = needle.replace(/[/\\]+/g, '/').replace(/^\/+|\/+$/g, '');
+  // "**/*.pdf" is how people write find-anywhere; the ** segment never
+  // appears in a relative path, so it missed top-level files.
+  const frag = needle.replace(/[/\\]+/g, '/').replace(/^\/+|\/+$/g, '')
+    .replace(/^(?:\*\*\/)+/, '').replace(/\/\*\*\//g, '/')
+    .replace(/\/\*\*$/, '/*');
   if (!frag || frag === '*') return 'error: find needs a name'; // "/" alone matched everything
-  // "*.pdf" / "report*" is how people ask; literal matching found
-  // nothing. Glob-lite: * parts in order, anchored unless *-edged.
-  const glob = frag.includes('*') ? frag.split('*') : null;
-  const globHit = (text) => {
-    let at = 0;
-    for (let i = 0; i < glob.length; i++) {
-      const part = glob[i];
-      if (!part) continue;
-      const found = text.indexOf(part, at);
-      if (found < 0 || (i === 0 && found !== 0)) return false;
-      at = found + part.length;
-    }
-    return !glob[glob.length - 1] || text.endsWith(glob[glob.length - 1]);
-  };
+  // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
+  // matching found nothing. Glob-lite compiled once: * any run, ?
+  // one char, anchored unless *-edged (same bands as before).
+  const glob = /[*?]/.test(frag) ? new RegExp('^' + frag.split('')
+    .map((c) => c === '*' ? '.*' : c === '?' ? '.'
+      : c.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('') + '$') : null;
+  const globHit = (text) => glob.test(text);
+  const fragSlash = frag.includes('/');
+  // "sub/*.pdf" / ".config/*.json" asks for hidden folders explicitly;
+  // skipping them said nothing matching. Plain names still skip hidden.
+  const wantHidden = frag.split('/').some((seg) =>
+    seg.startsWith('.') || seg.startsWith('*.') || seg.startsWith('?.'));
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
   // Track each folder's real path as we go: a symlink to a sibling
@@ -119,17 +121,16 @@ function find(name, dir) {
       // Cap inside the loop too: one flat folder with 100k entries
       // never recursed, so the walk-entry check never fired.
       if (++seen > 20000) { capped = true; return; }
-      if (entry.name.startsWith('.') && !needle.startsWith('.') &&
-          !needle.startsWith('*.')) continue;
+      if (entry.name.startsWith('.') && !wantHidden) continue;
       const full = path.join(current, entry.name);
       // Path-fragment match only when the needle has a separator:
       // a plain "Downloads" must return the folder, not its contents.
       // relPath built only then (or for recursion), not per file.
-      const relPath = frag.includes('/') || entry.isDirectory()
+      const relPath = fragSlash || entry.isDirectory()
         ? (rel ? rel + '/' + entry.name : entry.name) : '';
-      if ((glob ? globHit(entry.name.toLowerCase())
-            : entry.name.toLowerCase().includes(frag)) ||
-          (frag.includes('/') && (glob ? globHit(relPath.toLowerCase())
+      const nameLower = entry.name.toLowerCase(); // once, not per check
+      if ((glob ? globHit(nameLower) : nameLower.includes(frag)) ||
+          (fragSlash && (glob ? globHit(relPath.toLowerCase())
             : relPath.toLowerCase().includes(frag))))
         hits.push(full);
       const linkDir = entry.isSymbolicLink() && (() => {

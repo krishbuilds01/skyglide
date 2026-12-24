@@ -18,7 +18,7 @@ test('inverseFor covers clipboard, routine, type, clear, move, trash', () => {
   assert.equal(inverseFor('save_routine', { name: ' Morning\n Setup ' }, {}).name,
     'morning setup');
   assert.deepEqual(inverseFor('type', { text: 'hello', press_enter: true }, {}),
-    { kind: 'backspace', window: null, count: 6 });
+    { kind: 'backspace', window: null, count: 5 }); // no +1: Enter submits single-line fields
   assert.deepEqual(inverseFor('type', { text: 'new', clear_first: true }, { fieldText: 'was here' }),
     { kind: 'restore_text', text: 'was here' });
   // No capture -> no fake undo.

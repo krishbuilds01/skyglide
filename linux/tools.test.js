@@ -217,3 +217,14 @@ test('numpad, break and media-alias keys on xdotool and ydotool', () => {
   assert.deepEqual(regions('topleft', { x: 0, y: 0, width: 100, height: 80 }),
     [[0, 0, 50, 40]]);
 });
+
+test('symbol key names and thirds', () => {
+  assert.equal(keyCombo('ctrl+underscore'), 'ctrl+shift+minus');
+  assert.equal(keyCombo('ctrl+tilde'), 'ctrl+shift+grave');
+  assert.equal(keyCombo('ctrl+pipe'), 'ctrl+shift+backslash');
+  assert.equal(keyCombo('ctrl+double quote'), 'ctrl+shift+apostrophe');
+  assert.deepEqual(ydKeyArgs('ctrl+underscore'),
+    ['key', '29:1', '42:1', '12:1', '12:0', '42:0', '29:0']);
+  assert.deepEqual(regions('center_third', { x: 0, y: 0, width: 900, height: 600 }),
+    [[300, 0, 300, 600]]);
+});

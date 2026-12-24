@@ -75,6 +75,19 @@ enum Keys {
             .map { $0.count == 1 ? String($0) : $0.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "_", with: "") }
         // "+" itself is shift+= on a US layout.
         if text == "+" || text.hasSuffix("++") { names.append("plus") }
+        // Symbol names people say ("cmd+underscore"): names arrive with
+        // spaces/underscores stripped, so keys here have neither.
+        let symbolNames = ["underscore": "_", "tilde": "~", "pipe": "|",
+            "colon": ":", "quote": "\"", "doublequote": "\"",
+            "singlequote": "'", "less": "<", "greater": ">",
+            "question": "?", "exclaim": "!", "exclamation": "!",
+            "at": "@", "hash": "#", "pound": "#", "dollar": "$",
+            "percent": "%", "caret": "^", "ampersand": "&",
+            "asterisk": "*", "star": "*", "leftparen": "(",
+            "openparen": "(", "rightparen": ")", "closeparen": ")",
+            "leftbrace": "{", "rightbrace": "}",
+            "leftbracket": "[", "rightbracket": "]"]
+        names = names.map { symbolNames[$0] ?? $0 }
         // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1): they
         // used to throw Unknown key while "+" alone already expanded.
         names = names.flatMap { name -> [String] in

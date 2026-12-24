@@ -465,3 +465,24 @@ test('webUrl refuses hostless slash urls; tiling spoken aliases', () => {
     [{ label: 'Button settings panel', x: 1, y: 1 },
      { label: 'Settings', x: 2, y: 2 }], 'settings panel').control.x, 1);
 });
+
+test('tel: is not a host; thirds tile; failed:/canceled stop batches', () => {
+  assert.equal(p.webUrl('tel:123'), null);
+  assert.equal(p.webUrl('sms:123'), null);
+  assert.equal(p.webUrl('localhost:3000'), 'http://localhost:3000/');
+  const wa = { x: 0, y: 0, width: 901, height: 600 };
+  assert.deepEqual(p.regions(' left_third ', wa), [[0, 0, 300, 600]]);
+  assert.deepEqual(p.regions('thirds', wa),
+    [[0, 0, 300, 600], [300, 0, 300, 600], [600, 0, 301, 600]]);
+  assert.deepEqual(p.regions('right two thirds', wa), [[300, 0, 601, 600]]);
+  assert.equal(p.toolFailed('failed: nope'), true);
+  assert.equal(p.toolFailed('canceled'), true);
+  assert.equal(p.toolFailed('cancelled schedule "x"'), false);
+  // Icon-only names + longest-word probe + autocomplete fields in JS.
+  assert.ok(p.browserClickJs('Play').includes("img[alt],[aria-label]"));
+  assert.ok(p.browserClickJs('the settings').includes('ws[0]'));
+  assert.ok(p.browserReadJs().includes("img[alt],[aria-label]"));
+  assert.ok(p.browserTypeJs('email', 'a@b.c').includes('autocomplete'));
+  new Function('return ' + p.browserClickJs('Play'));
+  new Function('return ' + p.browserTypeJs('when', '2pm'));
+});

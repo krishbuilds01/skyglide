@@ -64,11 +64,21 @@ for (let i = 0; i <= 9; i++) KEY['numpad' + i] = KEY['kp_' + i] = 'KP_' + i;
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
   '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
   '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
+// Symbol names people say ("ctrl+underscore", "ctrl+tilde"): the shifted
+// character itself was accepted, its name was an unknown key everywhere.
+const SYMBOL_NAMES = { underscore: '_', tilde: '~', pipe: '|', colon: ':',
+  quote: '"', double_quote: '"', doublequote: '"', single_quote: "'",
+  less: '<', greater: '>', question: '?', exclaim: '!', exclamation: '!',
+  at: '@', hash: '#', pound: '#', dollar: '$', percent: '%', caret: '^',
+  ampersand: '&', asterisk: '*', star: '*', left_paren: '(', open_paren: '(',
+  right_paren: ')', close_paren: ')', left_brace: '{', right_brace: '}',
+  left_bracket: '[', right_bracket: ']' };
 function keyCombo(keys) {
   const text = String(keys || '').trim().toLowerCase();
   // "page down" / "arrow left" like linux/tools.js; lone '-' is minus.
   const names = text.split('+').map((k) => { k = k.trim();
-    return k.length > 1 ? k.replace(/[\s-]+/g, '_') : k; });
+    const n = k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
+    return SYMBOL_NAMES[n] || n; });
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !k)) return null;
   // Shifted symbols are shift+base: xdotool 'ctrl+!' presses ctrl alone.
@@ -176,7 +186,9 @@ function linuxDriver() {
     async hotkey(keys) {
       const combo = keyCombo(keys);
       const raw = String(keys || '').trim().toLowerCase();
-      const names = raw.split('+').map((k) => k.trim()).filter(Boolean);
+      const names = raw.split('+').map((k) => { k = k.trim();
+        const n = k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
+        return SYMBOL_NAMES[n] || n; }).filter(Boolean);
       if (raw === '+' || raw.endsWith('++')) names.push('plus');
       if (!combo || names.every((k) => ['ctrl','control','alt','shift','win',
           'cmd','super','meta','command','option','opt'].includes(k)))
@@ -264,7 +276,9 @@ function macDriver() {
     },
     async hotkey(keys) {
       const raw = String(keys || '').trim().toLowerCase();
-      const names = raw.split('+').map((k) => k.trim()).filter(Boolean);
+      const names = raw.split('+').map((k) => { k = k.trim();
+        const n = k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
+        return SYMBOL_NAMES[n] || n; }).filter(Boolean);
       if (raw === '+' || raw.endsWith('++')) names.push('plus');
       const mods = { cmd: 'command down', command: 'command down',
         meta: 'command down', super: 'command down', win: 'command down',
@@ -386,7 +400,9 @@ function windowsDriver() {
       // SendKeys syntax: ^ ctrl, % alt, + shift, {ENTER} etc. Key names
       // are validated against a fixed map, never interpolated raw.
       const raw = String(keys || '').trim().toLowerCase();
-      const names = raw.split('+').map((k) => k.trim()).filter(Boolean);
+      const names = raw.split('+').map((k) => { k = k.trim();
+        const n = k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
+        return SYMBOL_NAMES[n] || n; }).filter(Boolean);
       if (raw === '+' || raw.endsWith('++')) names.push('plus');
       const mods = { ctrl: '^', control: '^', alt: '%', option: '%',
         opt: '%', shift: '+' };

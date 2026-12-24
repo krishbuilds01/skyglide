@@ -339,6 +339,11 @@ async function toolInner(name, a) {
   if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
       ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y))))
     return 'error: ' + name + ' x/y must be numbers (0-999)';
+  // Half a coordinate pair was silently ignored (type) or defaulted to
+  // screen centre (scroll): the action landed somewhere unnamed.
+  if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
+      (a.x == null) !== (a.y == null))
+    return 'error: ' + name + ' needs both x and y, or neither';
   if (name === 'type' && !String(a.text ?? '') && !a.clear_first && !a.press_enter)
     return 'error: type needs text';
   if (name === 'type' && String(a.text ?? '').length > 10000)
@@ -439,10 +444,25 @@ async function toolInner(name, a) {
       // Spoken names for common apps map to their binary, like Windows.
       const alias = { 'google chrome': 'google-chrome', chrome: 'google-chrome',
         'visual studio code': 'code', vscode: 'code', 'file explorer': 'nautilus',
-        files: 'nautilus' }[name.toLowerCase()];
+        files: 'nautilus', 'microsoft edge': 'microsoft-edge', edge: 'microsoft-edge',
+        'mozilla firefox': 'firefox', 'brave browser': 'brave-browser',
+        brave: 'brave-browser', calculator: 'gnome-calculator',
+        settings: 'gnome-control-center', 'text editor': 'gnome-text-editor',
+        word: 'libreoffice', excel: 'libreoffice', powerpoint: 'libreoffice',
+        'libreoffice writer': 'libreoffice', 'libreoffice calc': 'libreoffice',
+        'image viewer': 'loupe', photos: 'loupe', music: 'rhythmbox',
+        videos: 'totem', mail: 'thunderbird' }[name.toLowerCase()];
+      // "Brave Browser" / "GNOME Terminal" binaries are hyphenated or
+      // squashed lowercase; trying only the spoken name found nothing.
+      const squashed = name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const hyphenated = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
       const candidates = [...new Set([alias, name, name.toLowerCase(),
+        hyphenated, squashed,
         ...(name.toLowerCase() === 'terminal'
-          ? ['gnome-terminal', 'konsole', 'xfce4-terminal', 'xterm'] : [])]
+          ? ['gnome-terminal', 'konsole', 'xfce4-terminal', 'xterm'] : []),
+        ...(name.toLowerCase() === 'calculator' ? ['kcalc'] : []),
+        ...(name.toLowerCase() === 'image viewer' ? ['eog'] : [])]
         .filter(Boolean))];
       // One sh for all candidates (was a spawn each, duplicates included).
       // command -v also names shell builtins ("echo"): only a real path

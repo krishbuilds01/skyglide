@@ -49,9 +49,19 @@ const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
 // "page down" / "page-down" / "arrow left" is how people (and Mac,
 // which strips spaces) name keys; one spelling per key here too.
 // A lone '-' is the minus key, never a separator.
+// Symbol names people say ("ctrl+underscore", "ctrl+tilde"): the shifted
+// character itself was accepted, its name was an unknown key everywhere.
+const SYMBOL_NAMES = { underscore: '_', tilde: '~', pipe: '|', colon: ':',
+  quote: '"', double_quote: '"', doublequote: '"', single_quote: "'",
+  less: '<', greater: '>', question: '?', exclaim: '!', exclamation: '!',
+  at: '@', hash: '#', pound: '#', dollar: '$', percent: '%', caret: '^',
+  ampersand: '&', asterisk: '*', star: '*', left_paren: '(', open_paren: '(',
+  right_paren: ')', close_paren: ')', left_brace: '{', right_brace: '}',
+  left_bracket: '[', right_bracket: ']' };
 const keyName = (k) => k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
 const keyNames = (keys) => String(keys || '').trim().toLowerCase()
-  .split('+').map((k) => keyName(k.trim()));
+  .split('+').map((k) => { const n = keyName(k.trim());
+    return SYMBOL_NAMES[n] || n; });
 
 // "ctrl+shift+t" -> "ctrl+shift+t" (xdotool key syntax), null if unknown.
 function keyCombo(keys) {
@@ -95,7 +105,7 @@ function scrollArgs(x, y, direction, amount) {
 
 // Tile regions for a work area, same layouts as Mac/Windows.
 function regions(layout, wa) {
-  layout = String(layout || '').toLowerCase().replace(/[\s-]+/g, '_');
+  layout = String(layout || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
     split: 'halves', maximize: 'full', maximise: 'full', maximized: 'full',
     fullscreen: 'full', full_screen: 'full',
@@ -103,8 +113,13 @@ function regions(layout, wa) {
     bottomleft: 'bottom_left', bottomright: 'bottom_right',
     left_half: 'left', half_left: 'left', right_half: 'right',
     half_right: 'right', top_half: 'top', half_top: 'top',
-    bottom_half: 'bottom', half_bottom: 'bottom' }[layout] || layout;
+    bottom_half: 'bottom', half_bottom: 'bottom',
+    third_left: 'left_third', third_center: 'center_third',
+    centre_third: 'center_third', third_right: 'right_third',
+    two_thirds_left: 'left_two_thirds',
+    two_thirds_right: 'right_two_thirds' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
+  const tw = Math.floor(wa.width / 3);
   const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
   const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
@@ -113,6 +128,14 @@ function regions(layout, wa) {
     left: [[wa.x, wa.y, hw, wa.height]], right: [[wa.x + hw, wa.y, rw, wa.height]],
     top: [[wa.x, wa.y, wa.width, hh]], bottom: [[wa.x, wa.y + hh, wa.width, rh]],
     top_left: [tl], top_right: [tr], bottom_left: [bl], bottom_right: [br],
+    thirds: [[wa.x, wa.y, tw, wa.height],
+      [wa.x + tw, wa.y, tw, wa.height],
+      [wa.x + 2 * tw, wa.y, wa.width - 2 * tw, wa.height]],
+    left_third: [[wa.x, wa.y, tw, wa.height]],
+    center_third: [[wa.x + tw, wa.y, tw, wa.height]],
+    right_third: [[wa.x + 2 * tw, wa.y, wa.width - 2 * tw, wa.height]],
+    left_two_thirds: [[wa.x, wa.y, 2 * tw, wa.height]],
+    right_two_thirds: [[wa.x + tw, wa.y, wa.width - tw, wa.height]],
     full: [[wa.x, wa.y, wa.width, wa.height]],
   }[layout] || null;
 }

@@ -320,6 +320,22 @@ async function cdpBench() {
     sched.parseSpec('in 1h30m') && sched.parseSpec('tomorrow 9am') &&
     perf.webUrl('example..com') === null
       ? 'parses; unresolvable host honest error' : 'BROKEN', '');
+  row('icon-only browser button / autocomplete field',
+    'not found (img alt, autocomplete invisible)',
+    perf.browserClickJs('Play').includes('img[alt]') &&
+    perf.browserTypeJs('email', 'x').includes('autocomplete')
+      ? 'named by nested alt / autocomplete' : 'BROKEN', '');
+  row('browser_click probe "the settings" on rich page',
+    'probes "the", scores half the page',
+    perf.browserClickJs('the settings').includes('ws[0]')
+      ? 'probes longest word "settings"' : 'BROKEN', '');
+  row('schedule daily 9 a.m. / in 2 weeks', 'rejected, turn burned',
+    sched.parseSpec('daily 9 a.m.') && sched.parseSpec('in 2 weeks')
+      ? 'parses' : 'BROKEN', '');
+  row('navigate tel:123 / tile left third', 'opened http://tel:123 / unknown layout',
+    perf.webUrl('tel:123') === null &&
+    perf.regions('left_third', { x: 0, y: 0, width: 900, height: 600 })
+      ? 'refused / tiles' : 'BROKEN', '');
   const alt = Float32Array.from({ length: 4800 }, (_, i) => (i % 2 ? 1 : -1));
   row('mic 48k->16k HF alias (fan hiss into speech band)',
     'full amplitude alias',
