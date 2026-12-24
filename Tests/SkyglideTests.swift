@@ -1549,6 +1549,69 @@ import Testing
         #expect(Schedules.parse("on mondays 6pm") != nil)
     }
 
+    @Test func cont10SitesAppsCommands() {
+        #expect(Instant.parseIntents("open kaggle").first?.args["url"]
+            == "https://www.kaggle.com")
+        #expect(Instant.parseIntents("open google scholar").first?.args["url"]
+            == "https://scholar.google.com")
+        #expect(Instant.parseIntents("open google meet").first?.args["url"]
+            == "https://meet.google.com")
+        #expect(Instant.parseIntents("open hugging face").first?.args["url"]
+            == "https://huggingface.co")
+        #expect(Instant.parseIntents("open raycast").first?.tool == "open_app")
+        #expect(Instant.parseIntents("open google chrome").first?.args["name"]
+            == "google chrome")
+        #expect(Instant.parseIntents("open microsoft word").first?.tool
+            == "open_app")
+        #expect(Instant.parseIntents("address bar").first?.args["keys"]
+            == "cmd+l")
+        #expect(Instant.parseIntents("hard refresh").first?.args["keys"]
+            == "cmd+shift+r")
+        #expect(Instant.parseIntents("first tab").first?.args["keys"] == "cmd+1")
+        #expect(Instant.parseIntents("last tab").first?.args["keys"] == "cmd+9")
+        #expect(Instant.parseIntents("awaz badhao").first?.args["key"]
+            == "volume_up")
+        #expect(Instant.parseIntents("agla tab").first?.args["keys"]
+            == "ctrl+tab")
+        #expect(Instant.parseIntents("gaana sunao").first?.args["key"]
+            == "play_pause")
+        // maySplit hint parity: plain, conjunction, second verb.
+        #expect(Instant.parseIntents("open youtube").count == 1)
+        #expect(Instant.parseIntents("scroll down").first?.tool == "scroll")
+        #expect(Instant.parseIntents("open youtube and scroll down").count == 2)
+        #expect(Instant.parseIntents("open youtube go mr beast").count == 2)
+        #expect(Instant.parseIntents("search fish and chips").count == 1)
+        #expect(Instant.clickCandidate("click save") == "save")
+        #expect(Instant.clickCandidate("open chrome and click sign in")
+            == "sign in")
+        #expect(Instant.clickCandidate("click the press release")
+            == "press release")
+    }
+
+    @Test func cont10FindsWake() {
+        #expect(Endpoint.score("gaana sunao") > 0.8)
+        #expect(Endpoint.score("open mera") < 0.3)
+        #expect(Endpoint.score("scroll down abhi") > 0.8)
+        #expect(Tiers.isDangerous("Confirm order"))
+        #expect(Tiers.isDangerous("Book now"))
+        #expect(Tiers.isDangerous("Cancel subscription"))
+        #expect(!Tiers.isDangerous("Booking history"))
+        #expect(!Tiers.isDangerous("Subscriber count"))
+        #expect(ToolResult.failed("error: nope"))
+        #expect(ToolResult.failed("Error: nope"))
+        #expect(!ToolResult.failed("opened youtube"))
+        #expect(CDPDiff.compress(old: ["A", "B", "B"], new: ["A", "C", "C"])
+            == ["+ C", "- B"])
+        #expect(Programmatic.route("night shift") != nil)
+        #expect(Programmatic.route("location services settings") != nil)
+        #expect(Programmatic.route("dock") != nil)
+        #expect(WakeListener.wordsAfterCall(in: "Hey Skyglide, open Safari!")
+            == ["open", "safari"])
+        #expect(WakeListener.wordsAfterCall(in: "hey sky-glide play music")
+            == ["music"])
+        #expect(WakeListener.wordsAfterCall(in: "the sky is blue") == nil)
+    }
+
     @Test func cont8SettlingStillReacts() {
         func picture(_ shade: UInt8) -> [UInt8] { Array(repeating: shade, count: 48 * 30) }
         var settling = Settling(quiet: 0.25, limit: 0.7, before: picture(0))

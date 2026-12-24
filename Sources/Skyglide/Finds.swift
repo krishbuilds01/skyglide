@@ -23,18 +23,22 @@ import CoreML
 /// the stream open before flushing, so a dangling "open chrome and…"
 /// is not cut and a finished sentence flushes early.
 enum Endpoint {
-    private static let dangling: Set<String> = [
+    private static let dangling: Set<Substring> = [
         "and", "then", "or", "but", "to", "the", "a", "an", "for",
         "with", "on", "in", "at", "of", "my", "me", "um",
         "uh", "like", "so", "because", "if", "when", "after", "before",
         "aur", "phir", "toh", "ke", "ko", "se", "mein", "wala", "wali",
         "lekin", "kyunki", "agar", "jab", "matlab", "bhi",
+        "mera", "meri", "mere", "ek", "koi", "kuch", "usko", "isko",
+        "usse", "isse", "unko", "inke", "unke",
     ]
-    private static let completeEndings: Set<String> = [
+    private static let completeEndings: Set<Substring> = [
         "now", "please", "thanks", "ok", "okay", "done", "it", "that",
         "this", "there", "up", "down", "back", "again",
         "karo", "kholo", "chalao", "badhao", "jao", "do",
         "lagao", "dabao", "banao", "dikhao",
+        "sunao", "rakho", "abhi", "jaldi", "turant", "yaar", "bhai",
+        "pleasee", "plz", "pls",
     ]
 
     /// 0 = clearly mid-sentence, 1 = clearly finished.
@@ -47,7 +51,7 @@ enum Endpoint {
         let cleaned = Instant.clean(trimmed)
         guard !cleaned.isEmpty else { return 0 }
         let last = cleaned.lastIndex(of: " ")
-            .map { String(cleaned[cleaned.index(after: $0)...]) } ?? cleaned
+            .map { cleaned[cleaned.index(after: $0)...] } ?? cleaned[...]
         if dangling.contains(last) { return 0.1 }
         if completeEndings.contains(last) { return 0.85 }
         // Two words or fewer: stop counting at the second space
@@ -146,13 +150,16 @@ enum Tiers {
         "send", "pay", "buy", "checkout", "place order", "submit",
         "post", "delete", "transfer", "purchase", "confirm payment",
         "empty trash", "erase", "factory reset", "unsubscribe",
+        "withdraw", "donate", "subscribe", "confirm order",
+        "cancel subscription", "confirm booking", "book now",
+        "remove account", "sign up", "pay now", "order now",
     ]
     /// Whole-word / whole-phrase sets: checking 14 labels x 3 affix
     /// forms (42 prefix/suffix/contains scans) per click to answer
     /// "is a dangerous word in here" was repeat work. One split,
     /// word + bigram lookup, same whole-word meaning.
-    private static let dangerousWords: Set<String> =
-        Set(dangerousLabels.filter { !$0.contains(" ") })
+    private static let dangerousWords: Set<Substring> =
+        Set(dangerousLabels.filter { !$0.contains(" ") }.map { $0[...] })
     private static let dangerousPhrases: Set<String> =
         Set(dangerousLabels.filter { $0.contains(" ") })
     private static let neverScript = [
@@ -176,7 +183,8 @@ enum Tiers {
     static func isDangerous(_ label: String) -> Bool {
         let label = Instant.clean(label)
         if dangerousLabels.contains(label) { return true }
-        let words = label.split(separator: " ").map(String.init)
+        // Substring words, no String copy per word per click.
+        let words = label.split(separator: " ")
         if words.contains(where: dangerousWords.contains) { return true }
         guard words.count > 1 else { return false }
         return zip(words, words.dropFirst())
@@ -241,8 +249,13 @@ enum ToolResult {
             let whole = result.lowercased()
             if whole == "cancelled" || whole == "canceled" { return true }
         }
-        let head = result.prefix(32).lowercased()
-        return failurePrefixes.contains(where: head.hasPrefix)
+        let head = result.prefix(32)
+        // Already-lowercase heads (the norm) skip the lowercased copy.
+        if !head.utf8.contains(where: { $0 >= 65 && $0 <= 90 }) {
+            return failurePrefixes.contains(where: head.hasPrefix)
+        }
+        let lowered = head.lowercased()
+        return failurePrefixes.contains(where: lowered.hasPrefix)
     }
 }
 
@@ -263,10 +276,14 @@ enum Observation {
                 rest = rest[rest.index(after: close)...]
                 while rest.first == " " { rest = rest.dropFirst() }
             }
-            if rest.hasPrefix("StaticText") || rest.hasPrefix("Image")
-                || rest.hasPrefix("Text ") { return 2 }
-            if rest.hasPrefix("MenuBarItem") { return 1 }
-            return 0
+            // First letter picks the only prefix worth checking.
+            switch rest.first {
+            case "S": return rest.hasPrefix("StaticText") ? 2 : 0
+            case "I": return rest.hasPrefix("Image") ? 2 : 0
+            case "T": return rest.hasPrefix("Text ") ? 2 : 0
+            case "M": return rest.hasPrefix("MenuBarItem") ? 1 : 0
+            default: return 0
+            }
         }
         // Three ranks only: partition in order, no sort at all
         // (bench/cont7-mac.js). Stable, so in-rank order is kept.
@@ -336,8 +353,15 @@ enum CDPDiff {
         guard churn <= max(4, new.count / 2) else { return nil }
         var out: [String] = []
         out.reserveCapacity(churn)
-        for label in new where !oldSet.contains(label) { out.append("+ \(label)") }
-        for label in old where !newSet.contains(label) { out.append("- \(label)") }
+        // Duplicate labels on a page used to repeat in the diff.
+        var seen: Set<String> = []
+        for label in new where !oldSet.contains(label) {
+            if seen.insert(label).inserted { out.append("+ \(label)") }
+        }
+        seen.removeAll(keepingCapacity: true)
+        for label in old where !newSet.contains(label) {
+            if seen.insert(label).inserted { out.append("- \(label)") }
+        }
         return out
     }
 }
@@ -428,12 +452,48 @@ enum Programmatic {
         "airdrop": "com.apple.AirDrop-Handoff-Settings.extension",
         "handoff": "com.apple.AirDrop-Handoff-Settings.extension",
         "hotspot": "com.apple.wifi-settings-extension",
+        "night shift": "com.apple.Displays-Settings.extension",
+        "true tone": "com.apple.Displays-Settings.extension",
+        "airplay": "com.apple.Displays-Settings.extension",
+        "energy saver": "com.apple.Battery-Settings.extension",
+        "low power mode": "com.apple.Battery-Settings.extension",
+        "screen sharing": "com.apple.Sharing-Settings.extension",
+        "file sharing": "com.apple.Sharing-Settings.extension",
+        "remote login": "com.apple.Sharing-Settings.extension",
+        "passwords": "com.apple.settings.PrivacySecurity.extension",
+        "touch id": "com.apple.settings.PrivacySecurity.extension",
+        "face id": "com.apple.settings.PrivacySecurity.extension",
+        "location": "com.apple.settings.PrivacySecurity.extension",
+        "location services": "com.apple.settings.PrivacySecurity.extension",
+        "full disk access": "com.apple.settings.PrivacySecurity.extension",
+        "automation": "com.apple.settings.PrivacySecurity.extension",
+        "apple intelligence": "com.apple.systempreferences.GeneralSettings",
+        "siri": "com.apple.systempreferences.GeneralSettings",
+        "spotlight": "com.apple.systempreferences.GeneralSettings",
+        "time machine": "com.apple.systempreferences.GeneralSettings",
+        "login items": "com.apple.systempreferences.GeneralSettings",
+        "startup disk": "com.apple.systempreferences.GeneralSettings",
+        "extensions": "com.apple.systempreferences.GeneralSettings",
+        "fonts": "com.apple.systempreferences.GeneralSettings",
+        "internet accounts": "com.apple.systempreferences.GeneralSettings",
+        "game center": "com.apple.systempreferences.GeneralSettings",
+        "desktop and dock": "com.apple.Wallpaper-Settings.extension",
+        "dock": "com.apple.Wallpaper-Settings.extension",
+        "mission control": "com.apple.Wallpaper-Settings.extension",
+        "gestures": "com.apple.Trackpad-Settings.extension",
+        "scroll direction": "com.apple.Trackpad-Settings.extension",
+        "natural scrolling": "com.apple.Trackpad-Settings.extension",
+        "dictation": "com.apple.Keyboard-Settings.extension",
+        "input sources": "com.apple.Keyboard-Settings.extension",
+        "text replacements": "com.apple.Keyboard-Settings.extension",
     ]
+    private static let routeSuffixes = [" settings", " setting",
+                                        " preferences", " pane"]
 
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
     static func route(_ name: String) -> URL? {
         var key = Instant.clean(name)
-        for suffix in [" settings", " setting", " preferences", " pane"]
+        for suffix in routeSuffixes
         where key.hasSuffix(suffix) { key = String(key.dropLast(suffix.count)) }
         guard let pane = settingsPanes[key] else { return nil }
         return URL(string: "x-apple.systempreferences:\(pane)")

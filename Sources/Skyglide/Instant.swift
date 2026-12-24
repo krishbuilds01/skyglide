@@ -81,6 +81,47 @@ enum Instant {
         "zerodha": "https://kite.zerodha.com",
         "groww": "https://groww.in",
         "paytm": "https://paytm.com",
+        "groq": "https://console.groq.com",
+        "huggingface": "https://huggingface.co",
+        "hf": "https://huggingface.co",
+        "kaggle": "https://www.kaggle.com",
+        "arxiv": "https://arxiv.org",
+        "devto": "https://dev.to",
+        "hashnode": "https://hashnode.com",
+        "substack": "https://substack.com",
+        "scholar": "https://scholar.google.com",
+        "jiocinema": "https://www.jiocinema.com",
+        "jiohotstar": "https://www.hotstar.com",
+        "sonyliv": "https://www.sonyliv.com",
+        "zee5": "https://www.zee5.com",
+        "booking": "https://www.booking.com",
+        "airbnb": "https://www.airbnb.co.in",
+        "uber": "https://www.uber.com",
+        "ola": "https://www.olacabs.com",
+        "bigbasket": "https://www.bigbasket.com",
+        "nykaa": "https://www.nykaa.com",
+        "croma": "https://www.croma.com",
+        "snapdeal": "https://www.snapdeal.com",
+        "upstox": "https://upstox.com",
+        "angelone": "https://www.angelone.in",
+        "w3": "https://www.w3.org",
+        "npm": "https://www.npmjs.com",
+        "pypi": "https://pypi.org",
+        "dockerhub": "https://hub.docker.com",
+        "gitlab": "https://gitlab.com",
+        "bitbucket": "https://bitbucket.org",
+        "figmaweb": "https://www.figma.com",
+        "notionweb": "https://www.notion.so",
+        "trello": "https://trello.com",
+        "asana": "https://asana.com",
+        "jira": "https://www.atlassian.com/software/jira",
+        "confluence": "https://www.atlassian.com/software/confluence",
+        "salesforce": "https://www.salesforce.com",
+        "hubspot": "https://www.hubspot.com",
+        "shopify": "https://www.shopify.com",
+        "wordpress": "https://wordpress.com",
+        "webflow": "https://webflow.com",
+        "framer": "https://www.framer.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -95,6 +136,19 @@ enum Instant {
         "product hunt": "https://www.producthunt.com",
         "free code camp": "https://www.freecodecamp.org",
         "make my trip": "https://www.makemytrip.com",
+        "google scholar": "https://scholar.google.com",
+        "google meet": "https://meet.google.com",
+        "google photos": "https://photos.google.com",
+        "google translate": "https://translate.google.com",
+        "google news": "https://news.google.com",
+        "google fonts": "https://fonts.google.com",
+        "google sheets": "https://sheets.google.com",
+        "google slides": "https://slides.google.com",
+        "google forms": "https://forms.google.com",
+        "amazon prime": "https://www.primevideo.com",
+        "dev to": "https://dev.to",
+        "hugging face": "https://huggingface.co",
+        "docker hub": "https://hub.docker.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -111,6 +165,17 @@ enum Instant {
         "facetime", "keynote", "pages", "numbers", "garageband",
         "imovie", "quicktime", "activity monitor", "disk utility",
         "teams", "microsoft teams", "onenote", "freeform",
+        "raycast", "alfred", "rectangle", "magnet", "bartender",
+        "microsoft word", "microsoft excel", "microsoft powerpoint",
+        "google chrome", "mozilla firefox", "apple music", "apple tv",
+        "apple maps", "apple notes", "apple mail", "apple calendar",
+        "logic pro", "final cut", "final cut pro", "davinci resolve",
+        "blender", "unity", "tableplus", "warp", "iterm", "iterm2",
+        "ghostty", "zed", "sublime text", "sourcetree", "tower",
+        "1password", "bitwarden", "signal", "skype", "webex",
+        "microsoft outlook", "microsoft onedrive", "onedrive",
+        "dropbox", "google drive app", "adobe photoshop", "photoshop",
+        "illustrator", "premiere pro", "after effects", "lightroom",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -252,6 +317,46 @@ enum Instant {
         "gaana peeche karo": ("system_key", ["key": "previous_track"]),
         "naya tab banao": ("hotkey", ["keys": "cmd+t"]),
         "tab band": ("hotkey", ["keys": "cmd+w"]),
+        "address bar": ("hotkey", ["keys": "cmd+l"]),
+        "go to address bar": ("hotkey", ["keys": "cmd+l"]),
+        "history": ("hotkey", ["keys": "cmd+y"]),
+        "open history": ("hotkey", ["keys": "cmd+y"]),
+        "downloads": ("hotkey", ["keys": "cmd+shift+j"]),
+        "open downloads": ("hotkey", ["keys": "cmd+shift+j"]),
+        "hard refresh": ("hotkey", ["keys": "cmd+shift+r"]),
+        "incognito": ("hotkey", ["keys": "cmd+shift+n"]),
+        "incognito window": ("hotkey", ["keys": "cmd+shift+n"]),
+        "new window": ("hotkey", ["keys": "cmd+n"]),
+        "open new window": ("hotkey", ["keys": "cmd+n"]),
+        "first tab": ("hotkey", ["keys": "cmd+1"]),
+        "second tab": ("hotkey", ["keys": "cmd+2"]),
+        "third tab": ("hotkey", ["keys": "cmd+3"]),
+        "last tab": ("hotkey", ["keys": "cmd+9"]),
+        "scroll left a lot": ("scroll", ["direction": "left", "amount": "1200"]),
+        "scroll right a lot": ("scroll", ["direction": "right", "amount": "1200"]),
+        "scroll left a little": ("scroll", ["direction": "left", "amount": "300"]),
+        "scroll right a little": ("scroll", ["direction": "right", "amount": "300"]),
+        "volume up a little": ("system_key", ["key": "volume_up"]),
+        "volume down a little": ("system_key", ["key": "volume_down"]),
+        "brightness up a little": ("system_key", ["key": "brightness_up"]),
+        "brightness down a little": ("system_key", ["key": "brightness_down"]),
+        "capture screenshot": ("save_screenshot", [:]),
+        "awaz badhao": ("system_key", ["key": "volume_up", "times": "2"]),
+        "awaz kam karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "awaz full karo": ("system_key", ["key": "volume_up", "times": "16"]),
+        "awaz band karo": ("system_key", ["key": "mute"]),
+        "awaz tez karo": ("system_key", ["key": "volume_up", "times": "2"]),
+        "awaz dheere karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "gaana sunao": ("system_key", ["key": "play_pause"]),
+        "video chalao": ("system_key", ["key": "play_pause"]),
+        "tab aage karo": ("hotkey", ["keys": "ctrl+tab"]),
+        "tab peeche karo": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "agla tab": ("hotkey", ["keys": "ctrl+tab"]),
+        "pichla tab": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "nayi window": ("hotkey", ["keys": "cmd+n"]),
+        "nayi window kholo": ("hotkey", ["keys": "cmd+n"]),
+        "history kholo": ("hotkey", ["keys": "cmd+y"]),
+        "downloads kholo": ("hotkey", ["keys": "cmd+shift+j"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -301,6 +406,7 @@ enum Instant {
     private static let dabaoSuffixes = [" pe click karo", " par click karo",
                                         " click karo", " dabao", " dabado"]
     private static let labelPrefixes = ["the ", "on the ", "on "]
+    private static let mergeVerbs = ["search ", "google ", "look up ", "play "]
 
     private static let domain = try! NSRegularExpression(
         pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
@@ -340,9 +446,13 @@ enum Instant {
         Intent(tool: "browser_open", args: ["url": url], key: "nav:\(url)", label: label)
     }
 
+    private static let searchAllowed = CharacterSet.alphanumerics
+        .union(CharacterSet(charactersIn: "-._~"))
+
     private static func search(_ query: String, _ where_: String) -> Intent {
+        // Charset union built once, not per search partial.
         let encoded = query.addingPercentEncoding(
-            withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~")))?
+            withAllowedCharacters: searchAllowed)?
             .replacingOccurrences(of: "%20", with: "+") ?? query
         let url = where_ == "youtube"
             ? "https://www.youtube.com/results?search_query=\(encoded)"
@@ -414,7 +524,7 @@ enum Instant {
             guard !query.isEmpty, !["for", "on", "the", "a"].contains(query) else { return nil }
             // A bare partial query may still grow; fire when the site is
             // named, the segment ended, or two words are unmistakable.
-            if where_ == nil, !complete, query.split(separator: " ").count < 2 { return nil }
+            if where_ == nil, !complete, !query.contains(" ") { return nil }
             return search(query, where_ ?? (opened == "youtube" ? "youtube" : "google"))
         }
 
@@ -460,9 +570,18 @@ enum Instant {
         let rest = cleaned
         // Most partials are one segment: only pay the boundary regex
         // when a separator or a second verb can actually be present.
-        let maySplit = rest.contains(" and ") || rest.contains(" then ")
-            || rest.contains(",") || rest.contains(" go ")
-            || rest.contains(" search ") || rest.contains(" play ")
+        // One utf8 scan for a separator hint, not six contains
+        // scans over the whole partial (bench/cont10-mac.js).
+        // Hints only: a comma, or " a/t/g/s/p" starting a possible
+        // and/then/go/search/play — the regex still decides.
+        var maySplit = false
+        var previous: UInt8 = 0
+        for byte in rest.utf8 {
+            if byte == 44 { maySplit = true; break } // ,
+            if previous == 32, byte == 97 || byte == 116 || byte == 103
+                || byte == 115 || byte == 112 { maySplit = true; break }
+            previous = byte
+        }
         if !maySplit {
             parts = [rest]
         } else {
@@ -481,10 +600,10 @@ enum Instant {
         // following fragment that starts no command of its own.
         var merged: [String] = []
         for part in parts {
-            let first = part.split(separator: " ").first.map(String.init) ?? ""
+            let first = part.firstIndex(of: " ")
+                .map { String(part[..<$0]) } ?? part
             if let last = merged.last,
-               ["search ", "google ", "look up ", "play "]
-                   .contains(where: last.hasPrefix),
+               mergeVerbs.contains(where: last.hasPrefix),
                !commandStarts.contains(first), commands[part] == nil {
                 merged[merged.count - 1] = last + " and " + part
             } else { merged.append(part) }
@@ -498,7 +617,7 @@ enum Instant {
             var intent = segmentIntent(cleaned: part, complete: complete, opened: opened)
             if intent == nil, !opened.isEmpty, part.hasPrefix("go ") {
                 let query = String(part.dropFirst(3))
-                if complete || query.split(separator: " ").count >= 2 {
+                if complete || query.contains(" ") {
                     intent = search(query, opened == "youtube" ? "youtube" : "google")
                 }
             }
@@ -514,6 +633,11 @@ enum Instant {
     }
 
     private static func stripPrefixes(_ seg: String) -> String {
+        // Prefixes start h/s/p/c/j only; most segments start with a
+        // verb letter and skip all six hasPrefix scans.
+        guard let first = seg.utf8.first,
+              first == 104 || first == 115 || first == 112
+                || first == 99 || first == 106 else { return seg }
         var seg = seg
         var stripped = true
         while stripped {
@@ -537,7 +661,10 @@ enum Instant {
         // (Not a plain " and " split: "click save and close" is one
         // label, not two commands.)
         let verbs = clickVerbs
-        if !verbs.contains(where: { seg.hasPrefix($0) }) {
+        // No separator, no second command: skip the 6x3 backwards
+        // range searches on every plain partial.
+        if seg.contains(" and ") || seg.contains(" then ") || seg.contains(", "),
+           !verbs.contains(where: { seg.hasPrefix($0) }) {
             // Only a verb after a separator starts a new command:
             // "click the press release" is one label, while
             // "open chrome and click sign in" is two.
@@ -579,8 +706,15 @@ enum Instant {
                 stripped = true
             }
         }
+        // <=4 words = <=3 spaces, counted with early exit instead
+        // of splitting the label into an array (bench/cont10-mac.js).
+        var spaces = 0
+        for byte in label.utf8 where byte == 32 {
+            spaces += 1
+            if spaces > 3 { break }
+        }
         guard !label.isEmpty, !keyLabels.contains(label),
-              label.split(separator: " ").count <= 4 else { return nil }
+              spaces <= 3 else { return nil }
         return label
     }
 
@@ -621,7 +755,11 @@ enum Instant {
                   call.args["url"] as? String != nil else { continue }
             if key == "nav:\(url)" { return true }
             if key.hasPrefix("search:") {
-                let query = key.split(separator: ":").dropFirst(2).joined(separator: ":")
+                // Query after the second colon, by index: split +
+                // dropFirst + joined rebuilt it per fired key.
+                let rest = key.dropFirst(7)
+                let query = rest.firstIndex(of: ":")
+                    .map { String(rest[rest.index(after: $0)...]) } ?? ""
                 if let got = callQuery, clean(got) == query { return true }
             }
             // Model reopening the site we just opened: a landing path
@@ -646,7 +784,10 @@ enum Instant {
            host[host.index(after: colon)...].allSatisfy(\.isNumber) {
             host = host[..<colon]
         }
-        return host.isEmpty ? nil : host.lowercased()
+        if host.isEmpty { return nil }
+        // Already-lowercase hosts are the norm; lowercased() copied.
+        return host.utf8.contains(where: { $0 >= 65 && $0 <= 90 })
+            ? host.lowercased() : String(host)
     }
 
     private static func path(of url: String) -> String {

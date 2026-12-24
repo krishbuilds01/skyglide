@@ -114,7 +114,32 @@ final class WakeListener {
         // per partial, while the wake word listens.
         // Join sky+glide as tokens: "sky-glide" and "sky  glide"
         // slipped past the exact "sky glide" replacement.
-        let raw = text.lowercased().split { !$0.isLetter }.map(String.init)
+        // ASCII fast path (recognizer output, per partial): one
+        // utf8 pass lowercasing into tokens, no whole-string
+        // lowercased() + split + map copies (bench/cont10-mac.js).
+        // Non-ASCII letters fall back to the exact old path.
+        let raw: [String]
+        if text.utf8.allSatisfy({ $0 < 128 }) {
+            var tokens: [String] = []
+            var token: [UInt8] = []
+            for byte in text.utf8 {
+                switch byte {
+                case 65...90: token.append(byte + 32)
+                case 97...122: token.append(byte)
+                default:
+                    if !token.isEmpty {
+                        tokens.append(String(decoding: token, as: UTF8.self))
+                        token.removeAll(keepingCapacity: true)
+                    }
+                }
+            }
+            if !token.isEmpty {
+                tokens.append(String(decoding: token, as: UTF8.self))
+            }
+            raw = tokens
+        } else {
+            raw = text.lowercased().split { !$0.isLetter }.map(String.init)
+        }
         var words: [String] = []
         words.reserveCapacity(raw.count)
         var index = 0
