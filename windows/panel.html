@@ -226,8 +226,14 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['schedule_routine','Run a saved routine later: spec daily 09:00, weekdays 09:30, weekly mon 18:00, every 2h, in 30m',['name','spec']],
 ['list_schedules','List scheduled routines',[]],['cancel_schedule','Cancel a scheduled routine',['name']],
 ['look_region','Zoom into a screen region (centre x,y, size w,h in 0-999) to read small text; next screenshot is the crop',['x','y','w','h']],
-['demo','Safe scripted demo tour on screen, touches nothing. Use when user asks for a demo',[]]];
-const OPTIONAL=['width','height','w','h','count','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label'];
+['demo','Safe scripted demo tour on screen, touches nothing. Use when user asks for a demo',[]],
+['list_files','List a folder with sizes and dates, path like ~/Downloads',['path']],
+['find_files','Find files by name under a folder (default home)',['name','path']],
+['move_file','Move or rename a file/folder. Never overwrites. Ask before moving many files',['from','to']],
+['make_folder','Create a folder',['path']],
+['trash_file','Move a file to Trash (recoverable). Always ask the user first',['path']],
+['read_file','Read a text file (first 8000 characters)',['path']]];
+const OPTIONAL=['width','height','w','h','count','path','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label'];
 const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['clear_first','press_enter'].includes(p)?'BOOLEAN':
   ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y'].includes(p)?'NUMBER':'STRING'}])),
@@ -277,8 +283,9 @@ async function connect(){
 }
 // Run the whole batch, then observe once: controls list when rich, else one
 // screenshot. A picture per step was most of the wait, like on Mac.
-const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','schedule_routine','list_schedules','cancel_schedule','demo'];
-const SETTLE={open_app:450,navigate:450,scroll:120,wait:0};
+const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file'];
+const perf=(()=>{try{return require('./shared/perf');}catch{try{return require('../shared/perf');}catch{return null;}}})();
+const SETTLE={open_app:320,navigate:320,scroll:70,wait:0}; // fallback if perf missing
 async function runBatch(calls){
  const responses=[];let failed=false;
  for(const call of calls){

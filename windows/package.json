@@ -22,7 +22,8 @@
           "region.js",
           "demo.js",
           "counter.js",
-          "perf.js"
+          "perf.js",
+          "files.js"
         ]
       }
     ],

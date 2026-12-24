@@ -1,0 +1,72 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const files = require('./files');
+
+function tmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-files-'));
+}
+
+test('list, find, read in a real folder', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'hello skyglide');
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'notes-copy.txt'), 'x');
+  assert.match(files.list(dir), /notes\.txt \(\d+ bytes/);
+  assert.match(files.list(dir), /sub \(folder/);
+  assert.equal(files.list(path.join(dir, 'sub')).includes('notes-copy'), true);
+  assert.match(files.find('notes', dir), /notes\.txt/);
+  assert.match(files.find('notes', dir), /notes-copy\.txt/);
+  assert.match(files.find('zzz', dir), /Nothing matching/);
+  assert.equal(files.read(path.join(dir, 'notes.txt')), 'hello skyglide');
+  assert.match(files.read(path.join(dir, 'nope.txt')), /^error:/);
+  assert.match(files.list(path.join(dir, 'nope')), /^error:/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('move never overwrites, moves into folders, make_folder', () => {
+  const dir = tmp();
+  const a = path.join(dir, 'a.txt');
+  fs.writeFileSync(a, 'a');
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'b');
+  assert.match(files.move(a, path.join(dir, 'b.txt')), /already exists/);
+  assert.equal(fs.readFileSync(a, 'utf8'), 'a'); // untouched
+  const sub = path.join(dir, 'sorted');
+  assert.equal(files.makeFolder(sub), 'Created ' + sub);
+  assert.equal(files.move(a, sub), 'Moved to ' + path.join(sub, 'a.txt'));
+  assert.equal(fs.existsSync(a), false);
+  assert.equal(fs.readFileSync(path.join(sub, 'a.txt'), 'utf8'), 'a');
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('trash is recoverable, writes trashinfo, dedupes names', () => {
+  const dir = tmp();
+  const trashHome = path.join(dir, 'Trash');
+  const a = path.join(dir, 'report.txt');
+  fs.writeFileSync(a, 'v1');
+  const out = files.trash(a, trashHome);
+  assert.match(out, /to Trash \(recoverable\) at /);
+  const dest = out.split(' at ')[1];
+  assert.equal(fs.readFileSync(dest, 'utf8'), 'v1');
+  assert.equal(fs.existsSync(a), false);
+  const info = fs.readFileSync(
+    path.join(trashHome, 'info', 'report.txt.trashinfo'), 'utf8');
+  assert.match(info, /\[Trash Info\]/);
+  assert.ok(info.includes(encodeURI(a)));
+  // Same name again: gets a distinct trash slot, first one kept.
+  fs.writeFileSync(a, 'v2');
+  const dest2 = files.trash(a, trashHome).split(' at ')[1];
+  assert.notEqual(dest2, dest);
+  assert.equal(fs.readFileSync(dest, 'utf8'), 'v1');
+  assert.equal(fs.readFileSync(dest2, 'utf8'), 'v2');
+  assert.match(files.trash(path.join(dir, 'ghost.txt'), trashHome), /^error:/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('expand handles tilde', () => {
+  assert.equal(files.expand('~'), os.homedir());
+  assert.equal(files.expand('~/Downloads'), path.join(os.homedir(), 'Downloads'));
+  assert.equal(files.expand('/tmp/x'), '/tmp/x');
+});

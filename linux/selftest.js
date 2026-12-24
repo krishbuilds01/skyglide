@@ -365,6 +365,27 @@ async function main() {
     const clip = await inv('get_clipboard', {});
     check('local tool actually ran (clipboard)', clip === 'selftest-clip', clip);
 
+    // History + undo: clipboard change is logged and reversible.
+    const hist = await inv('history', {});
+    check('history lists actions', String(hist).includes('copied'), String(hist).slice(0, 90));
+    await inv('set_clipboard', { text: 'undo-me' });
+    const undid = await inv('undo', {});
+    check('undo restores clipboard', String(undid).startsWith('undid')
+      && (await inv('get_clipboard', {})) === 'selftest-clip', String(undid));
+
+    // File tools: make/list/move/trash + undo brings the trashed file back.
+    const docsDir = path.join(home, 'docs');
+    check('make_folder', String(await inv('make_folder', { path: docsDir })).startsWith('Created'));
+    fs.writeFileSync(path.join(home, 'report.txt'), 'quarterly');
+    check('move_file into folder', String(await inv('move_file',
+      { from: path.join(home, 'report.txt'), to: docsDir })).startsWith('Moved to'));
+    check('list_files sees it', String(await inv('list_files', { path: docsDir })).includes('report.txt'));
+    check('read_file', (await inv('read_file', { path: path.join(docsDir, 'report.txt') })) === 'quarterly');
+    check('trash_file recoverable', String(await inv('trash_file',
+      { path: path.join(docsDir, 'report.txt') })).includes('to Trash (recoverable) at'));
+    check('undo untrashes', String(await inv('undo', {})).startsWith('undid')
+      && fs.existsSync(path.join(docsDir, 'report.txt')));
+
     // Regression: quota-meter removal once left a dangling if that gated
     // every Gemini tool call in both panels.
     for (const plat of ['linux', 'windows']) {

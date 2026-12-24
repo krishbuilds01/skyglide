@@ -14,7 +14,7 @@ const sharedRequire = (name) => {
 const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
 // History/undo/schedules/region/demo are shared with Linux; if packaging
 // ever drops them the app still runs, just without those tools.
-let history = null, schedules = null, regionMod = null, demoMod = null;
+let history = null, schedules = null, regionMod = null, demoMod = null, filesMod = null;
 try {
   history = sharedRequire('history')
     .createHistory(path.join(os.homedir(), '.skyglide-history.json'));
@@ -22,6 +22,7 @@ try {
     .createSchedules(path.join(os.homedir(), '.skyglide-schedules.json'));
   regionMod = sharedRequire('region');
   demoMod = sharedRequire('demo');
+  filesMod = sharedRequire('files');
 } catch {}
 let pendingRegion = null;
 // Opt-in anonymous counter (shared/counter.js); guarded like the rest.
@@ -170,17 +171,27 @@ async function tool(name, a) {
   }
   const before = history ? await captureBefore(name, a) : {};
   const result = await toolInner(name, a);
+  if (name === 'move_file' && String(result).startsWith('Moved to '))
+    before.movedTo = String(result).slice('Moved to '.length);
+  if (name === 'trash_file' && String(result).includes(' at /'))
+    before.trashedTo = String(result).split(' at ').pop();
   if (history) history.record(name, a, result, before);
   return result;
 }
 
 async function toolInner(name, a) {
+  // Missing coords used to click the top-left corner and report success.
+  const needXY = ['click','double_click','triple_click','right_click','middle_click','move','drag_and_drop','highlight','write'];
+  if (needXY.includes(name) && (!Number.isFinite(a.x) || !Number.isFinite(a.y)))
+    return 'error: ' + name + ' needs x and y (0-999) — look_again first';
+  if (name === 'drag_and_drop' && (!Number.isFinite(a.destination_x) || !Number.isFinite(a.destination_y)))
+    return 'error: drag_and_drop needs destination_x and destination_y';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-  const X = (v) => d.x + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.width - 1));
-  const Y = (v) => d.y + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.height - 1));
+  const X = (v) => perf.toPx(v, d.x, d.width) ?? d.x;
+  const Y = (v) => perf.toPx(v, d.y, d.height) ?? d.y;
   const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 10; ` +
     `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 10; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 25 }`);
   switch (name) {
@@ -297,6 +308,19 @@ async function toolInner(name, a) {
         : 'No routine named ' + a.name + '. Saved: ' + Object.keys(all).join(', ');
     }
     case 'wait': await new Promise((r) => setTimeout(r, Math.min(10, Math.max(0.5, a.seconds || 1)) * 1000)); return 'waited';
+    case 'list_files': return filesMod ? filesMod.list(a.path) : 'error: file tools unavailable';
+    case 'find_files': return filesMod ? filesMod.find(a.name, a.path) : 'error: file tools unavailable';
+    case 'move_file': return filesMod ? filesMod.move(a.from, a.to) : 'error: file tools unavailable';
+    case 'make_folder': return filesMod ? filesMod.makeFolder(a.path) : 'error: file tools unavailable';
+    case 'trash_file': {
+      // Native Recycle Bin via Shell.Application; destination is not
+      // reported back, so this one is recoverable there but not undoable.
+      const target = filesMod ? filesMod.expand(a.path) : String(a.path || '');
+      if (!target || !fs.existsSync(target)) return 'error: no such file ' + target;
+      const r = await ps(`(New-Object -ComObject Shell.Application).NameSpace(0).ParseName('${esc(target)}').InvokeVerb('delete')`);
+      return r.startsWith('error:') ? r : 'Moved ' + path.basename(target) + ' to Recycle Bin (recoverable)';
+    }
+    case 'read_file': return filesMod ? filesMod.read(a.path) : 'error: file tools unavailable';
     default: return 'error: unknown tool ' + name;
   }
 }

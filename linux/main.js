@@ -14,7 +14,7 @@ const sharedRequire = (name) => {
 const perf = sharedRequire('perf'); // speed+accuracy core, bench/tasks.js
 // History+undo is shared with Windows; if packaging ever drops it, the app
 // still runs, just without history (never crash over a log file).
-let history = null, schedules = null, regionMod = null, demoMod = null;
+let history = null, schedules = null, regionMod = null, demoMod = null, filesMod = null;
 try {
   history = sharedRequire('history')
     .createHistory(path.join(require('os').homedir(), '.skyglide-history.json'));
@@ -22,6 +22,7 @@ try {
     .createSchedules(path.join(require('os').homedir(), '.skyglide-schedules.json'));
   regionMod = sharedRequire('region');
   demoMod = sharedRequire('demo');
+  filesMod = sharedRequire('files');
 } catch {}
 let pendingRegion = null; // next observe() returns this zoomed crop
 // Opt-in anonymous counter (shared/counter.js); guarded like the rest.
@@ -165,6 +166,10 @@ async function tool(name, a) {
   }
   const before = history ? await captureBefore(name, a) : {};
   const result = await toolInner(name, a);
+  if (name === 'move_file' && String(result).startsWith('Moved to '))
+    before.movedTo = String(result).slice('Moved to '.length);
+  if (name === 'trash_file' && String(result).includes(' at /'))
+    before.trashedTo = String(result).split(' at ').pop();
   if (history) history.record(name, a, result, before);
   return result;
 }
@@ -292,6 +297,12 @@ async function toolInner(name, a) {
         : 'No routine named ' + a.name + '. Saved: ' + Object.keys(all).join(', ');
     }
     case 'wait': await sleep(Math.min(10, Math.max(0.5, a.seconds || 1)) * 1000); return 'waited';
+    case 'list_files': return filesMod ? filesMod.list(a.path) : 'error: file tools unavailable';
+    case 'find_files': return filesMod ? filesMod.find(a.name, a.path) : 'error: file tools unavailable';
+    case 'move_file': return filesMod ? filesMod.move(a.from, a.to) : 'error: file tools unavailable';
+    case 'make_folder': return filesMod ? filesMod.makeFolder(a.path) : 'error: file tools unavailable';
+    case 'trash_file': return filesMod ? filesMod.trash(a.path) : 'error: file tools unavailable';
+    case 'read_file': return filesMod ? filesMod.read(a.path) : 'error: file tools unavailable';
     default: return 'error: unknown tool ' + name;
   }
 }
