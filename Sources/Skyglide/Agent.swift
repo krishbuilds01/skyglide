@@ -274,6 +274,7 @@ final class Agent: ObservableObject {
     private func userUsedMouse(_ event: NSEvent) {
         let isMove = event.type == .mouseMoved || event.type == .leftMouseDragged
         let wantsMouse = !isMove || takeover.moved(x: event.deltaX, y: event.deltaY, at: event.timestamp)
+        if wantsMouse { toolbox.cancelPremoves() }
         guard wantsMouse, taskRunning, halt.reason == nil,
               Takeover.isPossible(usedHands: usedHands, isWorking: worker != nil || !queue.isEmpty,
                                   isTalking: audio.isPlaying || Date().timeIntervalSince(saidAt) < 1) else { return }
@@ -292,6 +293,9 @@ final class Agent: ObservableObject {
 
     /// A typed request. One made while connecting goes out as soon as the call is up.
     func submit(_ text: String) {
+        // Prefetch AX and pre-move toward a named click target while
+        // the model is still thinking; reversible, never a click.
+        toolbox.notePartial(text, busy: worker != nil || localBusy)
         // Local/hybrid: typed commands go to the local model, call or not.
         if Settings.brain != .gemini { return runLocal(text) }
         guard isOnCall else { return }
@@ -657,6 +661,7 @@ final class Agent: ObservableObject {
                 halt.end()
                 // The model can forget a key_up or mouse_up, and Cmd would stay down for the user.
                 toolbox.computer.releaseAll()
+                toolbox.parkCursor()
             }
             if Settings.screenText { overlay.hideCaption(after: Overlay.readingSeconds(saidText)) }
             if hangUpAfterReply { hangUpOnceQuiet() }
@@ -710,6 +715,9 @@ final class Agent: ObservableObject {
             pending.append(action)
         }
         if detector.isSpeech {
+            // Walk AX while they talk (throttled inside), so a named
+            // click resolves from cache the moment the command lands.
+            toolbox.prefetchAX()
             // Barge-in: the user talking cuts the reply off at once, never
             // talks over them. Own voice can't trip this — the mic is echo
             // cancelled, or zeroed while playing (AudioIO).
@@ -785,9 +793,13 @@ final class Agent: ObservableObject {
             if ms > 25 { log.error("instant parse+dispatch \(ms, format: .fixed(precision: 1), privacy: .public) ms over 25 ms target") }
         }
         if Instant.isStop(partial), worker != nil || !queue.isEmpty {
+            toolbox.cancelPremoves()
             interruptByUser(.escape)
             return
         }
+        // Pre-move toward a named click target + AX prefetch, in
+        // parallel with the model hearing the rest of the sentence.
+        toolbox.notePartial(partial, busy: worker != nil || !queue.isEmpty || localBusy)
         for intent in Instant.parseIntents(partial) where instantFired[intent.key] == nil {
             // A growing search query refires as it grows, but cap it.
             if intent.key.hasPrefix("search:"),
@@ -978,6 +990,7 @@ final class Agent: ObservableObject {
     }
 
     private func interruptByUser(_ reason: Halt.Reason) {
+        toolbox.cancelPremoves()
         overlay.cancelConfirm()
         if localBusy { localTask?.cancel() }
         guard taskRunning || audio.isPlaying else { return }

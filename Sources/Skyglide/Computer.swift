@@ -19,57 +19,270 @@ final class Computer {
 
     // MARK: Mouse
 
-    /// Glide duration, mirrored exactly in shared/perf.js glideMs: grows
-    /// with log distance (Fitts), capped 72 ms balanced / 44 ms fast, so a
-    /// short hop is near-instant and a cross-screen flight still lands
-    /// fast. The click fires when the last step lands, with no sleep after.
-    static func glideMs(distance: Double, fast: Bool) -> Double {
-        guard distance > 2 else { return 0 }
-        let ms = 14 + 24 * log2(1 + distance / 160)
-        return (min(fast ? 44 : 72, ms * (fast ? 0.62 : 1))).rounded()
+    /// Where the cursor last landed on purpose. Parking stays here (or at
+    /// the next likely control), never a corner: the next command then
+    /// starts near the work, not across the screen from it.
+    private(set) var lastTarget: CGPoint?
+    /// Current glide, if any. One engine owns the cursor: a new target
+    /// retargets the running glide instead of restarting it, so velocity
+    /// carries through the turn (pre-move -> real target, model changing
+    /// its mind mid-flight) with no stop-start the eye can catch.
+    private var segment: GlideSegment?
+    private var glideTask: Task<Void, Never>?
+    private var glideGeneration = 0
+    private var waiters: [UUID: (target: CGPoint, continuation: CheckedContinuation<Void, Error>)] = [:]
+    /// Click to fire in the same tick the glide arrives: zero gap between
+    /// landing and pressing, no await in between for a glimpse or a timer.
+    private var arrivalClick: (target: CGPoint, button: CGMouseButton)?
+
+    struct GlideSegment: Equatable {
+        var from: CGPoint
+        var velocity: CGVector // points per second at `from`
+        var to: CGPoint
+        var duration: Double
+        var began: Double
+
+        /// Cubic Hermite from (from, velocity) to (to, at rest): retargeting
+        /// samples the old segment and seeds the new one with that exact
+        /// velocity, so position and velocity are both continuous.
+        func sample(at now: Double) -> (point: CGPoint, velocity: CGVector) {
+            guard duration > 0 else { return (to, .zero) }
+            let t = min(max((now - began) / duration, 0), 1)
+            if t >= 1 { return (to, .zero) }
+            let t2 = t * t, t3 = t2 * t
+            // End velocity is zero (at rest on the target), so the
+            // h11/d11 Hermite terms drop out.
+            let h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t
+            let h01 = -2 * t3 + 3 * t2
+            let d00 = 6 * t2 - 6 * t, d10 = 3 * t2 - 4 * t + 1
+            let d01 = -6 * t2 + 6 * t
+            func axis(_ a: CGFloat, _ v: CGFloat, _ b: CGFloat) -> (CGFloat, CGFloat) {
+                let m = v * CGFloat(duration)
+                return (h00 * a + h10 * m + h01 * b,
+                        (d00 * a + d10 * m + d01 * b) / CGFloat(duration))
+            }
+            let x = axis(from.x, velocity.dx, to.x)
+            let y = axis(from.y, velocity.dy, to.y)
+            return (CGPoint(x: x.0, y: y.0), CGVector(dx: x.1, dy: y.1))
+        }
     }
 
-    /// Glides, so the user can follow it and hover effects get their events.
-    /// easeOutCubic starts fast (no perceived lag) and decelerates into the
-    /// exact target with no overshoot; steps land on an 8 ms clock (125 Hz,
-    /// fresh position every frame at 60 or 120 Hz) scheduled by deadline,
-    /// so sleep jitter does not stretch the glide.
+    /// Glide duration, Mac-tuned shorter than shared/perf.js: log distance
+    /// (Fitts), capped 56 ms balanced / 34 ms fast. A short hop is a few
+    /// frames; a cross-screen flight still lands before a blink. Fast mode
+    /// teleports past 800 pt instead (see `teleports`): at that distance
+    /// the trail teaches nothing and only delays the click.
+    nonisolated static func glideMs(distance: Double, fast: Bool) -> Double {
+        guard distance > 2 else { return 0 }
+        let ms = 10 + 18 * log2(1 + distance / 160)
+        return (min(fast ? 34 : 56, ms * (fast ? 0.62 : 1))).rounded()
+    }
+
+    nonisolated static func teleports(distance: Double, fast: Bool, holding: Bool) -> Bool {
+        fast && !holding && distance > 800
+    }
+
+    /// Fire-and-forget retarget for pre-moves: joins the running glide
+    /// with its velocity intact, never clicks, never teleports (a
+    /// speculative jump across the screen would read as a glitch).
+    func retarget(to target: CGPoint) {
+        aim(at: target, allowTeleport: false)
+    }
+
+    /// Glides, so the user can follow it and hover effects get their
+    /// events. Steps land on a 4 ms deadline clock; if a glide is already
+    /// running (a pre-move, say) this retargets it mid-flight and waits
+    /// for arrival at the new target. Superseded or cancelled waits
+    /// throw, so a click chained on arrival can never fire at a target
+    /// the cursor was diverted from.
     func move(to target: CGPoint) async throws {
-        let start = Screen.pointer
+        try await arrive(at: target, click: nil)
+    }
+
+    /// Glide + click as one atomic arrival: the press is posted in the
+    /// same tick as the final move event. Screenshot/settle work runs in
+    /// parallel elsewhere and is never awaited before the press.
+    func moveAndClick(to target: CGPoint, button: CGMouseButton = .left, count: Int = 1) async throws {
+        for n in 1...count {
+            try Task.checkCancellation()
+            if n == 1 {
+                try await arrive(at: target, click: button) // down posted on arrival
+            } else {
+                try await pause(0.04)
+                postMouse(Self.downType(button), at: target, button: button, clicks: n)
+            }
+            await hold(0.012)
+            postMouse(Self.upType(button), at: target, button: button, clicks: n)
+        }
+        lastTarget = target
+    }
+
+    private func arrive(at target: CGPoint, click button: CGMouseButton?) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                MainActor.assumeIsolated {
+                    // A newer target supersedes older waits: they throw
+                    // rather than resolve at the wrong place.
+                    let stale = waiters
+                    waiters = [id: (target, continuation)]
+                    arrivalClick = button.map { (target, $0) }
+                    for (_, waiter) in stale {
+                        waiter.continuation.resume(throwing: CancellationError())
+                    }
+                    aim(at: target, allowTeleport: true)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelWaiter(id) }
+        }
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        if waiters.isEmpty {
+            arrivalClick = nil
+            segment = nil
+            glideGeneration += 1
+            glideTask?.cancel()
+            glideTask = nil
+        }
+        waiter.continuation.resume(throwing: CancellationError())
+    }
+
+    /// Points the glide at a target from wherever it is now, at whatever
+    /// speed it is doing now. With no glide running it starts from the
+    /// real pointer at rest.
+    private func aim(at target: CGPoint, allowTeleport: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let (start, velocity) = segment?.sample(at: now) ?? (Screen.pointer, .zero)
         let distance = hypot(target.x - start.x, target.y - start.y)
-        // What is dragged, and what it is dragged over, need some time to
-        // notice: a held drag glides slower, but not the old flat +200 ms.
-        let duration = (Self.glideMs(distance: distance, fast: Settings.speedMode == .fast)
-            + (isHoldingMouse && distance > 2 ? 120 : 0)) / 1000
-        guard duration > 0 else {
+        let fast = Settings.speedMode == .fast
+        if distance <= 2 || (allowTeleport && Self.teleports(distance: distance, fast: fast, holding: isHoldingMouse)) {
+            segment = nil
+            glideGeneration += 1
+            glideTask?.cancel()
+            glideTask = nil
             postMouse(isHoldingMouse ? .leftMouseDragged : .mouseMoved, at: target, button: .left)
+            finishArrival(at: target)
             return
         }
-        let steps = max(2, Int((duration / 0.008).rounded()))
-        let began = ProcessInfo.processInfo.systemUptime
-        for step in 1...steps {
-            try Task.checkCancellation()
-            let progress = Double(step) / Double(steps)
-            let eased = 1 - pow(1 - progress, 3)
-            let point = step == steps ? target
-                : CGPoint(x: start.x + (target.x - start.x) * eased,
-                          y: start.y + (target.y - start.y) * eased)
-            postMouse(isHoldingMouse ? .leftMouseDragged : .mouseMoved, at: point, button: .left)
-            if step < steps {
-                let wait = began + duration * progress - ProcessInfo.processInfo.systemUptime
-                if wait > 0 { try await pause(wait) }
-            }
+        // What is dragged, and what it is dragged over, need some time to
+        // notice: a held drag glides slower, but not the old flat +200 ms.
+        var duration = (Self.glideMs(distance: distance, fast: fast)
+            + (isHoldingMouse ? 90 : 0)) / 1000
+        // Flying away from the new target: give the turn room so the
+        // Hermite curve bends instead of snapping back.
+        let speed = hypot(velocity.dx, velocity.dy)
+        if speed > 0 {
+            let toward = (velocity.dx * (target.x - start.x)
+                + velocity.dy * (target.y - start.y)) / max(distance, 1)
+            if toward < 0 { duration = min(duration * 1.35, 0.09) }
         }
+        // A glide from rest seeds an ease-out launch velocity toward
+        // the target (Hermite from zero velocity is smoothstep: slow
+        // start, perceived lag). Mid-flight retargets keep their real
+        // velocity; only a barely-moving cursor gets the launch boost,
+        // with its sideways component preserved.
+        var seeded = velocity
+        let launch = 2.2 * distance / max(duration, 0.001)
+        if speed < launch * 0.55, distance > 0 {
+            let dirX = (target.x - start.x) / distance
+            let dirY = (target.y - start.y) / distance
+            let toward = velocity.dx * dirX + velocity.dy * dirY
+            seeded = CGVector(dx: velocity.dx + dirX * (launch - toward),
+                              dy: velocity.dy + dirY * (launch - toward))
+        }
+        // Clamp only the pathological case (huge speed, tiny hop) where
+        // Hermite would overshoot far past the target; direction and as
+        // much magnitude as the hop can absorb carry through.
+        let cap = 2.8 * distance / max(duration, 0.001)
+        let seededSpeed = hypot(seeded.dx, seeded.dy)
+        if seededSpeed > cap, seededSpeed > 0 {
+            seeded = CGVector(dx: seeded.dx * cap / seededSpeed,
+                              dy: seeded.dy * cap / seededSpeed)
+        }
+        segment = GlideSegment(from: start, velocity: seeded, to: target,
+                               duration: duration, began: now)
+        startGlideLoop()
+    }
+
+    private func startGlideLoop() {
+        guard glideTask == nil else { return }
+        glideGeneration += 1
+        let generation = glideGeneration
+        glideTask = Task { @MainActor [weak self] in
+            while let self, self.glideGeneration == generation, let segment = self.segment {
+                let now = ProcessInfo.processInfo.systemUptime
+                let (point, _) = segment.sample(at: now)
+                self.postMouse(self.isHoldingMouse ? .leftMouseDragged : .mouseMoved,
+                               at: point, button: .left)
+                if now - segment.began >= segment.duration {
+                    self.segment = nil
+                    self.glideTask = nil
+                    self.finishArrival(at: segment.to)
+                    return
+                }
+                // Deadline clock, not sleep-per-step: jitter in one tick
+                // does not stretch the glide.
+                let next = min(segment.began + segment.duration, now + 0.004)
+                let wait = next - ProcessInfo.processInfo.systemUptime
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                if Task.isCancelled { return }
+            }
+            if self?.glideGeneration == generation { self?.glideTask = nil }
+        }
+    }
+
+    /// Arrival: press first (same tick as the final move), then release
+    /// the waits. Nothing is awaited between landing and pressing.
+    private func finishArrival(at target: CGPoint) {
+        lastTarget = target
+        if let click = arrivalClick, click.target == target {
+            postMouse(Self.downType(click.button), at: target, button: click.button)
+        }
+        arrivalClick = nil
+        let done = waiters
+        waiters = [:]
+        for (_, waiter) in done {
+            // Diverted waits throw: a chained click must not fire here.
+            if waiter.target == target { waiter.continuation.resume() }
+            else { waiter.continuation.resume(throwing: CancellationError()) }
+        }
+    }
+
+    /// Stops any glide where it is (Esc, user takeover): waits throw and
+    /// no arrival click can fire after the stop.
+    func stopGlide() {
+        segment = nil
+        glideGeneration += 1
+        glideTask?.cancel()
+        glideTask = nil
+        arrivalClick = nil
+        let done = waiters
+        waiters = [:]
+        for (_, waiter) in done {
+            waiter.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Park point: last target if it is usable, else the next likely
+    /// control, else where the cursor already is — inset from any hot
+    /// corner. Pure, so the choice is testable without a screen.
+    nonisolated static func parkPoint(pointer: CGPoint, last: CGPoint?,
+                                      next: CGPoint?, in bounds: CGRect) -> CGPoint {
+        func usable(_ point: CGPoint?) -> CGPoint? {
+            guard let point, bounds.contains(point) else { return nil }
+            let inset = bounds.insetBy(dx: 28, dy: 28)
+            return inset.contains(point) ? point : nil
+        }
+        if let last = usable(last) { return last }
+        if let next = usable(next) { return next }
+        return Screen.avoidingHotCorner(pointer, in: bounds)
     }
 
     func click(at point: CGPoint, button: CGMouseButton = .left, count: Int = 1) async throws {
-        for n in 1...count {
-            try Task.checkCancellation()
-            postMouse(Self.downType(button), at: point, button: button, clicks: n)
-            await hold(0.012)
-            postMouse(Self.upType(button), at: point, button: button, clicks: n)
-            if n < count { try await pause(0.04) }
-        }
+        try await moveAndClick(to: point, button: button, count: count)
     }
 
     func mouseDown(at point: CGPoint) {
@@ -256,6 +469,7 @@ final class Computer {
 
     /// Lets go of anything still held, so a stopped task can't leave Cmd or the mouse stuck.
     func releaseAll() {
+        stopGlide()
         if isHoldingMouse { mouseUp(at: Screen.pointer) }
         while let name = heldKeys.popLast() { postKey(Self.code(name), down: false, flags: heldFlags) }
     }

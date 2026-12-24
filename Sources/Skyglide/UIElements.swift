@@ -7,9 +7,28 @@ struct ScreenElement: Sendable, Equatable {
     let label: String
     let x: Int
     let y: Int
+    /// Size on the same 0-999 scale (0 when unknown, e.g. OCR): the snap
+    /// radius and pre-move confidence scale with how big the target is.
+    let width: Int
+    let height: Int
+
+    init(role: String, label: String, x: Int, y: Int, width: Int = 0, height: Int = 0) {
+        self.role = role; self.label = label; self.x = x; self.y = y
+        self.width = width; self.height = height
+    }
 
     /// Compact, because up to a hundred of these go out after every action.
     var line: String { "\(role) \"\(label)\" @\(x),\(y)" }
+}
+
+/// An element plus its live AX handle, for click verification by
+/// value/focus change instead of screenshot where the app allows it.
+struct ElementRef: @unchecked Sendable {
+    let element: ScreenElement
+    let ax: AXUIElement?
+    /// Hashed value/selected/focus state at read time (never the raw
+    /// value: field contents can be private).
+    let signature: String
 }
 
 /// Reads the front app's controls through Accessibility, with exact positions. The model
@@ -27,7 +46,7 @@ enum UIElements {
     ]
     private static let attributes = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute,
-        kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSelectedAttribute,
+        kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSelectedAttribute, kAXFocusedAttribute,
     ] as [String]
 
     /// How long an app may take to answer one question. Set on the system-wide element it counts
@@ -42,6 +61,10 @@ enum UIElements {
     /// Only what can be seen and clicked: anything scrolled out of view is left out, along with
     /// everything in it. Blocking; call off the main thread.
     static func read(pid: pid_t, in bounds: CGRect) -> [ScreenElement] {
+        readDetailed(pid: pid, in: bounds).map(\.element)
+    }
+
+    static func readDetailed(pid: pid_t, in bounds: CGRect) -> [ElementRef] {
         let app = application(pid)
         // Electron apps only build their accessibility tree when asked.
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
@@ -51,7 +74,7 @@ enum UIElements {
         // Each with the part of the screen it can show up in.
         var queue = [(element: app, area: bounds)]
         var next = 0
-        var found: [ScreenElement] = []
+        var found: [ElementRef] = []
         while next < queue.count, found.count < maxElements, Date() < deadline {
             var (element, area) = queue[next]
             next += 1
@@ -66,8 +89,14 @@ enum UIElements {
                 if interesting.contains(node.role), let label = node.label {
                     let center = Screen.toNormalized(CGPoint(x: visible.midX, y: visible.midY), in: bounds)
                     // A button's own caption is usually listed again as text inside it.
-                    if !found.contains(where: { $0.label == label && abs($0.x - center.x) < 12 && abs($0.y - center.y) < 12 }) {
-                        found.append(ScreenElement(role: String(node.role.dropFirst(2)), label: label, x: center.x, y: center.y))
+                    if !found.contains(where: { $0.element.label == label && abs($0.element.x - center.x) < 12 && abs($0.element.y - center.y) < 12 }) {
+                        let size = Screen.toNormalized(CGPoint(x: bounds.minX + visible.width,
+                                                               y: bounds.minY + visible.height), in: bounds)
+                        let screenElement = ScreenElement(role: String(node.role.dropFirst(2)), label: label,
+                                                          x: center.x, y: center.y,
+                                                          width: size.x, height: size.y)
+                        found.append(ElementRef(element: screenElement, ax: element,
+                                                signature: node.signature))
                     }
                 }
                 if node.role == "AXScrollArea" { area = visible }
@@ -122,6 +151,25 @@ enum UIElements {
     /// Whether a field still contains the given text; nil when it is gone or can't be read. Blocking.
     static func field(_ element: AXUIElement, contains text: String) -> Bool? { Node(element).contains(text) }
 
+    /// Pure signature builder (tests, and Node above).
+    static func stateSignature(role: String, label: String, value: String?,
+                               selected: Bool, focused: Bool) -> String {
+        Node.signature(role: role, label: label, value: value,
+                       selected: selected, focused: focused)
+    }
+
+    /// Current signature of one element. Blocking.
+    static func signature(of element: AXUIElement) -> String { Node(element).signature }
+
+    /// What has focus and in which window, as one comparable string.
+    /// Two AX questions, no tree walk. Blocking; call off the main thread.
+    static func focusSignature(pid: pid_t) -> String {
+        let app = application(pid)
+        let window: AXUIElement? = attribute(kAXFocusedWindowAttribute, of: app)
+        let element: AXUIElement? = attribute(kAXFocusedUIElementAttribute, of: app)
+        return "\(window.map { Node($0).label ?? "" } ?? "")|\(element.map { Node($0).signature } ?? "")"
+    }
+
     static func minimizeWindows(pid: pid_t) {
         for window: AXUIElement in attribute(kAXWindowsAttribute, of: application(pid)) ?? [] {
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
@@ -134,8 +182,27 @@ enum UIElements {
         var frame: CGRect?
         var children: [AXUIElement] = []
         var selected = false
+        var focused = false
         var isSecure = false
         var value: String?
+
+        /// Change detector for click verification: role, label, hashed
+        /// value, selected/focused. A checkbox toggling, a field taking
+        /// focus or a button renaming itself all move this; a blinking
+        /// caret does not.
+        var signature: String {
+            Self.signature(role: role, label: label ?? "", value: isSecure ? nil : value,
+                           selected: selected, focused: focused)
+        }
+
+        static func signature(role: String, label: String, value: String?,
+                              selected: Bool, focused: Bool) -> String {
+            var hash: UInt64 = 1469598103934665603
+            for byte in (value ?? "").utf8 {
+                hash ^= UInt64(byte); hash &*= 1099511628211
+            }
+            return "\(role)|\(label)|\(hash)|\(selected)|\(focused)"
+        }
 
         func contains(_ text: String) -> Bool? {
             guard !isSecure, let value else { return nil }
@@ -149,8 +216,11 @@ enum UIElements {
                   let values = raw as? [AnyObject], values.count == attributes.count else { return }
             role = values[0] as? String ?? ""
             selected = values[9] as? Bool ?? false
+            focused = values.count > 10 ? (values[10] as? Bool ?? false) : false
             isSecure = (values[1] as? String) == "AXSecureTextField"
-            value = values[5] as? String
+            // Checkboxes/sliders report NSNumber values; the signature
+            // hashes it, so a toggle still registers as a change.
+            value = values[5] as? String ?? (values[5] as? NSNumber)?.stringValue
             children = (values[8] as? [AnyObject] ?? []).filter { CFGetTypeID($0) == AXUIElementGetTypeID() }.map { $0 as! AXUIElement }
 
             var texts = [values[2], values[3], values[4]].compactMap { $0 as? String }

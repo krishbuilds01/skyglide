@@ -17,11 +17,36 @@ final class Toolbox {
     /// controls are rich, observe skips the screenshot entirely (Lane 2:
     /// AX/CDP first, pixels last).
     private var lastAXSignature: String?
-    /// Element cache: "app|label" -> normalized center, learned from every observe.
-    /// click_named hits known controls instantly, no screenshot guessing. Only labels
-    /// that were unique on screen are cached: two "Delete" buttons must never resolve
-    /// to whichever one happened to be written last. Entries expire, because windows move.
-    private var elementCache: [String: (x: Int, y: Int, at: Date)] = [:]
+    /// One cached control: normalized centre and size, the app and window
+    /// it was seen in, and its AX handle + state signature for verifying
+    /// a click by value/focus change instead of screenshot.
+    struct Cached {
+        var x: Int; var y: Int; var width: Int; var height: Int
+        var role: String; var at: Date; var app: String; var window: String
+        var ax: AXUIElement?; var signature: String
+    }
+    /// Element cache: "app|label" -> control, learned from every observe
+    /// and prefetched during speech, so click_named is a dictionary hit
+    /// with zero AX walking. Only labels unique on screen are cached: two
+    /// "Delete" buttons must never resolve to whichever was written last.
+    /// Entries carry their window and die on app/window change.
+    private var elementCache: [String: Cached] = [:]
+    private var cacheWindow = ""
+    private var lastFocusSignature = ""
+    private var lastFocusAt = Date.distantPast
+    private var nextLikely: (x: Int, y: Int)?
+    /// Settle baseline glimpse, started in parallel with the glide and
+    /// only awaited by settle — never before the click press.
+    private var pendingBefore: Task<[UInt8]?, Never>?
+    private var prefetchInFlight = false
+    private var lastPrefetchAt = Date.distantPast
+    private var premove: (label: String, origin: CGPoint, target: CGPoint)?
+    private var premoveGeneration = 0
+    private var premoveReturn: Task<Void, Never>?
+    /// Click awaiting AX verification in settle.
+    private var clickVerify: (ax: AXUIElement?, signature: String, pid: pid_t, focus: String)?
+    private var axVerified = false
+    private var appObserver: NSObjectProtocol?
     /// Region the model asked to zoom into; Agent sends that crop next.
     private var pendingRegion: CGRect?
     /// Field text a clear_first type replaced, for undo capture.
@@ -152,7 +177,244 @@ final class Toolbox {
     }
 
 
-    init(overlay: Overlay) { self.overlay = overlay }
+    init(overlay: Overlay) {
+        self.overlay = overlay
+        // App switch invalidates the cache at once: a remembered "Send"
+        // from the last app must never resolve in this one.
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil, queue: .main) { [weak self] note in
+            let app = (note.userInfo?[NSWorkspace.applicationUserInfoKey]
+                as? NSRunningApplication)?.localizedName ?? ""
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.elementCache = self.elementCache.filter { $0.value.app == app }
+                self.cacheWindow = ""
+                self.cancelPremoves()
+                self.prefetchAX()
+            }
+        }
+    }
+
+    // MARK: Cursor responsiveness (pre-move, prefetch, snap, park)
+
+    /// Identity of the front window without walking AX: owner, window
+    /// number and bounds from the window list. Moving or resizing the
+    /// window changes it, which is exactly when cached centres go stale.
+    private func frontWindowKey(pid: pid_t) -> String {
+        let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? Int) == Int(pid),
+                  (window[kCGWindowLayer as String] as? Int) == 0,
+                  let number = window[kCGWindowNumber as String] as? Int,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let width = bounds["Width"] as? Double, width > 80 else { continue }
+            let x = bounds["X"] as? Double ?? 0, y = bounds["Y"] as? Double ?? 0
+            let height = bounds["Height"] as? Double ?? 0
+            return "\(pid)|\(number)|\(Int(x)),\(Int(y)),\(Int(width))x\(Int(height))"
+        }
+        return "\(pid)|unknown"
+    }
+
+    /// Replaces one app's cache with what is on screen now, unique labels
+    /// only, and remembers the next likely control for parking.
+    private func storeCache(app: String, window: String, refs: [ElementRef]) {
+        if window != cacheWindow {
+            // Window changed: every centre from the old window is stale.
+            elementCache = elementCache.filter { $0.value.window == window }
+            cacheWindow = window
+        }
+        elementCache = elementCache.filter { $0.value.app != app }
+        var seen: [String: ElementRef] = [:]
+        var ambiguous: Set<String> = []
+        for ref in refs {
+            let label = Self.cacheKey(ref.element.label)
+            if label.isEmpty { continue }
+            if let earlier = seen[label],
+               (earlier.element.x, earlier.element.y) != (ref.element.x, ref.element.y) {
+                ambiguous.insert(label)
+            }
+            // Keep the AX-backed ref when OCR repeats the same label:
+            // its handle is what click verification polls.
+            if seen[label] == nil || (seen[label]?.ax == nil && ref.ax != nil) {
+                seen[label] = ref
+            }
+        }
+        for (label, ref) in seen where !ambiguous.contains(label) {
+            let e = ref.element
+            elementCache["\(app)|\(label)"] = Cached(
+                x: e.x, y: e.y, width: e.width, height: e.height, role: e.role,
+                at: Date(), app: app, window: window, ax: ref.ax,
+                signature: ref.signature)
+        }
+        let primary = ["send", "next", "continue", "search", "sign in",
+                       "save", "done", "ok", "submit"]
+        nextLikely = primary.lazy
+            .compactMap { self.elementCache["\(app)|\($0)"] }
+            .first.map { ($0.x, $0.y) } ?? nextLikely
+    }
+
+    /// AX prefetch during speech: walk the tree while the user is still
+    /// talking, so click_named and pre-move resolve from cache with zero
+    /// walking when the command lands. Throttled, one at a time, and the
+    /// result is dropped if the app or window changed underneath it.
+    func prefetchAX() {
+        guard !prefetchInFlight,
+              Date().timeIntervalSince(lastPrefetchAt) > 1.0,
+              let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != getpid() else { return }
+        prefetchInFlight = true
+        lastPrefetchAt = Date()
+        let pid = app.processIdentifier
+        let name = app.localizedName ?? "unknown"
+        let area = CGDisplayBounds(Screen.displayUnderPointer())
+        let window = frontWindowKey(pid: pid)
+        Task { [weak self] in
+            let (refs, focus) = await Task.detached {
+                (UIElements.readDetailed(pid: pid, in: area),
+                 UIElements.focusSignature(pid: pid))
+            }.value
+            guard let self else { return }
+            self.prefetchInFlight = false
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  self.frontWindowKey(pid: pid) == window else { return }
+            self.bounds = area
+            self.currentApp = name
+            self.lastFocusSignature = focus
+            self.lastFocusAt = Date()
+            self.storeCache(app: name, window: window, refs: refs)
+        }
+    }
+
+    /// Resolves a label in the front app's cache. Exact by default;
+    /// pre-move also accepts a unique prefix of a still-growing partial
+    /// ("click set" -> Settings) or a cached label inside a longer
+    /// phrase ("click settings page" -> Settings).
+    private func resolveCached(_ label: String, allowPrefix: Bool) -> Cached? {
+        let front = NSWorkspace.shared.frontmostApplication
+        let name = front?.localizedName ?? currentApp
+        let window = front.map { frontWindowKey(pid: $0.processIdentifier) } ?? cacheWindow
+        let query = Self.cacheKey(label)
+        func fresh(_ hit: Cached) -> Bool {
+            hit.app == name
+                && (hit.window == window || window.hasSuffix("|unknown"))
+                && Date().timeIntervalSince(hit.at) < 600
+        }
+        if let hit = elementCache["\(name)|\(query)"], fresh(hit) { return hit }
+        guard allowPrefix, query.count >= 3 else { return nil }
+        let prefixHits = elementCache.filter {
+            $0.value.app == name && fresh($0.value)
+                && $0.key.hasPrefix("\(name)|\(query)")
+        }
+        if prefixHits.count == 1 { return prefixHits.values.first }
+        let contained = elementCache.filter {
+            $0.value.app == name && fresh($0.value)
+                && query.hasPrefix(String($0.key.dropFirst(name.count + 1)) + " ")
+        }
+        return contained.count == 1 ? contained.values.first : nil
+    }
+
+    /// A partial transcript arrived: prefetch AX, and if it names a
+    /// likely click target, pre-move the cursor 85% of the way there —
+    /// before the model has even finished hearing the sentence. No
+    /// click, fully reversible: if nothing consumes the pre-move within
+    /// 4 s the cursor glides back to where it started, and a real move
+    /// retargets the glide mid-flight with velocity intact.
+    func notePartial(_ text: String, busy: Bool) {
+        prefetchAX()
+        guard !busy, let label = Instant.clickCandidate(text),
+              let hit = resolveCached(label, allowPrefix: true) else { return }
+        let centre = Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds)
+        let pointer = Screen.pointer
+        let distance = hypot(centre.x - pointer.x, centre.y - pointer.y)
+        guard distance > 140 else { return }
+        let target = CGPoint(x: pointer.x + (centre.x - pointer.x) * 0.85,
+                             y: pointer.y + (centre.y - pointer.y) * 0.85)
+        if premove?.label == label {
+            schedulePremoveReturn()
+            return
+        }
+        premove = (label, pointer, target)
+        computer.retarget(to: target)
+        schedulePremoveReturn()
+    }
+
+    private func schedulePremoveReturn() {
+        premoveReturn?.cancel()
+        premoveGeneration += 1
+        let generation = premoveGeneration
+        premoveReturn = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self,
+                  self.premoveGeneration == generation,
+                  let premove = self.premove else { return }
+            self.premove = nil
+            // Only glide back if the cursor is still where the pre-move
+            // left it; anything else means someone else owns it now.
+            let pointer = Screen.pointer
+            if hypot(pointer.x - premove.target.x, pointer.y - premove.target.y) < 10 {
+                self.computer.retarget(to: premove.origin)
+            }
+        }
+    }
+
+    /// The pre-move is consumed (a real action is running) or abandoned
+    /// (Esc, user grabbed the mouse): cancel the glide-back, leave the
+    /// cursor where it is.
+    func cancelPremoves() {
+        premoveGeneration += 1
+        premoveReturn?.cancel()
+        premoveReturn = nil
+        premove = nil
+    }
+
+    /// Park after a turn: never leave the cursor in a hot corner. It
+    /// stays at the last target, or glides to the next likely control;
+    /// a cursor the user placed mid-screen is left alone.
+    func parkCursor() {
+        let area = CGDisplayBounds(Screen.displayUnderPointer())
+        let pointer = Screen.pointer
+        let nearCorner = [area.minX, area.maxX].contains { abs(pointer.x - $0) < 28 }
+            && [area.minY, area.maxY].contains { abs(pointer.y - $0) < 28 }
+        guard nearCorner else { return }
+        let next = nextLikely.map {
+            Screen.toScreen(x: Double($0.x), y: Double($0.y), in: area)
+        }
+        let park = Computer.parkPoint(pointer: pointer, last: computer.lastTarget,
+                                      next: next, in: area)
+        if hypot(park.x - pointer.x, park.y - pointer.y) > 12 {
+            computer.retarget(to: park)
+        }
+    }
+
+    /// Magnetic snap: nearest AX centre within a radius scaled by the
+    /// element's own size (big targets pull from further, small ones
+    /// only when the guess is already close). Score is distance over
+    /// radius, so a big neighbour cannot steal a point meant for a
+    /// small control; two equally good pulls mean no snap at all.
+    nonisolated static func snapped(
+        _ point: CGPoint,
+        candidates: [(centre: CGPoint, size: CGSize, role: String)]
+    ) -> CGPoint? {
+        let scored = candidates.compactMap { candidate -> (CGPoint, Double)? in
+            guard !["Slider", "StaticText", "Text"].contains(candidate.role)
+            else { return nil }
+            let biggest = max(candidate.size.width, candidate.size.height)
+            let radius = biggest > 0 ? min(64, max(20, 0.65 * biggest)) : 24
+            let distance = hypot(candidate.centre.x - point.x,
+                                 candidate.centre.y - point.y)
+            guard distance <= radius else { return nil }
+            return (candidate.centre, distance / radius)
+        }.sorted { $0.1 < $1.1 }
+        guard let best = scored.first else { return nil }
+        if scored.count > 1, scored[1].1 - best.1 < 0.12,
+           hypot(scored[1].0.x - best.0.x, scored[1].0.y - best.0.y) > 12 {
+            return nil
+        }
+        return best.0
+    }
 
     // MARK: Declarations
 
@@ -298,6 +560,10 @@ final class Toolbox {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
         }
         before = nil
+        pendingBefore = nil
+        clickVerify = nil
+        axVerified = false
+        cancelPremoves() // a real action consumes any pre-move
         // Capture what an undo would need to put back, before acting.
         let clipboardBefore = call.name == "set_clipboard"
             ? NSPasteboard.general.string(forType: .string) : nil
@@ -410,15 +676,18 @@ final class Toolbox {
         case "click": try await click(args)
         case "click_named":
             let label = try text(args, "label")
-            // Same app only, and fresh: a label remembered from another app, or from
-            // before the window moved, clicks whatever sits there now. That is how a
-            // remembered "Send" lands on something else entirely.
+            // Cache hit only, zero AX walking: prefetched during speech
+            // or learned at the last observe, same app and same window.
+            // A label remembered from another app or a moved window
+            // clicks whatever sits there now — that is how a remembered
+            // "Send" lands on something else entirely.
             let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? currentApp
-            guard let hit = elementCache["\(front)|\(Self.cacheKey(label))"],
-                  Date().timeIntervalSince(hit.at) < 600 else {
+            guard let hit = resolveCached(label, allowPrefix: false) else {
+                prefetchAX()
                 return "No fresh, unique control named \(label) in \(front). Use click with coordinates from the elements list, or look_again."
             }
-            try await click(["x": Double(hit.x), "y": Double(hit.y)])
+            try await clickAt(Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
+                              cached: hit)
             return "Clicked \(label)"
         case "double_click": try await click(args, count: 2)
         case "triple_click": try await click(args, count: 3)
@@ -426,9 +695,8 @@ final class Toolbox {
         case "middle_click": try await click(args, button: .center)
         case "move":
             let target = try point(args)
-            async let shot = glimpseTarget()
+            beginGlimpse() // parallel with the glide, awaited only by settle
             try await computer.move(to: target)
-            before = await shot
         case "mouse_down": computer.mouseDown(at: try await reach(args))
         case "mouse_up": computer.mouseUp(at: try await reach(args))
         case "drag_and_drop": try await drag(args)
@@ -529,12 +797,61 @@ final class Toolbox {
     /// there don't pass for the reaction to it. Takes about 60 ms.
     private func look() async { if settleAfter { before = await Screen.glimpse() } }
 
+    /// Starts the settle-baseline glimpse without awaiting it: it runs
+    /// parallel with the glide (and the model, and settle itself) and is
+    /// only collected when settle actually needs the baseline.
+    private func beginGlimpse() {
+        guard settleAfter, pendingBefore == nil else { return }
+        pendingBefore = Task { [weak self] () -> [UInt8]? in
+            guard let self else { return nil }
+            return await self.glimpseTarget()
+        }
+    }
+
+    /// Click verification by AX: poll the clicked element's
+    /// value/selected/focused signature and the focus signature for a
+    /// change. Cheaper and surer than screenshot diffing where the app
+    /// exposes AX; canvas apps fall through to the picture settle.
+    private func verifyClickByAX(limit: Double) async -> Bool {
+        guard let verify = clickVerify else { return false }
+        // Half the settle budget at most: a miss must not pay AX polling
+        // and then the full screenshot settle on top.
+        let deadline = Date().addingTimeInterval(min(limit * 0.5, 0.12))
+        while true {
+            let (signature, focus) = await Task.detached {
+                (verify.ax.map { UIElements.signature(of: $0) },
+                 UIElements.focusSignature(pid: verify.pid))
+            }.value
+            if (!verify.signature.isEmpty && signature != nil
+                    && signature != verify.signature)
+                || (!verify.focus.isEmpty && focus != verify.focus) {
+                lastFocusSignature = focus
+                lastFocusAt = Date()
+                return true
+            }
+            if Date() >= deadline { return false }
+            try? await computer.pause(0.015)
+            if Task.isCancelled { return false }
+        }
+    }
+
     /// Returns once the screen has reacted and come to rest, or at the limit.
     private func settle(after call: ToolCall) async throws {
         let (baseQuiet, baseLimit) = Self.settling(after: call)
         let scale = Settings.speedMode.settleScale
         let (quiet, limit) = (baseQuiet * scale, baseLimit * scale)
         guard limit > 0 else { return }
+        // AX first: a verified click needs no screenshot settle at all.
+        if ["click", "click_named", "double_click", "triple_click",
+            "right_click", "middle_click"].contains(call.name),
+           await verifyClickByAX(limit: limit) {
+            axVerified = true
+            clickVerify = nil
+            return
+        }
+        clickVerify = nil
+        if before == nil { before = await pendingBefore?.value }
+        pendingBefore = nil
         guard let before else { return try await computer.pause(limit) }
         var settling = Settling(quiet: quiet, limit: limit, before: before)
         let start = Date()
@@ -583,10 +900,15 @@ final class Toolbox {
         let pid = app.processIdentifier, area = bounds
         let typing = call.name == "type" ? call.args["text"] as? String : nil
         let earlier = call.name == "type" ? nil : typed
-        var (focus, elements, isStillThere) = await Task.detached {
-            (UIElements.focus(pid: pid, lookingFor: typing), UIElements.read(pid: pid, in: area),
+        var (focus, refs, focusSignature, isStillThere) = await Task.detached {
+            (UIElements.focus(pid: pid, lookingFor: typing),
+             UIElements.readDetailed(pid: pid, in: area),
+             UIElements.focusSignature(pid: pid),
              earlier.flatMap { UIElements.field($0.field, contains: $0.text) })
         }.value
+        var elements = refs.map(\.element)
+        lastFocusSignature = focusSignature
+        lastFocusAt = Date()
 
         if let typing {
             typed = focus.containsText == true ? focus.element.map { (typing, $0) } : nil
@@ -608,13 +930,16 @@ final class Toolbox {
                       "type", "scroll", "drag_and_drop"].contains(call.name)
 
         var frame: Frame?
-        var unchanged = !axChanged
-        if sparse < 4 || wantsPicture || !axChanged {
+        // A click already verified by AX value/focus change is not a
+        // miss even when the element list looks the same (a checkbox
+        // toggling keeps its label and place).
+        var unchanged = !axChanged && !axVerified
+        if sparse < 4 || wantsPicture || unchanged {
             // Pixels last: sparse controls, an explicit look, or an AX
             // tree that did not move (verify the miss / canvas change).
             frame = try await Screen.capture(display)
             if let frame {
-                unchanged = !axChanged
+                unchanged = !axChanged && !axVerified
                     && (lastFingerprint.map { !Frame.changed(frame.fingerprint, $0) } ?? false)
                 // OCR/Omni only when controls are sparse or the click
                 // just missed. They are independent, run both.
@@ -622,8 +947,9 @@ final class Toolbox {
                     async let ocr: [ScreenElement] = sparse < 4
                         ? await Task.detached { frame.readText() }.value : []
                     async let icons = OmniParser.elements(in: frame)
-                    elements += await ocr
-                    elements += await icons
+                    let extra = await ocr + await icons
+                    elements += extra
+                    refs += extra.map { ElementRef(element: $0, ax: nil, signature: "") }
                 }
                 lastFingerprint = frame.fingerprint
             }
@@ -633,16 +959,16 @@ final class Toolbox {
         // model sees the miss and retries differently, never blind.
         let missed = unchanged && acting
         let needsPicture = frame != nil && (!rich || missed || wantsPicture)
-        // Replace this app's entries with what is on screen now, unique labels only,
-        // so a control that vanished or became ambiguous stops resolving by name.
-        elementCache = elementCache.filter { !$0.key.hasPrefix("\(currentApp)|") }
-        for (label, point) in Self.cacheable(elements) {
-            elementCache["\(currentApp)|\(label)"] = (point.x, point.y, Date())
-        }
+        // Replace this app's entries with what is on screen now, unique
+        // labels only, so a control that vanished or became ambiguous
+        // stops resolving by name. Window identity rides along.
+        storeCache(app: currentApp, window: frontWindowKey(pid: pid), refs: refs)
         var facts: [String: Any] = ["app": currentApp, "focused": focus.field ?? "nothing",
                                     "elements": elements.map(\.line)]
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
         facts["screen_changed"] = !unchanged
+        if axVerified { facts["verified_by"] = "accessibility value/focus change" }
+        axVerified = false
         if missed { facts["warning"] = "That action changed nothing on screen. Look at the picture and retry a different way." }
         facts["window"] = desktop ? "none, the desktop is showing" : focus.window
         facts["typed_text_is_in_focused_field"] = focus.containsText
@@ -661,28 +987,68 @@ final class Toolbox {
         return await Screen.glimpse(on: display)
     }
 
-    /// Moves to the point in the arguments, if there is one, and looks at the screen.
+    /// Cached controls as snap candidates in screen points, front app
+    /// and window only.
+    private func snapCandidates() -> [(centre: CGPoint, size: CGSize, role: String, cached: Cached)] {
+        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? currentApp
+        return elementCache.values
+            .filter { $0.app == front && (cacheWindow.isEmpty || $0.window == cacheWindow) }
+            .map { hit in
+                (Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
+                 CGSize(width: CGFloat(hit.width) / 999 * bounds.width,
+                        height: CGFloat(hit.height) / 999 * bounds.height),
+                 hit.role, hit)
+            }
+    }
+
+    /// Model point, magnetically snapped to the nearest AX centre when
+    /// one is within its size-scaled radius. Returns the control snapped
+    /// to, for AX click verification.
+    private func snappedTarget(_ args: [String: Any]) throws -> (CGPoint, Cached?) {
+        let raw = try point(args)
+        let candidates = snapCandidates()
+        guard let centre = Self.snapped(raw, candidates: candidates.map {
+            (centre: $0.centre, size: $0.size, role: $0.role)
+        }) else { return (raw, nil) }
+        return (centre, candidates.first { $0.centre == centre }?.cached)
+    }
+
+    /// Moves to the point in the arguments, if there is one. The settle
+    /// glimpse runs parallel with the glide; nothing awaits it here, so
+    /// arrival is never delayed by a screenshot.
     private func reach(_ args: [String: Any]) async throws -> CGPoint {
-        // Snap to the nearest known element centre within 30px: model
-        // pixel guesses land a few px off, AX centres are exact.
-        var target = optionalPoint(args)
-        if let point = target {
-            let scaleX = 999 / max(bounds.width, 1), scaleY = 999 / max(bounds.height, 1)
-            let near = elementCache.values
-                .map { (x: Double($0.x), y: Double($0.y)) }
-                .filter { abs($0.x - point.x) <= 30 * scaleX && abs($0.y - point.y) <= 30 * scaleY }
-                .min { hypot($0.x - point.x, $0.y - point.y) < hypot($1.x - point.x, $1.y - point.y) }
-            if let near { target = CGPoint(x: near.x, y: near.y) }
-        }
-        async let shot = glimpseTarget()
-        if let target { try await computer.move(to: target) }
-        before = await shot
-        return target ?? Screen.pointer
+        guard optionalPoint(args) != nil else { return Screen.pointer }
+        let (target, _) = try snappedTarget(args)
+        beginGlimpse()
+        try await computer.move(to: target)
+        return target
     }
 
     private func click(_ args: [String: Any], button: CGMouseButton = .left, count: Int = 1) async throws {
-        _ = try point(args)
-        try await computer.click(at: try await reach(args), button: button, count: count)
+        let (target, cached) = try snappedTarget(args)
+        try await clickAt(target, cached: cached, button: button, count: count)
+    }
+
+    /// Atomic arrival click: glimpse and AX-verify state are prepared
+    /// before the glide, the press fires in the arrival tick, and
+    /// settle verifies by AX first, screenshot only as fallback.
+    private func clickAt(_ target: CGPoint, cached: Cached?,
+                         button: CGMouseButton = .left, count: Int = 1) async throws {
+        beginGlimpse()
+        // Even a pixel click can verify by focus change alone. Stale
+        // signatures are dropped: a value that changed minutes ago for
+        // another reason must not verify this click.
+        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            let freshSignature = cached.map {
+                Date().timeIntervalSince($0.at) < 30 ? $0.signature : ""
+            } ?? ""
+            let freshFocus = Date().timeIntervalSince(lastFocusAt) < 5
+                ? lastFocusSignature : ""
+            clickVerify = (cached?.ax, freshSignature, pid, freshFocus)
+        } else {
+            clickVerify = nil
+        }
+        try await computer.moveAndClick(to: target, button: button, count: count)
     }
 
     private func press(_ keys: String, times: Double? = nil) async throws {
@@ -695,9 +1061,8 @@ final class Toolbox {
         try await computer.move(to: start)
         computer.mouseDown(at: start)
         try await computer.pause(0.07)
-        async let shot = glimpseTarget()
+        beginGlimpse()
         try await computer.move(to: end)
-        before = await shot
         computer.mouseUp(at: end)
     }
 
@@ -755,7 +1120,12 @@ final class Toolbox {
             let index = Int(clamped: number)
             guard displays.indices.contains(index - 1) else { throw ActionError("There are \(displays.count) displays, numbered from 1") }
             let area = CGDisplayBounds(displays[index - 1])
-            CGWarpMouseCursorPosition(CGPoint(x: area.midX, y: area.midY))
+            // Park at the last target when it lives on this display,
+            // else centre — never a corner.
+            let park = Computer.parkPoint(
+                pointer: CGPoint(x: area.midX, y: area.midY),
+                last: computer.lastTarget, next: nil, in: area)
+            CGWarpMouseCursorPosition(park)
         }
         let current = (displays.firstIndex(of: Screen.displayUnderPointer()) ?? 0) + 1
         return "Showing display \(current) of \(displays.count)"

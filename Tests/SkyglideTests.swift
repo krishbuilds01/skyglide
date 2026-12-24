@@ -367,15 +367,100 @@ import Testing
         #expect(Computer.findApp("no such app at all") == nil)
     }
 
-    /// Glide duration mirrors shared/perf.js glideMs exactly.
+    /// Mac glide is tuned shorter than shared/perf.js: log distance,
+    /// capped 56/34, and Fast teleports past 800 pt (never while dragging).
     @Test func glideDurationIsLogDistanceAndCapped() {
         #expect(Computer.glideMs(distance: 0, fast: false) == 0)
         #expect(Computer.glideMs(distance: 2, fast: false) == 0)
-        #expect(Computer.glideMs(distance: 100, fast: false) == 31)
-        #expect(Computer.glideMs(distance: 400, fast: false) == 57)
-        #expect(Computer.glideMs(distance: 4000, fast: false) == 72)
-        #expect(Computer.glideMs(distance: 4000, fast: true) == 44)
-        #expect(Computer.glideMs(distance: 400, fast: true) == 36)
+        #expect(Computer.glideMs(distance: 100, fast: false) == 23)
+        #expect(Computer.glideMs(distance: 400, fast: false) == 43)
+        #expect(Computer.glideMs(distance: 4000, fast: false) == 56)
+        #expect(Computer.glideMs(distance: 4000, fast: true) == 34)
+        #expect(Computer.glideMs(distance: 400, fast: true) == 26)
+        #expect(Computer.teleports(distance: 801, fast: true, holding: false))
+        #expect(!Computer.teleports(distance: 800, fast: true, holding: false))
+        #expect(!Computer.teleports(distance: 2000, fast: false, holding: false))
+        #expect(!Computer.teleports(distance: 2000, fast: true, holding: true))
+    }
+
+    /// Retargeting mid-glide keeps position and velocity continuous:
+    /// the new segment starts exactly where and how fast the old one was.
+    @Test func retargetKeepsVelocityContinuity() {
+        let first = Computer.GlideSegment(
+            from: CGPoint(x: 0, y: 0), velocity: CGVector(dx: 4000, dy: 0),
+            to: CGPoint(x: 500, y: 0), duration: 0.05, began: 0)
+        let mid = first.sample(at: 0.02)
+        #expect(mid.velocity.dx > 0)
+        let second = Computer.GlideSegment(
+            from: mid.point, velocity: mid.velocity,
+            to: CGPoint(x: 500, y: 300), duration: 0.04, began: 0.02)
+        let start = second.sample(at: 0.02)
+        #expect(abs(start.point.x - mid.point.x) < 0.001)
+        #expect(abs(start.point.y - mid.point.y) < 0.001)
+        #expect(abs(start.velocity.dx - mid.velocity.dx) < 0.001)
+        #expect(abs(start.velocity.dy - mid.velocity.dy) < 0.001)
+        #expect(second.sample(at: 0.06).point == CGPoint(x: 500, y: 300))
+        #expect(second.sample(at: 0.06).velocity == .zero)
+    }
+
+    /// Magnetic snap radius scales with element size; ambiguity and
+    /// sliders never snap.
+    @Test func magneticSnapScalesWithElementSize() {
+        let big = (centre: CGPoint(x: 500, y: 500), size: CGSize(width: 120, height: 40), role: "Button")
+        let small = (centre: CGPoint(x: 200, y: 200), size: CGSize(width: 24, height: 24), role: "Button")
+        // 60 pt from the big button's centre: inside its 64 pt radius.
+        #expect(Toolbox.snapped(CGPoint(x: 560, y: 500), candidates: [big, small]) == big.centre)
+        // 60 pt from the small button: outside its 20 pt radius.
+        #expect(Toolbox.snapped(CGPoint(x: 260, y: 200), candidates: [big, small]) == nil)
+        #expect(Toolbox.snapped(CGPoint(x: 210, y: 200), candidates: [small]) == small.centre)
+        let slider = (centre: CGPoint(x: 500, y: 500), size: CGSize(width: 200, height: 20), role: "Slider")
+        #expect(Toolbox.snapped(CGPoint(x: 520, y: 500), candidates: [slider]) == nil)
+        let twin = (centre: CGPoint(x: 560, y: 500), size: CGSize(width: 120, height: 40), role: "Button")
+        #expect(Toolbox.snapped(CGPoint(x: 530, y: 500), candidates: [big, twin]) == nil)
+    }
+
+    /// Parking prefers the last target, then the next likely control,
+    /// and never a corner.
+    @Test func parkNeverChoosesACorner() {
+        let bounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        #expect(Computer.parkPoint(pointer: CGPoint(x: 2, y: 2),
+                                   last: CGPoint(x: 700, y: 400),
+                                   next: CGPoint(x: 900, y: 800), in: bounds)
+                == CGPoint(x: 700, y: 400))
+        #expect(Computer.parkPoint(pointer: CGPoint(x: 2, y: 2),
+                                   last: CGPoint(x: 4, y: 4),
+                                   next: CGPoint(x: 900, y: 800), in: bounds)
+                == CGPoint(x: 900, y: 800))
+        let inset = Computer.parkPoint(pointer: CGPoint(x: 1, y: 1),
+                                       last: nil, next: nil, in: bounds)
+        #expect(inset.x >= 5 && inset.y >= 5)
+    }
+
+    /// Partial click candidates name a control for pre-move only:
+    /// questions, negations and keys never qualify.
+    @Test func clickCandidateFromPartials() {
+        #expect(Instant.clickCandidate("click the save button") == "save")
+        #expect(Instant.clickCandidate("tap settings") == "settings")
+        #expect(Instant.clickCandidate("click set") == "set")
+        #expect(Instant.clickCandidate("open chrome and click sign in") == "sign in")
+        #expect(Instant.clickCandidate("press enter") == nil)
+        #expect(Instant.clickCandidate("don't click save") == nil)
+        #expect(Instant.clickCandidate("what does save do") == nil)
+        #expect(Instant.clickCandidate("open youtube") == nil)
+    }
+
+    /// AX click verification signatures move on value/selected/focus.
+    @Test func axSignatureDetectsChange() {
+        let off = UIElements.stateSignature(role: "AXCheckBox", label: "Wi-Fi",
+                                            value: "0", selected: false, focused: false)
+        let on = UIElements.stateSignature(role: "AXCheckBox", label: "Wi-Fi",
+                                           value: "1", selected: false, focused: false)
+        let focused = UIElements.stateSignature(role: "AXCheckBox", label: "Wi-Fi",
+                                                value: "0", selected: false, focused: true)
+        #expect(off != on)
+        #expect(off != focused)
+        #expect(off == UIElements.stateSignature(role: "AXCheckBox", label: "Wi-Fi",
+                                                 value: "0", selected: false, focused: false))
     }
 
     @Test func thePointerKeepsUpWhenFramesAreDropped() {

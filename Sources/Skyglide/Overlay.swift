@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 /// The Skyglide pointer that follows the mouse, the caption under it, and highlights.
@@ -18,6 +19,8 @@ final class Overlay {
     private var caption: NSPanel?
     private var highlightPanels: [NSPanel] = []
     private var timer: Timer?
+    private var displayLink: CADisplayLink?
+    private let linkDriver = DisplayLinkDriver()
     private var position: CGPoint?
     private var lastStep = 0.0
     private(set) var showsPointer = false
@@ -93,8 +96,20 @@ final class Overlay {
     }
 
     private func startFollowing() {
-        guard timer == nil else { return }
+        guard timer == nil, displayLink == nil else { return }
         follow()
+        // CADisplayLink ticks with the display itself (120 Hz on ProMotion,
+        // no timer coalescing lag behind a busy run loop); the timer is
+        // only a fallback where no view can vend a link.
+        if let view = pointer.contentView {
+            let link = view.displayLink(target: linkDriver,
+                                        selector: #selector(DisplayLinkDriver.tick(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            linkDriver.onTick = { [weak self] in self?.follow() }
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+            return
+        }
         let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.follow() }
         }
@@ -105,6 +120,9 @@ final class Overlay {
     private func stopFollowing() {
         timer?.invalidate()
         timer = nil
+        displayLink?.invalidate()
+        displayLink = nil
+        linkDriver.onTick = nil
         position = nil
     }
 
@@ -127,7 +145,7 @@ final class Overlay {
 
     /// How much of the distance to the mouse to cover. Goes by time, not by frames, or the pointer
     /// would fall behind whenever the Mac is busy and frames get dropped.
-    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.012) } // tau 12ms
+    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.008) } // tau 8ms: glued to the cursor, still smooth
 
     /// How long text stays: reading time, like Skydive's canvas duration.
     /// ~3 words a second plus a beat to notice it; short text clears fast,
@@ -314,6 +332,14 @@ final class Overlay {
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         return panel
+    }
+}
+
+/// CADisplayLink needs an NSObject target; the overlay itself is not one.
+private final class DisplayLinkDriver: NSObject {
+    var onTick: (@MainActor () -> Void)?
+    @objc func tick(_ link: CADisplayLink) {
+        MainActor.assumeIsolated { onTick?() }
     }
 }
 

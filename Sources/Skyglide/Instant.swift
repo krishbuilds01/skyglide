@@ -240,6 +240,56 @@ enum Instant {
         return out
     }
 
+    /// Likely click target named in a partial ("click the save button",
+    /// "tap settings", still-growing "click set"): a label for the
+    /// cursor to pre-move toward, never a click itself. Nil for
+    /// questions, negations, keys ("press enter") and anything that is
+    /// not clearly naming a control.
+    static func clickCandidate(_ partial: String) -> String? {
+        var seg = clean(partial)
+        for prefix in ["hey skyglide ", "skyglide ", "please ", "can you ", "could you ", "just "]
+        where seg.hasPrefix(prefix) { seg = String(seg.dropFirst(prefix.count)) }
+        let blocked = ["don't", "do not", "never", "should", "what", "why", "how",
+                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no"]
+        guard !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") }) else { return nil }
+        // Last click segment wins: "open chrome and click sign in".
+        // (Not a plain " and " split: "click save and close" is one
+        // label, not two commands.)
+        let verbs = ["click ", "tap ", "press ", "hit ", "choose ", "select "]
+        if !verbs.contains(where: { seg.hasPrefix($0) }) {
+            var latest: Range<String.Index>?
+            for verb in verbs {
+                if let range = seg.range(of: " " + verb, options: .backwards),
+                   latest == nil || range.lowerBound > latest!.lowerBound {
+                    latest = range
+                }
+            }
+            if let latest { seg = String(seg[seg.index(after: latest.lowerBound)...]) }
+        }
+        for verb in ["click on ", "click ", "tap on ", "tap ", "press on ", "press ",
+                     "hit ", "choose ", "select "] where seg.hasPrefix(verb) {
+            var label = String(seg.dropFirst(verb.count))
+            for prefix in ["the ", "on the ", "on "] where label.hasPrefix(prefix) {
+                label = String(label.dropFirst(prefix.count))
+            }
+            var stripped = true
+            while stripped {
+                stripped = false
+                for suffix in [" button", " link", " icon", " tab", " please", " for me"]
+                where label.hasSuffix(suffix) {
+                    label = String(label.dropLast(suffix.count))
+                    stripped = true
+                }
+            }
+            let keys: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
+                                     "backspace", "delete", "up", "down", "left", "right"]
+            guard !label.isEmpty, !keys.contains(label),
+                  label.split(separator: " ").count <= 4 else { return nil }
+            return label
+        }
+        return nil
+    }
+
     /// Bare stop while working = barge-in, not a task for the model.
     static func isStop(_ text: String) -> Bool {
         ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it", "ruk jao"]
