@@ -636,7 +636,8 @@ test('side/center-half/percent-first tiling, space in url path', () => {
   assert.equal(p.regions('150% left', wa), null);
   assert.equal(p.webUrl('example.com/my file'),
     'https://example.com/my%20file');
-  assert.equal(p.webUrl('example .com'), null);
+  assert.equal(p.webUrl('example .com'), 'https://example.com/'); // spoken spacing
+  assert.equal(p.webUrl('hello. world'), null); // sentence, not a host
   assert.equal(p.webUrl('two words'), null);
 });
 
@@ -684,4 +685,58 @@ test('dashboard glyphs, erase synonyms, rows tiling, wrapped urls', () => {
   assert.match(type, /basicIso/);
   assert.match(type, /darkblue/);
   assert.match(type, /two thousand|five hundred/);
+});
+
+test('subscribe synonyms, number words, pip tiling, spoken urls', () => {
+  assert.equal(p.norm('🛡️'), 'security');
+  assert.equal(p.norm('🧩'), 'extensions');
+  assert.equal(p.norm('🅿️'), 'parking');
+  assert.equal(p.norm('🚀'), 'launch');
+  assert.equal(p.norm('📡'), 'wifi');
+  assert.equal(p.norm('🏧'), 'atm');
+  assert.equal(p.norm('♿'), 'accessibility');
+  assert.equal(p.norm('🟰'), 'equals');
+  assert.equal(p.norm('🔟'), 'ten');
+  assert.equal(p.scoreLabel('Subscribe', 'follow'), 90);
+  assert.equal(p.scoreLabel('Follow', 'subscribe'), 90);
+  assert.equal(p.scoreLabel('Bag', 'cart'), 90);
+  assert.equal(p.scoreLabel('Compose', 'write'), 90);
+  assert.equal(p.scoreLabel('FAQ', 'help'), 90);
+  assert.equal(p.scoreLabel('Config', 'settings'), 90);
+  assert.equal(p.scoreLabel('Wi-Fi', 'wifi'), 90);
+  assert.equal(p.scoreLabel('Option 2', 'option two'), 100);
+  assert.equal(p.scoreLabel('Page three', 'page 3'), 100);
+  assert.equal(p.scoreLabel('First', '1st'), 100);
+  assert.equal(p.scoreLabel("Don't show again", 'dont show again'), 100);
+  assert.equal(p.scoreLabel('10%', 'ten percent'), 100);
+  assert.equal(p.scoreLabel('₹500', '500 rupees'), 100);
+  assert.ok(p.scoreLabel('Subscribe', 'subscribe') >
+    p.scoreLabel('Subscribe', 'follow'));
+  const wa = { x: 0, y: 0, width: 1920, height: 1080 };
+  assert.deepEqual(p.regions('leftmost third', wa), [[0, 0, 640, 1080]]);
+  assert.deepEqual(p.regions('split screen left', wa), [[0, 0, 960, 1080]]);
+  assert.deepEqual(p.regions('left edge', wa), [[0, 0, 960, 1080]]);
+  assert.deepEqual(p.regions('pip', wa), [[1440, 810, 480, 270]]);
+  assert.deepEqual(p.regions('picture in picture', wa),
+    [[1440, 810, 480, 270]]);
+  assert.deepEqual(p.regions('3/4 left', wa), [[0, 0, 1440, 1080]]);
+  assert.deepEqual(p.regions('upper third', wa), [[0, 0, 1920, 360]]);
+  assert.deepEqual(p.regions('first column', wa), [[0, 0, 640, 1080]]);
+  assert.deepEqual(p.regions('vertical split', wa),
+    [[0, 0, 960, 1080], [960, 0, 960, 1080]]);
+  assert.deepEqual(p.regions('main left', wa), [[0, 0, 1280, 1080]]);
+  assert.deepEqual(p.regions('center 50%', wa), [[480, 270, 960, 540]]);
+  assert.equal(p.webUrl('example dot com'), 'https://example.com/');
+  assert.equal(p.webUrl('google dot com slash search'),
+    'https://google.com/search');
+  assert.equal(p.webUrl('example . com'), 'https://example.com/');
+  assert.equal(p.webUrl('example.invalid'), null);
+  assert.equal(p.webUrl('example.example'), null);
+  assert.equal(p.webUrl('example.onion'), null);
+  assert.equal(p.webUrl('example.c'), null);
+  assert.equal(p.webUrl('example.test'), 'http://example.test/');
+  // In-page click/type JS carries the same glyph/synonym/norm batch.
+  assert.ok(p.browserClickJs('follow').includes("follow: 'subscribe'"));
+  assert.ok(p.browserClickJs('security').includes("'🛡':'security'"));
+  assert.ok(p.browserTypeJs('option', 'two').includes('next week'));
 });

@@ -285,3 +285,19 @@ test('altgr/sided spellings, context menu, rows tiling parity', () => {
   assert.deepEqual(regions('side by side', wa),
     [[0, 0, 500, 800], [500, 0, 500, 800]]);
 });
+
+test('xf86 system keys, pip and fraction-first tiling', () => {
+  assert.equal(keyCombo('zoom_in'), 'XF86ZoomIn');
+  assert.equal(keyCombo('search'), 'XF86Search');
+  assert.equal(keyCombo('wifi'), 'XF86WLAN');
+  assert.equal(keyCombo('lock'), 'XF86ScreenSaver');
+  assert.equal(keyCombo('help'), 'Help');
+  assert.equal(keyCombo('fullscreen'), 'XF86FullScreen');
+  assert.deepEqual(ydKeyArgs('zoom_in'), ['key', '418:1', '418:0']);
+  assert.deepEqual(ydKeyArgs('wifi'), ['key', '238:1', '238:0']);
+  const wa = { x: 0, y: 0, width: 1920, height: 1080 };
+  assert.deepEqual(regions('pip', wa), [[1440, 810, 480, 270]]);
+  assert.deepEqual(regions('3/4 left', wa), [[0, 0, 1440, 1080]]);
+  assert.deepEqual(regions('leftmost third', wa), [[0, 0, 640, 1080]]);
+  assert.deepEqual(regions('main left', wa), [[0, 0, 1280, 1080]]);
+});

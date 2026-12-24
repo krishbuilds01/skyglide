@@ -338,3 +338,34 @@ test('weekday evenings, word numbers, last day of month', () => {
     { kind: 'daily', h: 9, min: 0 });
   assert.equal(parseSpec('tomorrow'), null); // no time is still a guess
 });
+
+test('first monday, yearly, dated and next-week schedules', () => {
+  const from = new Date(2026, 11, 24, 8, 0); // Thu 24 Dec 2026
+  assert.deepEqual(parseSpec('first monday of month 9am'),
+    { kind: 'monthlyDay', nth: 1, day: 1, h: 9, min: 0 });
+  assert.equal(nextRun('first monday of month 9am', from).getDate(), 4);
+  assert.equal(nextRun('last friday of month 9am', from).getDate(), 25);
+  assert.equal(nextRun('every 2nd tuesday 9am', from).getDate(), 12);
+  assert.deepEqual(parseSpec('jan 1 9am'),
+    { kind: 'yearly', month: 1, dom: 1, h: 9, min: 0 });
+  assert.equal(nextRun('25 dec 9am', from).getDate(), 25);
+  assert.equal(nextRun('yearly feb 29 9am', from).getDate(), 28);
+  assert.equal(parseSpec('apr 31 9am'), null);
+  assert.deepEqual(parseSpec('2026-12-25 9am'),
+    { kind: 'onceDate', y: 2026, month: 12, dom: 25, h: 9, min: 0 });
+  assert.equal(nextRun('2020-01-01 9am', from), null);
+  assert.equal(nextRun('2026-02-31 9am', from), null);
+  assert.equal(nextRun('next week 9am', from).getDate(), 31);
+  assert.equal(nextRun('next month 9am', from).getMonth(), 0);
+  assert.deepEqual(parseSpec('each day 9am'), parseSpec('daily 9am'));
+  assert.deepEqual(parseSpec('mornings 9am'), parseSpec('daily 9am'));
+  assert.deepEqual(parseSpec('every alternate day 9am'),
+    parseSpec('every 2 days 9am'));
+  assert.deepEqual(parseSpec('monthly 15th 9am'),
+    { kind: 'monthly', dom: 15, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('15th 9am'), parseSpec('monthly 15th 9am'));
+  assert.deepEqual(parseSpec('end of month 9am'),
+    parseSpec('last day of month 9am'));
+  assert.deepEqual(parseSpec('start of month 9am'),
+    parseSpec('monthly on 1st 9am'));
+});

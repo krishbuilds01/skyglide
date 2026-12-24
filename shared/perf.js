@@ -13,7 +13,30 @@ const normCache = new Map();
 // Icon-only controls are labelled with a glyph ("✕", "☰", "▶"): normed
 // away to "" they could never match click_named "close"/"menu"/"play".
 // Whole-label glyphs only — "2 × 3" must not become "2 close 3".
-const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket'};
+const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket','🛡':'security','🧩':'extensions','🎯':'target','🆓':'free','🔝':'top','🔜':'soon','🆙':'up','🆒':'cool','🆔':'id','🅿':'parking','🆘':'sos','🆚':'versus','🏢':'office','🏫':'school','🏥':'hospital','🏨':'hotel','🏪':'store','🚗':'car','🚕':'taxi','🚌':'bus','🚆':'train','🚀':'launch','🚲':'bike','🏃':'run','🍔':'food','☕':'coffee','🎂':'birthday','🎉':'celebrate','🎮':'games','🎲':'random','🔦':'flashlight','🪙':'coin','💵':'cash','📬':'mailbox','🗳':'vote','🖌':'paint','📇':'contacts','🖇':'attach','🗃':'archive','🗄':'archive','🔨':'tools','⚖':'balance','⛓':'link','🧰':'tools','🧲':'magnet','🔬':'science','🔭':'telescope','📡':'wifi','💉':'medical','💊':'medicine','🩺':'doctor','🛗':'elevator','🪞':'mirror','🛏':'sleep','🪑':'chair','🚽':'toilet','🚿':'shower','🛁':'bath','🧹':'clean','🧼':'soap','🏧':'atm','♿':'accessibility','🚻':'restroom','🛂':'passport','🛄':'baggage','🚸':'children','🚳':'no bikes','🚭':'no smoking','📵':'no phone','🔞':'adult','↕':'up down','↔':'left right','🔃':'refresh','🔚':'end','🔛':'on','🎦':'cinema','📳':'vibrate','🟰':'equals','♾':'infinity','💱':'currency','💲':'money','⚕':'medical','🔱':'trident','📛':'badge','🔰':'beginner','⭕':'circle','©':'copyright','®':'registered','™':'trademark','🔟':'ten','🔠':'uppercase','🔡':'lowercase','🔣':'symbols','🔤':'letters','🅰':'a','🆎':'ab','🅱':'b','🆑':'clear','🆖':'ng','🅾':'o','🟠':'orange','🟡':'yellow','🔵':'blue','🟣':'purple','🟤':'brown','⚫':'black','⬛':'black','⬜':'white','🔶':'diamond','🔷':'diamond','🔺':'up','🔻':'down','💠':'diamond','🔘':'radio','⚽':'football','🏀':'basketball','🎸':'music','🧯':'extinguisher','📏':'ruler','🧪':'test','🧬':'dna','🛋':'sofa','🧴':'lotion','🪧':'sign','🚮':'trash','🚰':'water','🚹':'men','🚺':'women','🚼':'baby','🚾':'toilet','🛃':'customs','🛅':'luggage'};
+const NUMWORD = { zero: '0', one: '1', two: '2', three: '3', four: '4',
+  five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+  eleven: '11', twelve: '12', thirteen: '13', fourteen: '14',
+  fifteen: '15', sixteen: '16', seventeen: '17', eighteen: '18',
+  nineteen: '19', twenty: '20', thirty: '30', forty: '40', fifty: '50',
+  sixty: '60', seventy: '70', eighty: '80', ninety: '90', first: '1',
+  second: '2', third: '3', fourth: '4', fifth: '5', sixth: '6',
+  seventh: '7', eighth: '8', ninth: '9', tenth: '10', eleventh: '11',
+  twelfth: '12', thirteenth: '13', fourteenth: '14', fifteenth: '15',
+  sixteenth: '16', seventeenth: '17', eighteenth: '18',
+  nineteenth: '19', twentieth: '20' };
+const DROPWORD = new Set(['percent', 'rupee', 'rupees', 'dollar', 'dollars',
+  'rs', 'inr', 'usd', 'euro', 'euros', 'pound', 'pounds', 'yen', 'yuan']);
+function normWords(v) {
+  // Guard first: most labels have none of these, split/map per label
+  // would tax the hot path norm's cache exists to avoid.
+  if (!/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?|yen|yuan)\b|\d+(?:st|nd|rd|th)\b/.test(v))
+    return v;
+  const toks = v.split(' ').map((t) => NUMWORD[t] ||
+    t.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1'));
+  const kept = toks.filter((t) => !DROPWORD.has(t));
+  return (kept.length ? kept : toks).join(' ');
+}
 const norm = (s) => {
   const key = String(s ?? '');
   let v = normCache.get(key);
@@ -24,13 +47,14 @@ const norm = (s) => {
       for (const k of normCache.keys()) { normCache.delete(k);
         if (normCache.size <= 2048) break; }
     v = GLYPH[key.trim().replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')] ||
-      key.toLowerCase().normalize('NFKC').normalize('NFD')
+      normWords(key.toLowerCase().normalize('NFKC').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
       .replace(/ø/g, 'o').replace(/đ/g, 'd').replace(/ł/g, 'l')
       .replace(/þ/g, 'th').replace(/ð/g, 'd').replace(/ħ/g, 'h')
+      .replace(/(\p{L})['’](\p{L})/gu, '$1$2')
       .replace(/ŧ/g, 't').replace(/ı/g, 'i').replace(/ŋ/g, 'n')
-      .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
     normCache.set(key, v);
   }
   return v;
@@ -63,19 +87,56 @@ const SYN = { star: 'favorite', stars: 'favorite', favourite: 'favorite',
   account: 'profile', user: 'profile', find: 'search', pencil: 'edit',
   cross: 'close', photo: 'camera', directory: 'folder',
   document: 'file', printer: 'print', eye: 'show', options: 'more',
-  forward: 'next','log in':'sign in',login:'sign in','log out':'sign out',logout:'sign out',register:'sign up','create account':'sign up',okay:'ok',confirm:'ok',done:'check',cancel:'close',remove:'delete',modify:'edit',create:'add',new:'add',purchase:'checkout',buy:'checkout',pay:'checkout',reserve:'book',continue:'next',back:'previous','try again':'retry',expand:'show more',collapse:'show less',accept:'agree',reject:'decline',allow:'yes',submit:'send',copy:'paste',homepage:'home',phone:'call',like:'favorite',erase:'delete',lookup:'search',exit:'close',launch:'open',start:'play',hold:'pause',halt:'stop',alerts:'notifications',alert:'notifications',support:'help',sound:'volume',silence:'mute',magnify:'zoom in',duplicate:'copy',revert:'undo','place order':'checkout','shopping cart':'cart','my account':'profile','main page':'home',insert:'add',change:'edit',return:'back' };
-function scoreNormed(c, q, words) {
+  forward: 'next','log in':'sign in',login:'sign in','log out':'sign out',logout:'sign out',register:'sign up','create account':'sign up',okay:'ok',confirm:'ok',done:'check',cancel:'close',remove:'delete',modify:'edit',create:'add',new:'add',purchase:'checkout',buy:'checkout',pay:'checkout',reserve:'book',continue:'next',back:'previous','try again':'retry',expand:'show more',collapse:'show less',accept:'agree',reject:'decline',allow:'yes',submit:'send',copy:'paste',homepage:'home',phone:'call',like:'favorite',erase:'delete',lookup:'search',exit:'close',launch:'open',start:'play',hold:'pause',halt:'stop',alerts:'notifications',alert:'notifications',support:'help',sound:'volume',silence:'mute',magnify:'zoom in',duplicate:'copy',revert:'undo','place order':'checkout','shopping cart':'cart','my account':'profile','main page':'home',insert:'add',change:'edit',return:'back', follow: 'subscribe', unfollow: 'unsubscribe', bag: 'cart',
+  recent: 'history', overview: 'dashboard', compose: 'write',
+  respond: 'reply', attachment: 'attach', import: 'upload',
+  export: 'download', faq: 'help', about: 'info', information: 'info',
+  config: 'settings', prefs: 'settings', app: 'application',
+  pic: 'picture', image: 'photo', vid: 'video', doc: 'document',
+  msg: 'messages', notif: 'notifications', fav: 'favorite',
+  'wi fi': 'wifi', 'e mail': 'email', directions: 'map', maps: 'map',
+  forecast: 'weather', alarm: 'timer', gps: 'location',
+  wireless: 'wifi', speaker: 'audio', voice: 'microphone',
+  drafts: 'draft', junk: 'spam', starred: 'favorite', tags: 'labels',
+  category: 'categories', playlist: 'playlists', 'up next': 'queue',
+  random: 'shuffle', loop: 'repeat', resume: 'play', skip: 'next',
+  offer: 'discount', promo: 'coupon', cost: 'price', reviews: 'rating',
+  comments: 'comment', flag: 'report', ban: 'block', dismiss: 'close',
+  permit: 'allow', deny: 'decline', 'turn on': 'enable',
+  'turn off': 'disable', yeah: 'yes', nope: 'no', 'look up': 'search',
+  locate: 'search', explore: 'browse', collection: 'library',
+  main: 'home', me: 'profile', billing: 'payment', delivery: 'shipping',
+  purchases: 'orders', voucher: 'gift card', proceed: 'continue',
+  finish: 'check', complete: 'check', apply: 'save', choose: 'select',
+  pick: 'select', 'see all': 'show all', 'view all': 'show all',
+  'load more': 'show more', 'read more': 'show more', less: 'show less',
+  shrink: 'zoom out', get: 'install', upgrade: 'update', store: 'shop',
+  stick: 'pin', bookmarks: 'saved', bookmark: 'saved', wishlist: 'saved',
+  sent: 'outbox', cant: 'cannot', wont: 'will not', dont: 'do not',
+  isnt: 'is not', arent: 'are not', didnt: 'did not', doesnt: 'does not',
+  havent: 'have not', hasnt: 'has not', couldnt: 'could not',
+  shouldnt: 'should not', wouldnt: 'would not', gonna: 'going to',
+  wanna: 'want to', gotta: 'have to', kinda: 'kind of',
+  sorta: 'sort of', dunno: 'do not know', gimme: 'give me',
+  lemme: 'let me', outta: 'out of' };
+function scoreNormed(c, q, words, qFlat, qSyn) {
   if (!c || !q) return 0;
   if (c === q) return 100;
   // Whole-label synonyms: the \u2605 button is "favorite", people say
   // "star"; \ud83d\udd14 is "notifications", people say "notification". 90 sits
   // under exact/prefix so a real "Star" still beats the \u2605 beside it.
-  if (SYN[c] === q || SYN[q] === c ||
-      (SYN[c] && SYN[c] === SYN[q])) return 90;
+  if (qSyn === undefined) qSyn = SYN[q];
+  if (SYN[c] === q || qSyn === c ||
+      (SYN[c] && SYN[c] === qSyn)) return 90;
+  if (qFlat === undefined) qFlat = q.replace(/ /g, '');
+  // Shorter than the spaceless query, no band can hit (prefix/word/all-
+  // words need every query char, spaceless needs qFlat): most controls
+  // on a rich page die here instead of scanning wordHit per word.
+  if (c.length < qFlat.length) return 0;
   // Spaceless compare only when a space exists: two replaces per control
   // on every match was the hot path for single-word labels.
   if ((c.includes(' ') || q.includes(' ')) &&
-      c.replace(/ /g, '') === q.replace(/ /g, '')) return 98; // fullscreen = full screen
+      c.replace(/ /g, '') === qFlat) return 98; // fullscreen = full screen
   const pen = Math.min(9, (c.length - q.length) / 12);
   if (c.startsWith(q) && bound(c, q.length)) return 84 - pen;
   if (wordHit(c, q)) return 72 - pen;
@@ -93,6 +154,7 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
   const q = norm(label); // norm the query once, not once per control
   const qWords = q.includes(' ')
     ? q.split(' ').sort((a, b) => b.length - a.length) : null;
+  const qFlat = q.replace(/ /g, ''), qSyn = SYN[q];
   const raw = String(label).trim().toLowerCase();
   // Single pass, no filter/map/sort arrays: this runs on every
   // click_named over the whole controls list. Stable order kept by
@@ -103,7 +165,7 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
     // click a corner or error downstream instead of saying not found.
     if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) ||
         !(c.at == null || (now - c.at <= maxAge && c.at - now <= 5000))) continue;
-    const s = scoreNormed(norm(c.label), q, qWords);
+    const s = scoreNormed(norm(c.label), q, qWords, qFlat, qSyn);
     if (s < 42) continue;
     const x = { c, s };
     // "Settings" vs "Settings…" both norm to the query; raw exact wins.
@@ -304,6 +366,36 @@ function regions(layout, wa) {
     bottom_centre: 'bottom_center', bottom_middle: 'bottom_center',
     left_centre: 'left_center', left_middle: 'left_center',
     right_centre: 'right_center', right_middle: 'right_center',
+    // "leftmost third" / "split screen left" / "left edge" / "pip" /
+    // "upper third" / "first column" / "vertical split" / "main left"
+    // / "center 50%" said plainly (all platforms, same aliases).
+    leftmost_third: 'left_third', rightmost_third: 'right_third',
+    split_screen_left: 'left', split_screen_right: 'right',
+    half_screen_left: 'left', half_screen_right: 'right',
+    quarter_screen_top_left: 'top_left',
+    quarter_screen_top_right: 'top_right',
+    quarter_screen_bottom_left: 'bottom_left',
+    quarter_screen_bottom_right: 'bottom_right',
+    left_edge: 'left', right_edge: 'right', top_edge: 'top',
+    bottom_edge: 'bottom', upper_third: 'top_third',
+    lower_third: 'bottom_third', middle_row: 'middle_third',
+    center_row: 'middle_third', centre_row: 'middle_third',
+    first_column: 'left_third', second_column: 'center_third',
+    third_column: 'right_third', first_row: 'top_third',
+    second_row: 'middle_third', third_row: 'bottom_third',
+    grid_2x2: 'quadrants', four_corners: 'quadrants', columns: 'thirds',
+    vertical_split: 'halves', horizontal_split: 'rows',
+    split_vertically: 'halves', split_horizontally: 'rows',
+    left_and_right: 'halves', top_and_bottom: 'rows',
+    main_left: 'left_two_thirds', main_right: 'right_two_thirds',
+    big_left: 'left_two_thirds', big_right: 'right_two_thirds',
+    small_left: 'left_third', small_right: 'right_third',
+    'center_50%': 'center', 'middle_50%': 'center', 'centre_50%': 'center',
+    center_half_width: 'center', half_width_center: 'center',
+    full_height_left: 'left', full_height_right: 'right',
+    full_width_top: 'top', full_width_bottom: 'bottom',
+    picture_in_picture: 'pip', small_corner: 'pip',
+    bottom_right_small: 'pip',
     }[layout] || layout;
   // "left 40%" / "right 60 percent" / "left 1/4" is how people split
   // an ultrawide; rejecting it burned a turn teaching thirds.
@@ -312,7 +404,10 @@ function regions(layout, wa) {
     (() => { const m =
         layout.match(/^(\d{1,3})(%|_percent)_(left|right|top|bottom)$/);
         return m && [m[0], m[3], m[1], m[2]]; })();
-  const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/);
+  const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/) ||
+    // "3/4 left" is the same split said fraction-first (like 50% left).
+    (() => { const m = layout.match(/^(\d)\/(\d)_(left|right|top|bottom)$/);
+      return m && [m[0], m[3], m[1], m[2]]; })();
   const share = pct ? +pct[2] / 100
     : frac && +frac[3] > 0 ? +frac[2] / +frac[3] : null;
   if (share != null) {
@@ -354,6 +449,10 @@ function regions(layout, wa) {
     bottom_third: [[wa.x, wa.y + 2 * th, wa.width, wa.height - 2 * th]],
     top_two_thirds: [[wa.x, wa.y, wa.width, 2 * th]],
     bottom_two_thirds: [[wa.x, wa.y + th, wa.width, wa.height - th]],
+    // Picture-in-picture: quarter-size, bottom-right corner.
+    pip: [[wa.x + wa.width - Math.floor(wa.width / 4),
+      wa.y + wa.height - Math.floor(wa.height / 4),
+      Math.floor(wa.width / 4), Math.floor(wa.height / 4)]],
     // Centered half-size window (Rectangle-style "center").
     center: [[wa.x + Math.floor(hw / 2), wa.y + Math.floor(hh / 2),
       hw, hh]],
@@ -493,6 +592,21 @@ function webUrl(text) {
   if (wrap[t[0]] && t.endsWith(wrap[t[0]]) && t.length > 2)
     t = t.slice(1, -1).trim();
   t = t.replace(/[,;]+$/, '');
+  // Spoken URL: "example dot com" / "google dot com slash search" /
+  // "example . com" is how it is said out loud. Spaced dots only when
+  // the tail is a real TLD, or "hello. world" becomes a fake host.
+  if (/\s/.test(t)) {
+    const spoken = t.replace(/\s+dot\s+/gi, '.')
+      .replace(/\s+slash\s+/gi, '/');
+    const collapsed = spoken.replace(/\s*\.\s+/g, '.')
+      .replace(/\s+\.\s*/g, '.');
+    const host = collapsed.split(/[/?#]/)[0];
+    const tld = (host.split('.').pop() || '').toLowerCase();
+    if (!/\s/.test(host) && host.includes('.') &&
+        (/\s+dot\s+/i.test(t) && /^[a-z]{2,}$/.test(tld) ||
+        /^(?:[a-z]{2}|com|net|org|edu|gov|mil|int|info|biz|name|pro|museum|travel|asia|mobi|tel|app|dev|page|site|online|tech|xyz|store|shop|cloud|blog|news|art|live|media|network|services|solutions|space|studio|systems|today|tools|video|website|wiki|zone|academy|center|city|clinic|codes|coffee|community|company|digital|email|group|life|photography|agency)$/.test(tld)))
+      t = collapsed;
+  }
   // A space in the path ("example.com/my file") is a typed URL, not a
   // bad host; a space before the first /?# means two words, refused.
   if (/\s/.test(t)) {
@@ -560,6 +674,15 @@ function webUrl(text) {
           l.startsWith('-') || l.endsWith('-'))))
       return null;
     if (!(u.protocol === 'http:' || u.protocol === 'https:') || !u.hostname) return null;
+    // Reserved names can never resolve (.invalid/.example, RFC 2606) and
+    // .onion needs Tor this browser does not have: honest null beats
+    // "opening" a page that only fails. A 1-letter TLD is not a TLD.
+    // .test is local dev (Valet etc.): plain http like .local.
+    const labels = u.hostname.replace(/\.$/, '').split('.');
+    const tld = labels[labels.length - 1].toLowerCase();
+    if (labels.length > 1 && (tld === 'invalid' || tld === 'example' ||
+        tld === 'onion' || /^[a-z]$/.test(tld))) return null;
+    if (!hasScheme && tld === 'test') u.protocol = 'http:';
     if (!hasScheme && u.protocol === 'https:') {
       // URL normalises integer/hex IPs ("2130706433" -> 127.0.0.1) the
       // regex above cannot see; a private address is plain http, and so
@@ -653,7 +776,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]/gu,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
+const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]/gu,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket','🛡':'security','🧩':'extensions','🎯':'target','🆓':'free','🔝':'top','🔜':'soon','🆙':'up','🆒':'cool','🆔':'id','🅿':'parking','🆘':'sos','🆚':'versus','🏢':'office','🏫':'school','🏥':'hospital','🏨':'hotel','🏪':'store','🚗':'car','🚕':'taxi','🚌':'bus','🚆':'train','🚀':'launch','🚲':'bike','🏃':'run','🍔':'food','☕':'coffee','🎂':'birthday','🎉':'celebrate','🎮':'games','🎲':'random','🔦':'flashlight','🪙':'coin','💵':'cash','📬':'mailbox','🗳':'vote','🖌':'paint','📇':'contacts','🖇':'attach','🗃':'archive','🗄':'archive','🔨':'tools','⚖':'balance','⛓':'link','🧰':'tools','🧲':'magnet','🔬':'science','🔭':'telescope','📡':'wifi','💉':'medical','💊':'medicine','🩺':'doctor','🛗':'elevator','🪞':'mirror','🛏':'sleep','🪑':'chair','🚽':'toilet','🚿':'shower','🛁':'bath','🧹':'clean','🧼':'soap','🏧':'atm','♿':'accessibility','🚻':'restroom','🛂':'passport','🛄':'baggage','🚸':'children','🚳':'no bikes','🚭':'no smoking','📵':'no phone','🔞':'adult','↕':'up down','↔':'left right','🔃':'refresh','🔚':'end','🔛':'on','🎦':'cinema','📳':'vibrate','🟰':'equals','♾':'infinity','💱':'currency','💲':'money','⚕':'medical','🔱':'trident','📛':'badge','🔰':'beginner','⭕':'circle','©':'copyright','®':'registered','™':'trademark','🔟':'ten','🔠':'uppercase','🔡':'lowercase','🔣':'symbols','🔤':'letters','🅰':'a','🆎':'ab','🅱':'b','🆑':'clear','🆖':'ng','🅾':'o','🟠':'orange','🟡':'yellow','🔵':'blue','🟣':'purple','🟤':'brown','⚫':'black','⬛':'black','⬜':'white','🔶':'diamond','🔷':'diamond','🔺':'up','🔻':'down','💠':'diamond','🔘':'radio','⚽':'football','🏀':'basketball','🎸':'music','🧯':'extinguisher','📏':'ruler','🧪':'test','🧬':'dna','🛋':'sofa','🧴':'lotion','🪧':'sign','🚮':'trash','🚰':'water','🚹':'men','🚺':'women','🚼':'baby','🚾':'toilet','🛃':'customs','🛅':'luggage'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/(\\p{L})['’](\\p{L})/gu,'$1$2').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim().split(' ').map(t=>({zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',seventeen:'17',eighteen:'18',nineteen:'19',twenty:'20',thirty:'30',forty:'40',fifty:'50',sixty:'60',seventy:'70',eighty:'80',ninety:'90',first:'1',second:'2',third:'3',fourth:'4',fifth:'5',sixth:'6',seventh:'7',eighth:'8',ninth:'9',tenth:'10',eleventh:'11',twelfth:'12',thirteenth:'13',fourteenth:'14',fifteenth:'15',sixteenth:'16',seventeenth:'17',eighteenth:'18',nineteenth:'19',twentieth:'20'})[t]||t.replace(/^(\\d+)(?:st|nd|rd|th)$/,'$1')).filter((t,i,a)=>a.length<2||!/^(percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?|yen|yuan)$/.test(t)).join(' ')};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}
@@ -666,9 +789,10 @@ function browserClickJs(label) {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
   const wFlat=w.replace(/ /g,'');
-  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'favorite',mic:'microphone',notification:'notifications',message:'messages',setting:'settings',trash:'delete',bin:'delete',gear:'settings',preferences:'settings',house:'home',plus:'add',basket:'cart',bell:'notifications',mail:'email',prev:'previous',reload:'refresh',hamburger:'menu',chat:'messages',account:'profile',user:'profile',find:'search',pencil:'edit',cross:'close',photo:'camera',directory:'folder',document:'file',printer:'print',eye:'show',options:'more',forward:'next','log in':'sign in',login:'sign in','log out':'sign out',logout:'sign out',register:'sign up','create account':'sign up',okay:'ok',confirm:'ok',done:'check',cancel:'close',remove:'delete',modify:'edit',create:'add',new:'add',purchase:'checkout',buy:'checkout',pay:'checkout',reserve:'book',continue:'next',back:'previous','try again':'retry',expand:'show more',collapse:'show less',accept:'agree',reject:'decline',allow:'yes',submit:'send',copy:'paste',homepage:'home',phone:'call',like:'favorite',erase:'delete',lookup:'search',exit:'close',launch:'open',start:'play',hold:'pause',halt:'stop',alerts:'notifications',alert:'notifications',support:'help',sound:'volume',silence:'mute',magnify:'zoom in',duplicate:'copy',revert:'undo','place order':'checkout','shopping cart':'cart','my account':'profile','main page':'home',insert:'add',change:'edit',return:'back'};
+  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'favorite',mic:'microphone',notification:'notifications',message:'messages',setting:'settings',trash:'delete',bin:'delete',gear:'settings',preferences:'settings',house:'home',plus:'add',basket:'cart',bell:'notifications',mail:'email',prev:'previous',reload:'refresh',hamburger:'menu',chat:'messages',account:'profile',user:'profile',find:'search',pencil:'edit',cross:'close',photo:'camera',directory:'folder',document:'file',printer:'print',eye:'show',options:'more',forward:'next','log in':'sign in',login:'sign in','log out':'sign out',logout:'sign out',register:'sign up','create account':'sign up',okay:'ok',confirm:'ok',done:'check',cancel:'close',remove:'delete',modify:'edit',create:'add',new:'add',purchase:'checkout',buy:'checkout',pay:'checkout',reserve:'book',continue:'next',back:'previous','try again':'retry',expand:'show more',collapse:'show less',accept:'agree',reject:'decline',allow:'yes',submit:'send',copy:'paste',homepage:'home',phone:'call',like:'favorite',erase:'delete',lookup:'search',exit:'close',launch:'open',start:'play',hold:'pause',halt:'stop',alerts:'notifications',alert:'notifications',support:'help',sound:'volume',silence:'mute',magnify:'zoom in',duplicate:'copy',revert:'undo','place order':'checkout','shopping cart':'cart','my account':'profile','main page':'home',insert:'add',change:'edit',return:'back',follow: 'subscribe',unfollow: 'unsubscribe',bag: 'cart',recent: 'history',overview: 'dashboard',compose: 'write',respond: 'reply',attachment: 'attach',import: 'upload',export: 'download',faq: 'help',about: 'info',information: 'info',config: 'settings',prefs: 'settings',app: 'application',pic: 'picture',image: 'photo',vid: 'video',doc: 'document',msg: 'messages',notif: 'notifications',fav: 'favorite','wi fi': 'wifi','e mail': 'email',directions: 'map',maps: 'map',forecast: 'weather',alarm: 'timer',gps: 'location',wireless: 'wifi',speaker: 'audio',voice: 'microphone',drafts: 'draft',junk: 'spam',starred: 'favorite',tags: 'labels',category: 'categories',playlist: 'playlists','up next': 'queue',random: 'shuffle',loop: 'repeat',resume: 'play',skip: 'next',offer: 'discount',promo: 'coupon',cost: 'price',reviews: 'rating',comments: 'comment',flag: 'report',ban: 'block',dismiss: 'close',permit: 'allow',deny: 'decline','turn on': 'enable','turn off': 'disable',yeah: 'yes',nope: 'no','look up': 'search',locate: 'search',explore: 'browse',collection: 'library',main: 'home',me: 'profile',billing: 'payment',delivery: 'shipping',purchases: 'orders',voucher: 'gift card',proceed: 'continue',finish: 'check',complete: 'check',apply: 'save',choose: 'select',pick: 'select','see all': 'show all','view all': 'show all','load more': 'show more','read more': 'show more',less: 'show less',shrink: 'zoom out',get: 'install',upgrade: 'update',store: 'shop',stick: 'pin',bookmarks: 'saved',bookmark: 'saved',wishlist: 'saved',sent: 'outbox',cant: 'cannot',wont: 'will not',dont: 'do not',isnt: 'is not',arent: 'are not',didnt: 'did not',doesnt: 'does not',havent: 'have not',hasnt: 'has not',couldnt: 'could not',shouldnt: 'should not',wouldnt: 'would not',gonna: 'going to',wanna: 'want to',gotta: 'have to',kinda: 'kind of',sorta: 'sort of',dunno: 'do not know',gimme: 'give me',lemme: 'let me',outta: 'out of'};
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(SYN[c]===w||SYN[w]===c||(SYN[c]&&SYN[c]===SYN[w]))return 90;
+    if(c.length<wFlat.length)return 0;
     if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
@@ -915,9 +1039,14 @@ function browserTypeJs(field, text) {
     // tomorrow" is how people say a date out loud, like "tomorrow".
     const relDate=rel.replace(/\\s+\\d{1,2}[:.]\\d{2}\\s*(am|pm)?$/,'');
     const relM=relDate.match(/^(?:in (\\d{1,3}) days?|(\\d{1,3}) days? ago)$/);
+    // "next week" / "in 2 weeks" / "2 weeks ago" / "next month" too.
+    const relW=relDate.match(/^(?:in (\\d{1,2}) weeks?|(\\d{1,2}) weeks? ago)$/);
+    const relExtra=relDate==='next week'?7:relDate==='last week'?-7
+      :relDate==='next month'?30:relDate==='last month'?-30
+      :relW?(relW[1]!=null?+relW[1]*7:-+relW[2]*7):null;
     const relDay=relDate.match(/^(?:next |this |on )?(sun|sunday|mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)$/);
     const relD={today:0,tomorrow:1,yesterday:-1,'day after tomorrow':2}[relDate]
-      ??(relM?(relM[1]!=null?+relM[1]:-+relM[2]):null);
+      ??(relM?(relM[1]!=null?+relM[1]:-+relM[2]):relExtra);
     const relIso=relD!=null||relDay?(()=>{const t2=new Date();
       if(relDay){const want={sun:0,sunday:0,mon:1,monday:1,tue:2,tues:2,
           tuesday:2,wed:3,wednesday:3,thu:4,thur:4,thurs:4,thursday:4,
@@ -1009,13 +1138,25 @@ function browserTypeJs(field, text) {
       if(fr&&+fr[2])return String(Math.round(+fr[1]/+fr[2]*1e6)/1e6);
       // "fifty" / "two thousand" / "five hundred": said, not typed.
       const wn=(()=>{const W={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
-        const toks=s.toLowerCase().replace(/-/g,' ').split(/\\s+/).filter(x=>x&&x!=='and');
+        let toks=s.toLowerCase().replace(/-/g,' ').split(/\\s+/).filter(x=>x&&x!=='and');
+        // "a hundred" / "minus five" / "fifty percent" / "500 rupees"
+        // / "two point five" said out loud.
+        let sign=1;
+        if(toks[0]==='minus'||toks[0]==='negative'){sign=-1;toks=toks.slice(1);}
+        toks=toks.filter(x=>!/^(percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?)$/.test(x));
+        const dot=toks.indexOf('point');
+        const fracToks=dot>=0?toks.slice(dot+1):[];
+        if(dot>=0)toks=toks.slice(0,dot);
+        if((toks[0]==='a'||toks[0]==='an')&&toks.length>1)toks[0]='one';
         if(!toks.length||!toks.every(x=>W[x]!=null||/^(hundred|thousand|lakh|crore|million|billion)$/.test(x)))return null;
         let total=0,cur=0;
         for(const x of toks){if(W[x]!=null)cur+=W[x];
           else if(x==='hundred')cur=(cur||1)*100;
           else{total+=(cur||1)*{thousand:1e3,lakh:1e5,million:1e6,crore:1e7,billion:1e9}[x];cur=0;}}
-        return String(total+cur);})();
+        let out=total+cur;
+        if(fracToks.length){if(!fracToks.every(x=>W[x]!=null&&W[x]<10))return null;
+          out+=+('0.'+fracToks.map(x=>W[x]).join(''));}
+        return String(sign*out);})();
       if(wn!=null)return wn;
       if(mag){const mult={lakh:1e5,lakhs:1e5,crore:1e7,crores:1e7,k:1e3,
           thousand:1e3,million:1e6,billion:1e9}[mag[2].toLowerCase()];
@@ -1027,7 +1168,8 @@ function browserTypeJs(field, text) {
       s=s.replace(/[₹$€£¥,\\s()]/g,'');
       return neg&&s&&!s.startsWith('-')?'-'+s:s;})();
     const urlConv=(()=>{const s=text.trim()
-      .replace(/\\s+dot\\s+/gi,'.').replace(/\\s+/g,'');
+      .replace(/\\s+dot\\s+/gi,'.').replace(/\\s+slash\\s+/gi,'/')
+      .replace(/\\s+/g,'');
       if(/^https?:\\/\\//i.test(s))return s;
       if(/^localhost([:\\/?#]|$)/i.test(s))return 'http://'+s;
       return /^[^\\s]+\\.[^\\s]+$/.test(s)?'https://'+s:null;})();

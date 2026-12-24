@@ -62,6 +62,10 @@ enum Schedules {
         case onceDay(day: Int, hour: Int, minute: Int)
         case monthly(dom: Int, hour: Int, minute: Int)
         case everyDays(n: Int, hour: Int, minute: Int)
+        case monthlyDay(nth: Int, day: Int, hour: Int, minute: Int)
+        case yearly(month: Int, dom: Int, hour: Int, minute: Int)
+        case onceDate(year: Int, month: Int, dom: Int, hour: Int, minute: Int)
+        case onceIn(days: Int, months: Int, hour: Int, minute: Int)
     }
 
     static func parse(_ text: String) -> Spec? {
@@ -78,6 +82,34 @@ enum Schedules {
         }
         // "after 30 minutes" is "in 30m" (JS parity).
         if parts.first == "after" { parts[0] = "in" }
+        // "each day 9am" / "each monday" is every- (JS parity).
+        if parts.first == "each" { parts[0] = "every" }
+        // "every alternate day 9am" / "every second day" = every 2 days.
+        if parts.count >= 3, parts[0] == "every",
+           ["alternate", "second"].contains(parts[1]), parts[2] == "day" {
+            parts = parts.count == 3 ? ["every", "2d"]
+                : ["every", "2", "days"] + Array(parts.dropFirst(3))
+        }
+        if parts.first == "alternate",
+           parts.count >= 2, ["day", "days"].contains(parts[1]) {
+            parts = ["every", "2", "days"] + Array(parts.dropFirst(2))
+        }
+        // "end of month" / "start of month" / bare "last day 9am".
+        if Array(parts.prefix(3)) == ["end", "of", "month"] {
+            parts = ["last", "day", "of", "month"] + Array(parts.dropFirst(3))
+        }
+        if Array(parts.prefix(4)) == ["end", "of", "the", "month"] {
+            parts = ["last", "day", "of", "month"] + Array(parts.dropFirst(4))
+        }
+        if Array(parts.prefix(3)) == ["start", "of", "month"] {
+            parts = ["monthly", "on", "1st"] + Array(parts.dropFirst(3))
+        }
+        if Array(parts.prefix(4)) == ["start", "of", "the", "month"] {
+            parts = ["monthly", "on", "1st"] + Array(parts.dropFirst(4))
+        }
+        if Array(parts.prefix(2)) == ["last", "day"], parts.count == 3 {
+            parts = ["last", "day", "of", "month", parts[2]]
+        }
         // "in two hours" / "daily nine am" / "mondays 9am" (JS parity).
         let wordNums = ["one": "1", "two": "2", "three": "3", "four": "4",
                         "five": "5", "six": "6", "seven": "7", "eight": "8",
@@ -181,6 +213,16 @@ enum Schedules {
         }
         if parts.count == 3, parts[1] == "every", parts[2] == "day" {
             parts = ["daily", parts[0]]
+        }
+        // "mornings 9am" / "daily morning 9": daypart says am/pm.
+        if parts.count == 2 || parts.count == 3,
+           let when = daypartTime[parts[parts.count - 2]],
+           parts.count == 2 || parts[0] == "daily" {
+            var t = parts[parts.count - 1]
+            if !t.hasSuffix("am"), !t.hasSuffix("pm") {
+                t += when.hasSuffix("am") ? "am" : "pm"
+            }
+            parts = ["daily", t]
         }
         // "tomorrow morning" / "every evening" / "weekday mornings":
         // morning 9, afternoon 2, evening 6, night 9 (JS parity).
@@ -329,6 +371,13 @@ enum Schedules {
                 if rest.count >= 3, rest[0] == "on", rest[1] == "the" {
                     dom = Int(rest[2].filter { $0.isNumber }) ?? 0
                     rest.removeFirst(3)
+                } else if rest.count == 2,
+                          ["st", "nd", "rd", "th"].contains(
+                            String(rest[0].suffix(2))),
+                          let n = Int(rest[0].filter { $0.isNumber }) {
+                    // "monthly 15th 9am" (JS parity).
+                    dom = n
+                    rest.removeFirst()
                 }
                 if rest.count == 1, (1...31).contains(dom),
                    let (hour, minute) = time(rest[0]) {
@@ -339,6 +388,93 @@ enum Schedules {
                     return nil
                 }
             }
+        }
+        // Bare "15th 9am" / "every 15th 9am" is monthly (JS parity).
+        do {
+            var rest = parts
+            if rest.first == "every" { rest.removeFirst() }
+            if rest.count == 2,
+               ["st", "nd", "rd", "th"].contains(String(rest[0].suffix(2))),
+               let dom = Int(rest[0].filter { $0.isNumber }),
+               (1...31).contains(dom), let (hour, minute) = time(rest[1]) {
+                return .monthly(dom: dom, hour: hour, minute: minute)
+            }
+        }
+        // "first monday of month 9am" / "last friday 9am" (JS parity).
+        do {
+            var rest = parts
+            if Array(rest.prefix(2)) == ["every", "month"]
+                || rest.first == "monthly" {
+                rest = Array(rest.dropFirst(rest.first == "monthly" ? 1 : 2))
+            }
+            if rest.first == "every" { rest.removeFirst() }
+            let nthMap = ["first": 1, "1st": 1, "second": 2, "2nd": 2,
+                          "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+                          "fifth": 5, "5th": 5, "last": -1]
+            let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
+                          "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
+                          "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
+                          "thursday": 5, "fri": 6, "friday": 6,
+                          "sat": 7, "saturday": 7]
+            if rest.count >= 3, let nth = nthMap[rest[0]],
+               let day = dayMap[rest[1]],
+               let (hour, minute) = time(rest.last ?? ""),
+               rest.count == 3
+                || Array(rest[2..<(rest.count - 1)]) == ["of", "month"]
+                || Array(rest[2..<(rest.count - 1)]) == ["of", "the", "month"] {
+                return .monthlyDay(nth: nth, day: day,
+                                   hour: hour, minute: minute)
+            }
+        }
+        // "jan 1 9am" / "25 dec 9am" / "yearly dec 25" (JS parity).
+        do {
+            var rest = parts
+            if rest.first == "yearly" { rest.removeFirst() }
+            if Array(rest.prefix(2)) == ["every", "year"] {
+                rest = Array(rest.dropFirst(2))
+            }
+            if rest.first == "on" { rest.removeFirst() }
+            let months = ["jan": 1, "january": 1, "feb": 2, "february": 2,
+                          "mar": 3, "march": 3, "apr": 4, "april": 4,
+                          "may": 5, "jun": 6, "june": 6, "jul": 7,
+                          "july": 7, "aug": 8, "august": 8, "sep": 9,
+                          "sept": 9, "september": 9, "oct": 10,
+                          "october": 10, "nov": 11, "november": 11,
+                          "dec": 12, "december": 12]
+            let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+            if rest.count == 3, let (hour, minute) = time(rest[2]) {
+                let domOf = { (v: String) in
+                    Int(v.filter { $0.isNumber }) }
+                if let month = months[rest[0]], let dom = domOf(rest[1]),
+                   (1...maxDom[month - 1]).contains(dom) {
+                    return .yearly(month: month, dom: dom,
+                                   hour: hour, minute: minute)
+                }
+                if let month = months[rest[1]], let dom = domOf(rest[0]),
+                   (1...maxDom[month - 1]).contains(dom) {
+                    return .yearly(month: month, dom: dom,
+                                   hour: hour, minute: minute)
+                }
+            }
+        }
+        // "2026-12-25 9am" dated one-shot; "next week/month 9am".
+        if parts.count == 2 {
+            let bits = parts[0].split(separator: "-").map(String.init)
+            if bits.count == 3, bits[0].count == 4,
+               let y = Int(bits[0]), let month = Int(bits[1]),
+               let dom = Int(bits[2]), (1...12).contains(month),
+               (1...31).contains(dom),
+               let (hour, minute) = time(parts[1]) {
+                return .onceDate(year: y, month: month, dom: dom,
+                                 hour: hour, minute: minute)
+            }
+        }
+        if parts.count == 3, parts[0] == "next",
+           ["week", "month"].contains(parts[1]),
+           let (hour, minute) = time(parts[2]) {
+            return parts[1] == "week"
+                ? .onceIn(days: 7, months: 0, hour: hour, minute: minute)
+                : .onceIn(days: 0, months: 1, hour: hour, minute: minute)
         }
         // "every 2 days 9am" / "every other day 9am": a cadence with a
         // time of day, not every 48h drifting (JS parity).
@@ -499,6 +635,68 @@ enum Schedules {
                 if candidate > from { return candidate }
             }
             return nil
+        case .monthlyDay(let nth, let day, let hour, let minute):
+            let calendar = Calendar.current
+            for i in 0..<4 {
+                guard let base = calendar.date(
+                    byAdding: .month, value: i,
+                    to: calendar.date(from: calendar.dateComponents(
+                        [.year, .month], from: from)) ?? from),
+                      let last = calendar.range(
+                        of: .day, in: .month, for: base)?.count
+                else { return nil }
+                let dom: Int
+                if nth == -1 {
+                    guard let lastDate = calendar.date(
+                        byAdding: .day, value: last - 1, to: base)
+                    else { return nil }
+                    let weekday = calendar.component(.weekday, from: lastDate)
+                    dom = last - ((weekday - day + 7) % 7)
+                } else {
+                    let weekday = calendar.component(.weekday, from: base)
+                    dom = 1 + ((day - weekday + 7) % 7) + (nth - 1) * 7
+                    if dom > last { continue }
+                }
+                guard let date = calendar.date(
+                    byAdding: .day, value: dom - 1, to: base),
+                      let candidate = calendar.date(
+                        bySettingHour: hour, minute: minute, second: 0,
+                        of: date) else { return nil }
+                if candidate > from { return candidate }
+            }
+            return nil
+        case .yearly(let month, let dom, let hour, let minute):
+            let calendar = Calendar.current
+            for i in 0..<3 {
+                let year = calendar.component(.year, from: from) + i
+                guard let base = calendar.date(from: DateComponents(
+                        year: year, month: month, day: 1)),
+                      let last = calendar.range(
+                        of: .day, in: .month, for: base)?.count,
+                      let candidate = calendar.date(from: DateComponents(
+                        year: year, month: month, day: min(dom, last),
+                        hour: hour, minute: minute))
+                else { return nil }
+                if candidate > from { return candidate }
+            }
+            return nil
+        case .onceDate(let year, let month, let dom, let hour, let minute):
+            let calendar = Calendar.current
+            guard let candidate = calendar.date(from: DateComponents(
+                    year: year, month: month, day: dom,
+                    hour: hour, minute: minute)),
+                  calendar.component(.month, from: candidate) == month,
+                  calendar.component(.day, from: candidate) == dom,
+                  candidate > from else { return nil }
+            return candidate
+        case .onceIn(let days, let months, let hour, let minute):
+            let calendar = Calendar.current
+            guard let shifted = calendar.date(
+                    byAdding: months > 0 ? .month : .day,
+                    value: months > 0 ? months : days, to: from)
+            else { return nil }
+            return calendar.date(bySettingHour: hour, minute: minute,
+                                 second: 0, of: shifted)
         case .tomorrow(let hour, let minute):
             let calendar = Calendar.current
             guard let day = calendar.date(byAdding: .day, value: 1,
@@ -604,6 +802,8 @@ enum Schedules {
                 if case .tomorrow = parsed { continue }
                 if case .tonight = parsed { continue }
                 if case .onceDay = parsed { continue }
+                if case .onceDate = parsed { continue }
+                if case .onceIn = parsed { continue }
                 if let next = nextRun(parsed, after: now) {
                     entry.nextAt = ISO8601DateFormatter().string(from: next)
                     kept.append(entry)

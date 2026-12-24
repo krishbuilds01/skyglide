@@ -70,6 +70,75 @@ KEY.calculator = 'XF86Calculator'; KEY.mail = 'XF86Mail';
 KEY.browser = 'XF86WWW'; KEY.search_key = 'XF86Search';
 KEY.favorites = 'XF86Favorites'; KEY.sleep = 'XF86Sleep';
 KEY.numpad_period = 'KP_Decimal'; KEY.kp_period = 'KP_Decimal';
+// XF86 system keys people name (zoom/search/wifi/lock/...): evdev
+// codes from linux/input-event-codes.h, keysyms XF86* standard.
+KEY.zoom_in = 'XF86ZoomIn';
+KEY.zoom_out = 'XF86ZoomOut';
+KEY.zoom_reset = 'XF86ZoomReset';
+KEY.search = 'XF86Search';
+KEY.wake = 'XF86WakeUp';
+KEY.wake_up = 'XF86WakeUp';
+KEY.power = 'XF86PowerOff';
+KEY.eject = 'XF86Eject';
+KEY.open = 'XF86Open';
+KEY.close = 'XF86Close';
+KEY.new = 'XF86New';
+KEY.save = 'XF86Save';
+KEY.undo = 'XF86Undo';
+KEY.redo = 'XF86Redo';
+KEY.cut = 'XF86Cut';
+KEY.copy = 'XF86Copy';
+KEY.paste = 'XF86Paste';
+KEY.wifi = 'XF86WLAN';
+KEY.bluetooth = 'XF86Bluetooth';
+KEY.airplane_mode = 'XF86RFKill';
+KEY.lock = 'XF86ScreenSaver';
+KEY.help = 'Help';
+KEY.find = 'Find';
+KEY.print = 'Print';
+KEY.fullscreen = 'XF86FullScreen';
+KEY.screenshot = 'Print';
+KEY.camera = 'XF86WebCam';
+KEY.display = 'XF86Display';
+KEY.touchpad = 'XF86TouchpadToggle';
+KEY.kbd_brightness_up = 'XF86KbdBrightnessUp';
+KEY.kbd_brightness_down = 'XF86KbdBrightnessDown';
+KEY.rotate = 'XF86RotateWindows';
+KEY.task_view = 'XF86TaskPane';
+KEY.show_desktop = 'XF86TaskPane';
+KEY.documents = 'XF86Documents';
+KEY.music = 'XF86Music';
+KEY.pictures = 'XF86Pictures';
+KEY.video = 'XF86Video';
+KEY.shop = 'XF86Shop';
+KEY.messenger = 'XF86Messenger';
+KEY.news = 'XF86News';
+KEY.suspend = 'XF86Suspend';
+KEY.logout = 'XF86LogOff';
+KEY.terminal = 'XF86Terminal';
+KEY.tools = 'XF86Tools';
+KEY.battery = 'XF86Battery';
+KEY.record = 'XF86AudioRecord';
+KEY.rewind = 'XF86AudioRewind';
+KEY.fast_forward = 'XF86AudioForward';
+KEY.channel_up = 'XF86ChannelUp';
+KEY.channel_down = 'XF86ChannelDown';
+KEY.computer = 'XF86MyComputer';
+KEY.bookmarks = 'XF86Favorites';
+KEY.home_page = 'XF86HomePage';
+KEY.back = 'XF86Back';
+KEY.forward = 'XF86Forward';
+KEY.refresh = 'XF86Reload';
+KEY.stop = 'XF86Stop';
+KEY.exit = 'XF86Exit';
+KEY.edit = 'XF86Edit';
+KEY.cancel = 'XF86Cancel';
+KEY.media = 'XF86AudioMedia';
+KEY.file = 'XF86Explorer';
+KEY.calendar = 'XF86Calendar';
+KEY.emoji = 'XF86EmojiPicker';
+KEY.dictate = 'XF86Dictate';
+KEY.do_not_disturb = 'XF86DoNotDisturb';
 // Shifted symbols are shift+base on a US layout (Mac Keys.shifted parity):
 // xdotool key 'ctrl+!' silently ignores the '!' and presses ctrl alone.
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
@@ -200,13 +269,42 @@ function regions(layout, wa) {
     bottom_centre: 'bottom_center', bottom_middle: 'bottom_center',
     left_centre: 'left_center', left_middle: 'left_center',
     right_centre: 'right_center', right_middle: 'right_center',
+    leftmost_third: 'left_third', rightmost_third: 'right_third',
+    split_screen_left: 'left', split_screen_right: 'right',
+    half_screen_left: 'left', half_screen_right: 'right',
+    quarter_screen_top_left: 'top_left',
+    quarter_screen_top_right: 'top_right',
+    quarter_screen_bottom_left: 'bottom_left',
+    quarter_screen_bottom_right: 'bottom_right',
+    left_edge: 'left', right_edge: 'right', top_edge: 'top',
+    bottom_edge: 'bottom', upper_third: 'top_third',
+    lower_third: 'bottom_third', middle_row: 'middle_third',
+    center_row: 'middle_third', centre_row: 'middle_third',
+    first_column: 'left_third', second_column: 'center_third',
+    third_column: 'right_third', first_row: 'top_third',
+    second_row: 'middle_third', third_row: 'bottom_third',
+    grid_2x2: 'quadrants', four_corners: 'quadrants', columns: 'thirds',
+    vertical_split: 'halves', horizontal_split: 'rows',
+    split_vertically: 'halves', split_horizontally: 'rows',
+    left_and_right: 'halves', top_and_bottom: 'rows',
+    main_left: 'left_two_thirds', main_right: 'right_two_thirds',
+    big_left: 'left_two_thirds', big_right: 'right_two_thirds',
+    small_left: 'left_third', small_right: 'right_third',
+    'center_50%': 'center', 'middle_50%': 'center', 'centre_50%': 'center',
+    center_half_width: 'center', half_width_center: 'center',
+    full_height_left: 'left', full_height_right: 'right',
+    full_width_top: 'top', full_width_bottom: 'bottom',
+    picture_in_picture: 'pip', small_corner: 'pip',
+    bottom_right_small: 'pip',
     }[layout] || layout;
   // "left 40%" / "left 1/4" ultrawide split (perf.js parity).
   const pct = layout.match(/^(left|right|top|bottom)_(\d{1,3})(%|_percent)$/) ||
     (() => { const m =
         layout.match(/^(\d{1,3})(%|_percent)_(left|right|top|bottom)$/);
         return m && [m[0], m[3], m[1], m[2]]; })();
-  const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/);
+  const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/) ||
+    (() => { const m = layout.match(/^(\d)\/(\d)_(left|right|top|bottom)$/);
+      return m && [m[0], m[3], m[1], m[2]]; })();
   const share = pct ? +pct[2] / 100
     : frac && +frac[3] > 0 ? +frac[2] / +frac[3] : null;
   if (share != null) {
@@ -247,6 +345,9 @@ function regions(layout, wa) {
     bottom_third: [[wa.x, wa.y + 2 * th, wa.width, wa.height - 2 * th]],
     top_two_thirds: [[wa.x, wa.y, wa.width, 2 * th]],
     bottom_two_thirds: [[wa.x, wa.y + th, wa.width, wa.height - th]],
+    pip: [[wa.x + wa.width - Math.floor(wa.width / 4),
+      wa.y + wa.height - Math.floor(wa.height / 4),
+      Math.floor(wa.width / 4), Math.floor(wa.height / 4)]],
     // Centered half-size window (Rectangle-style "center").
     center: [[wa.x + Math.floor(hw / 2), wa.y + Math.floor(hh / 2),
       hw, hh]],
@@ -380,6 +481,70 @@ EVDEV.context_menu = 139; EVDEV.apps = 139;
 EVDEV.calculator = 140; EVDEV.mail = 155; EVDEV.browser = 150;
 EVDEV.search_key = 217; EVDEV.favorites = 156; EVDEV.sleep = 142;
 EVDEV.numpad_period = 83; EVDEV.kp_period = 83;
+EVDEV.zoom_in = 418;
+EVDEV.zoom_out = 419;
+EVDEV.zoom_reset = 420;
+EVDEV.search = 217;
+EVDEV.wake = 143;
+EVDEV.wake_up = 143;
+EVDEV.power = 116;
+EVDEV.eject = 161;
+EVDEV.open = 134;
+EVDEV.close = 206;
+EVDEV.new = 181;
+EVDEV.save = 234;
+EVDEV.undo = 131;
+EVDEV.redo = 182;
+EVDEV.cut = 137;
+EVDEV.copy = 133;
+EVDEV.paste = 135;
+EVDEV.wifi = 238;
+EVDEV.bluetooth = 237;
+EVDEV.airplane_mode = 247;
+EVDEV.lock = 152;
+EVDEV.help = 138;
+EVDEV.find = 136;
+EVDEV.print = 210;
+EVDEV.fullscreen = 372;
+EVDEV.screenshot = 99;
+EVDEV.camera = 212;
+EVDEV.display = 227;
+EVDEV.touchpad = 530;
+EVDEV.kbd_brightness_up = 230;
+EVDEV.kbd_brightness_down = 229;
+EVDEV.rotate = 153;
+EVDEV.task_view = 204;
+EVDEV.show_desktop = 204;
+EVDEV.documents = 235;
+EVDEV.music = 226;
+EVDEV.video = 393;
+EVDEV.shop = 221;
+EVDEV.messenger = 430;
+EVDEV.news = 427;
+EVDEV.suspend = 205;
+EVDEV.logout = 433;
+EVDEV.battery = 236;
+EVDEV.record = 167;
+EVDEV.rewind = 168;
+EVDEV.fast_forward = 208;
+EVDEV.channel_up = 402;
+EVDEV.channel_down = 403;
+EVDEV.computer = 157;
+EVDEV.bookmarks = 156;
+EVDEV.home_page = 172;
+EVDEV.back = 158;
+EVDEV.forward = 159;
+EVDEV.refresh = 173;
+EVDEV.stop = 128;
+EVDEV.exit = 174;
+EVDEV.edit = 176;
+EVDEV.cancel = 223;
+EVDEV.media = 226;
+EVDEV.file = 144;
+EVDEV.calendar = 397;
+EVDEV.emoji = 585;
+EVDEV.dictate = 586;
+EVDEV.do_not_disturb = 591;
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();

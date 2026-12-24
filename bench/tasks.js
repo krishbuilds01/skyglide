@@ -345,6 +345,16 @@ async function cdpBench() {
     perf.regions('rows', { x: 0, y: 0, width: 900, height: 600 }) &&
     perf.norm('📊') === 'dashboard'
       ? 'parses; unwrapped; http LAN; tiles; glyph named' : 'BROKEN', '');
+  row('first monday / jan 1 / spoken url / pip tile',
+    'rejected; example dot com refused; unknown layout',
+    sched.parseSpec('first monday of month 9am') &&
+    sched.parseSpec('jan 1 9am') &&
+    perf.webUrl('example dot com') === 'https://example.com/' &&
+    perf.webUrl('example.invalid') === null &&
+    perf.regions('pip', { x: 0, y: 0, width: 1920, height: 1080 }) &&
+    perf.scoreLabel('Subscribe', 'follow') === 90 &&
+    perf.scoreLabel('Option 2', 'option two') === 100
+      ? 'parses; spoken url opens; reserved refused; tiles; synonym+number match' : 'BROKEN', '');
   const alt = Float32Array.from({ length: 4800 }, (_, i) => (i % 2 ? 1 : -1));
   row('mic 48k->16k HF alias (fan hiss into speech band)',
     'full amplitude alias',

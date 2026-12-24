@@ -39,6 +39,20 @@ function parseSpec(spec) {
   const s = String(spec || '').trim().toLowerCase()
     .replace(/\b(a\.m\.|p\.m\.)/g, (m) => m[0] + 'm') // "9 a.m." is 9am
     .replace(/\s+/g, ' ')
+    // "each day 9am" / "each monday" / "each morning" is every-.
+    .replace(/^each /, 'every ')
+    // "mornings 9am" / "daily morning 9": daypart says am/pm.
+    .replace(/^(?:daily )?(morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?\s*(?:am|pm)?)$/,
+      (m, w, t) => 'daily ' + t.replace(/\s/g, '') +
+        (/(?:am|pm)$/.test(t) ? '' : w === 'morning' ? 'am' : 'pm'))
+    // "every alternate day 9am" / "every second day" is every 2 days.
+    .replace(/^(?:every (?:alternate|second) day|alternate days?) (?=\d)/,
+      'every 2 days ')
+    .replace(/^every (?:alternate|second) day$/, 'every 2d')
+    // "end of month" / "start of month" / bare "last day 9am".
+    .replace(/^end of (?:the )?month /, 'last day of month ')
+    .replace(/^start of (?:the )?month /, 'monthly on 1st ')
+    .replace(/^last day (?=\d|noon|midnight)/, 'last day of month ')
     // "in two hours" / "daily nine am": word numbers are how it is said.
     .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g,
       (m) => ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
@@ -173,7 +187,8 @@ function parseSpec(spec) {
   // "monthly on 1st" / "on 1st of every month" / "1st of the month" /
   // "every month on the first" / "last day of month" (dom 31 clamps
   // to the real last day) are the same monthly routine said plainly.
-  if ((m = s.match(/^(?:monthly|every month)(?: on (?:the )?(\d{1,2}|first)(?:st|nd|rd|th)?)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
+  if ((m = s.match(/^(?:monthly|every month)(?: (?:on )?(?:the )?(\d{1,2}|first)(?:st|nd|rd|th)?)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
+      (m = s.match(/^(?:every )?(\d{1,2})(?:st|nd|rd|th) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
       (m = s.match(/^(?:on (?:the )?)?(\d{1,2}|first)(?:st|nd|rd|th)? (?:of )?(?:every month|the month|month) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
       (m = s.match(/^on the (\d{1,2})(?:st|nd|rd|th)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
     // fall through to the monthly return below
@@ -203,6 +218,52 @@ function parseSpec(spec) {
     const t = parseTime(m[2], m[3], m[4]);
     if (!t) return null;
     return { kind: 'onceDay', day: DAYS[m[1]], h: t[0], min: t[1] };
+  }
+  // "first monday of month 9am" / "last friday 9am" / "every 2nd
+  // tuesday": monthly by weekday, not by date (payroll/team routines).
+  if ((m = s.match(/^(?:(?:monthly|every month) )?(?:every )?(first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th) ([a-z]+)(?: of (?:the )?month)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) &&
+      DAYS[m[2]] != null) {
+    const t = parseTime(m[3], m[4], m[5]);
+    if (!t) return null;
+    const nth = { first: 1, '1st': 1, second: 2, '2nd': 2, third: 3,
+      '3rd': 3, fourth: 4, '4th': 4, fifth: 5, '5th': 5, last: -1 }[m[1]];
+    return { kind: 'monthlyDay', nth, day: DAYS[m[2]], h: t[0], min: t[1] };
+  }
+  // "jan 1 9am" / "25 dec 9am" / "yearly dec 25": birthday/anniversary
+  // routines are yearly, not a one-shot that vanishes.
+  const MONTHS = { jan: 1, january: 1, feb: 2, february: 2, mar: 3,
+    march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7,
+    july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10,
+    october: 10, nov: 11, november: 11, dec: 12, december: 12 };
+  if ((m = s.match(/^(?:yearly |every year |on )?([a-z]+) (\d{1,2})(?:st|nd|rd|th)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) &&
+      MONTHS[m[1]] != null) {
+    m = [m[0], MONTHS[m[1]], m[2], m[3], m[4], m[5]];
+  } else if ((m = s.match(/^(?:yearly |every year |on )?(\d{1,2})(?:st|nd|rd|th)? ([a-z]+) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) &&
+      MONTHS[m[2]] != null) {
+    m = [m[0], MONTHS[m[2]], m[1], m[3], m[4], m[5]];
+  } else m = null;
+  if (m) {
+    const maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m[1] - 1];
+    const t = parseTime(m[3], m[4], m[5]);
+    if (!t || +m[2] < 1 || +m[2] > maxDom) return null;
+    return { kind: 'yearly', month: m[1], dom: +m[2], h: t[0], min: t[1] };
+  }
+  // "2026-12-25 9am": a dated one-shot. Past dates parse but nextRun
+  // is null and add() refuses, instead of firing immediately.
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const t = parseTime(m[4], m[5], m[6]);
+    if (!t || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31)
+      return null;
+    return { kind: 'onceDate', y: +m[1], month: +m[2], dom: +m[3],
+      h: t[0], min: t[1] };
+  }
+  // "next week 9am" / "next month 9am": one-shot at that time.
+  if ((m = s.match(/^next (week|month) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const t = parseTime(m[2], m[3], m[4]);
+    if (!t) return null;
+    return m[1] === 'week'
+      ? { kind: 'onceIn', days: 7, months: 0, h: t[0], min: t[1] }
+      : { kind: 'onceIn', days: 0, months: 1, h: t[0], min: t[1] };
   }
   // Compound durations: "in 1h30m" / "every 2 hours 30 minutes" is how
   // people say it; rejecting it burned a turn teaching single units.
@@ -254,6 +315,47 @@ function nextRun(spec, from) {
       if (d > from) return d;
     }
     return null;
+  }
+  if (p.kind === 'monthlyDay') {
+    for (let i = 0; i < 4; i++) {
+      const base = new Date(from.getFullYear(), from.getMonth() + i, 1);
+      const last = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+      let dom;
+      if (p.nth === -1) {
+        const lastDay = new Date(base.getFullYear(), base.getMonth(), last);
+        dom = last - ((lastDay.getDay() - p.day + 7) % 7);
+      } else {
+        dom = 1 + ((p.day - base.getDay() + 7) % 7) + (p.nth - 1) * 7;
+        if (dom > last) continue; // no 5th monday this month
+      }
+      const d = new Date(base.getFullYear(), base.getMonth(), dom,
+        p.h, p.min, 0, 0);
+      if (d > from) return d;
+    }
+    return null;
+  }
+  if (p.kind === 'yearly') {
+    for (let i = 0; i < 3; i++) {
+      const y = from.getFullYear() + i;
+      const last = new Date(y, p.month, 0).getDate(); // feb 29 -> 28
+      const d = new Date(y, p.month - 1, Math.min(p.dom, last),
+        p.h, p.min, 0, 0);
+      if (d > from) return d;
+    }
+    return null;
+  }
+  if (p.kind === 'onceDate') {
+    const d = new Date(p.y, p.month - 1, p.dom, p.h, p.min, 0, 0);
+    // Feb 31 rolls to Mar 3 in Date: that is a typo, not a schedule.
+    if (d.getMonth() !== p.month - 1 || d.getDate() !== p.dom) return null;
+    return d > from ? d : null;
+  }
+  if (p.kind === 'onceIn') {
+    const d = new Date(from);
+    if (p.months) d.setMonth(d.getMonth() + p.months);
+    else d.setDate(d.getDate() + p.days);
+    d.setHours(p.h, p.min, 0, 0);
+    return d;
   }
   if (p.kind === 'tomorrow') {
     const d = new Date(from);
@@ -310,9 +412,11 @@ function createSchedules(file) {
       if (!String(name || '').trim()) return 'error: schedule needs a routine name';
       if (!parsed) return 'error: schedule format is "daily 09:00", "weekdays 09:30", ' +
         '"weekends 10:00", "weekly mon 18:00", "every 2h", "in 30m", "in 1h30m" or "tomorrow 09:00"';
+      const next = nextRun(parsed, now || new Date());
+      if (!next) return 'error: that schedule is in the past';
       const entry = {
         name: String(name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase(), spec: String(spec).trim().toLowerCase(),
-        nextAt: nextRun(parsed, now || new Date()).toISOString(),
+        nextAt: next.toISOString(),
       };
       entries = entries.filter((e) => e.name !== entry.name);
       entries.push(entry);
@@ -341,7 +445,8 @@ function createSchedules(file) {
         fired.push(e);
         const kind = parseSpec(e.spec)?.kind;
         if (kind === 'once' || kind === 'tomorrow' || kind === 'tonight' ||
-            kind === 'onceDay') return false;
+            kind === 'onceDay' || kind === 'onceDate' ||
+            kind === 'onceIn') return false;
         const next = nextRun(e.spec, now);
         if (!next) return false;
         e.nextAt = next.toISOString();

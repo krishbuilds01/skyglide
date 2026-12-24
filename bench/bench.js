@@ -82,6 +82,8 @@ async function main() {
   bench('matchControl 400 labels', 2000, () => perf.matchControl(controls400, 'settings'));
   const icons = ['✕', '☰', '▶', '🔍', '⋯', '⚙'].map((label, i) =>
     ({ label, x: i * 100, y: 10, at: Date.now() }));
+  bench('matchControl 400 multiword miss', 2000, () =>
+    perf.matchControl(controls400, 'account settings page'));
   bench('matchControl icon glyphs', 20000, () => perf.matchControl(icons, 'close'));
   bench('cleanControls 4000', 200, () => perf.cleanControls(
     Array.from({ length: 4000 }, (_, i) =>

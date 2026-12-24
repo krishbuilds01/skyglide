@@ -86,6 +86,11 @@ enum Tiling {
                bits[0].hasSuffix("%") || bits[0].allSatisfy({ $0.isNumber }) {
                 return bits[1] + "_" + bits[0]
             }
+            if bits.count == 2,
+               ["left", "right", "top", "bottom"].contains(bits[1]),
+               bits[0].contains("/") {
+                return bits[1] + "_" + bits[0] // "3/4 left" fraction-first
+            }
             if bits.count == 3, bits[1] == "percent",
                ["left", "right", "top", "bottom"].contains(bits[2]) {
                 return bits[2] + "_" + bits[0] + "_percent"
@@ -137,20 +142,34 @@ enum Tiling {
         let bl = CGRect(x: area.minX, y: area.minY + h, width: w, height: h)
         let br = CGRect(x: area.minX + w, y: area.minY + h, width: w, height: h)
         switch layout {
-        case "quadrants", "quarters", "grid", "2x2": return [tl, tr, bl, br]
+        case "quadrants", "quarters", "grid", "2x2", "grid_2x2",
+             "four_corners": return [tl, tr, bl, br]
         case "halves", "split", "side_by_side", "2_columns",
-             "two_columns", "vertical_halves": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height),
+             "two_columns", "vertical_halves", "vertical_split",
+             "split_vertically", "left_and_right": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height),
                                         CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
         // "topleft" / "left half" like Linux/Windows tile_windows.
-        case "left", "left_half", "half_left", "west", "left_side", "left_column": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height)]
-        case "right", "right_half", "half_right", "east", "right_side", "right_column": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
-        case "top", "top_half", "half_top", "north", "upper", "top_side", "upper_half": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
-        case "bottom", "bottom_half", "half_bottom", "south", "lower", "bottom_side", "lower_half": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
-        case "top_left", "topleft", "nw", "north_west", "northwest": return [tl]
-        case "top_right", "topright", "ne", "north_east", "northeast": return [tr]
-        case "bottom_left", "bottomleft", "sw", "south_west", "southwest": return [bl]
-        case "bottom_right", "bottomright", "se", "south_east", "southeast": return [br]
-        case "rows", "2_rows", "two_rows", "stacked", "horizontal_halves":
+        case "left", "left_half", "half_left", "west", "left_side",
+             "left_column", "split_screen_left", "half_screen_left",
+             "left_edge", "full_height_left": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height)]
+        case "right", "right_half", "half_right", "east", "right_side",
+             "right_column", "split_screen_right", "half_screen_right",
+             "right_edge", "full_height_right": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
+        case "top", "top_half", "half_top", "north", "upper", "top_side",
+             "upper_half", "top_edge", "full_width_top": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
+        case "bottom", "bottom_half", "half_bottom", "south", "lower",
+             "bottom_side", "lower_half", "bottom_edge",
+             "full_width_bottom": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
+        case "top_left", "topleft", "nw", "north_west", "northwest",
+             "quarter_screen_top_left": return [tl]
+        case "top_right", "topright", "ne", "north_east", "northeast",
+             "quarter_screen_top_right": return [tr]
+        case "bottom_left", "bottomleft", "sw", "south_west", "southwest",
+             "quarter_screen_bottom_left": return [bl]
+        case "bottom_right", "bottomright", "se", "south_east", "southeast",
+             "quarter_screen_bottom_right": return [br]
+        case "rows", "2_rows", "two_rows", "stacked", "horizontal_halves",
+             "horizontal_split", "split_horizontally", "top_and_bottom":
             return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h),
                     CGRect(x: area.minX, y: area.minY + h, width: area.width,
                            height: area.height - h)]
@@ -170,7 +189,10 @@ enum Tiling {
              "right_two_thirds", "two_thirds_right",
              "first_third", "second_third", "third_third", "last_third",
              "left_one_third", "right_one_third", "center_one_third",
-             "centre_one_third",
+             "centre_one_third", "leftmost_third", "rightmost_third",
+             "first_column", "second_column", "third_column",
+             "main_left", "main_right", "big_left", "big_right",
+             "small_left", "small_right", "columns",
              // "left 2/3" / "right 1/3" is how people write the thirds.
              "left_2/3", "right_2/3", "left_1/3", "center_1/3",
              "centre_1/3", "right_1/3":
@@ -179,30 +201,39 @@ enum Tiling {
                 CGRect(x: area.minX + tw * i, y: area.minY,
                        width: tw * n, height: area.height) }
             switch layout {
-            case "thirds", "3_columns", "three_columns": return [third(0, 1), third(1, 1),
+            case "thirds", "3_columns", "three_columns", "columns":
+                return [third(0, 1), third(1, 1),
                 CGRect(x: area.minX + 2 * tw, y: area.minY,
                        width: area.width - 2 * tw, height: area.height)]
             case "left_third", "third_left", "left_1/3",
-                 "first_third", "left_one_third": return [third(0, 1)]
+                 "first_third", "left_one_third", "leftmost_third",
+                 "first_column", "small_left": return [third(0, 1)]
             case "center_third", "centre_third", "third_center",
                  "center_1/3", "centre_1/3", "second_third",
-                 "center_one_third", "centre_one_third":
+                 "center_one_third", "centre_one_third",
+                 "second_column":
                 return [third(1, 1)]
             case "right_third", "third_right", "right_1/3",
-                 "third_third", "last_third", "right_one_third":
+                 "third_third", "last_third", "right_one_third",
+                 "rightmost_third", "third_column", "small_right":
                 return [CGRect(x: area.minX + 2 * tw, y: area.minY,
                                width: area.width - 2 * tw, height: area.height)]
-            case "left_two_thirds", "two_thirds_left", "left_2/3":
+            case "left_two_thirds", "two_thirds_left", "left_2/3",
+                 "main_left", "big_left":
                 return [third(0, 2)]
             default:
                 return [CGRect(x: area.minX + tw, y: area.minY,
                                width: area.width - tw, height: area.height)]
             }
         case "top_third", "middle_third", "bottom_third",
-             "top_1/3", "bottom_1/3":
+             "top_1/3", "bottom_1/3", "upper_third", "lower_third",
+             "middle_row", "center_row", "centre_row", "first_row",
+             "second_row", "third_row":
             let th = area.height / 3
-            let i: CGFloat = layout.hasPrefix("top") ? 0
-                : layout == "middle_third" ? 1 : 2
+            let i: CGFloat = ["top_third", "top_1/3", "upper_third",
+                              "first_row"].contains(layout) ? 0
+                : ["middle_third", "middle_row", "center_row",
+                   "centre_row", "second_row"].contains(layout) ? 1 : 2
             return [CGRect(x: area.minX, y: area.minY + th * i,
                            width: area.width,
                            height: i == 2 ? area.height - 2 * th : th)]
@@ -215,13 +246,21 @@ enum Tiling {
                            width: area.width, height: area.height - th)]
         // "put it in the center": centered half-size window.
         case "center", "centre", "middle", "centered", "centred",
-             "center_half", "middle_half", "centre_half":
+             "center_half", "middle_half", "centre_half", "center_50%",
+             "middle_50%", "centre_50%", "center_half_width",
+             "half_width_center":
             return [CGRect(x: area.minX + w / 2, y: area.minY + h / 2,
                            width: w, height: h)]
         case "upper_left", "top_left_quarter": return [tl]
         case "upper_right", "top_right_quarter": return [tr]
         case "lower_left", "bottom_left_quarter": return [bl]
         case "lower_right", "bottom_right_quarter": return [br]
+        case "pip", "picture_in_picture", "small_corner",
+             "bottom_right_small":
+            // Picture-in-picture: quarter-size, bottom-right corner.
+            return [CGRect(x: area.minX + area.width * 3 / 4,
+                           y: area.minY + area.height * 3 / 4,
+                           width: area.width / 4, height: area.height / 4)]
         case "full", "maximize", "maximise", "maximized", "fullscreen", "full_screen",
              "entire_screen", "whole_screen", "whole", "entire",
              "whole_window", "entire_window", "full_window",

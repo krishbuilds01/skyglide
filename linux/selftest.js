@@ -77,6 +77,8 @@ const mock = http.createServer((req, res) => {
         '<button onclick="document.title=\'signed in\'">Sign in</button>' +
         '<button onclick="document.title=\'liked\'">👍🏽</button>' +
         '<button onclick="document.title=\'dash\'">📊</button>' +
+        '<button onclick="document.title=\'sub\'">Subscribe</button>' +
+        '<button onclick="document.title=\'sec\'">🛡️</button>' +
         '<label for="when">When</label><input id="when" type="datetime-local">' +
         '<label for="amt">Amount</label><input id="amt" type="number">' +
         '<label for="col">Colour</label><input id="col" type="color">' +
@@ -887,6 +889,20 @@ async function main() {
       check('browser_type half past two', String(halfTwo).includes('02:30'), String(halfTwo).slice(0, 60));
       const basic = await inv('browser_type', { field: 'Date', text: '20261224' });
       check('browser_type basic iso date', String(basic).includes('2026-12-24'), String(basic).slice(0, 60));
+      const fol = await inv('browser_click', { label: 'follow' });
+      check('browser_click subscribe by follow synonym', String(fol).startsWith('clicked'), String(fol).slice(0, 60));
+      const sec = await inv('browser_click', { label: 'security' });
+      check('browser_click security glyph', String(sec).startsWith('clicked'), String(sec).slice(0, 60));
+      const hund = await inv('browser_type', { field: 'Amount', text: 'a hundred' });
+      check('browser_type a hundred amount', String(hund).includes('100'), String(hund).slice(0, 60));
+      const pctW = await inv('browser_type', { field: 'Amount', text: 'fifty percent' });
+      check('browser_type fifty percent amount', String(pctW).includes('50'), String(pctW).slice(0, 60));
+      const nextWk = await inv('browser_type', { field: 'Date', text: 'next week' });
+      const want7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+          '-' + String(d.getDate()).padStart(2, '0'); })();
+      check('browser_type next week date', String(nextWk).includes(want7),
+        String(nextWk).slice(0, 60) + ' want ' + want7);
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));
