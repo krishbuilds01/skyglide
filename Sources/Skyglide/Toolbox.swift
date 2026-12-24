@@ -33,6 +33,7 @@ final class Toolbox {
         var x: Int; var y: Int; var width: Int; var height: Int
         var role: String; var at: Date; var app: String; var window: String
         var ax: AXUIElement?; var signature: String
+        var label: String = ""
     }
     /// Element cache: "app|label" -> control, learned from every observe
     /// and prefetched during speech, so click_named is a dictionary hit
@@ -77,48 +78,82 @@ final class Toolbox {
     }
     private var currentApp = ""
 
+    // Built once: cacheKey runs per element on every observe/prefetch
+    // (48+ labels), and rebuilding these ~450-entry tables per label
+    // was pure allocation on the click path.
+    nonisolated private static let glyphs: [String: String] = ["✕": "close", "✖": "close", "×": "close",
+        "☰": "menu", "▶": "play", "⏸": "pause", "⏹": "stop",
+        "🔍": "search", "⚙": "settings", "🏠": "home",
+        "⬇": "download", "⬆": "upload", "🗑": "delete",
+        "✏": "edit", "⋯": "more", "⋮": "more", "♥": "like",
+        "★": "favorite", "🔒": "lock", "👁": "show",
+        "🎤": "microphone", "🔊": "volume", "🔇": "mute",
+        "⛶": "fullscreen", "↻": "refresh", "←": "back",
+        "→": "next", "✓": "check", "+": "add", "💾": "save", "⭐": "favorite", "🔎": "search", "❌": "close",
+        "🛒": "cart", "🔔": "notifications", "✉": "email",
+        "📞": "call", "📅": "calendar", "💬": "messages",
+        "👤": "profile", "📍": "location", "🎵": "music",
+        "🔙": "back", "🖨": "print", "📤": "share",
+        "⚠": "warning", "ℹ": "info", "ⓘ": "info", "👍": "like",
+        "👎": "dislike", "🛑": "stop", "⛔": "stop", "✚": "add",
+        "＋": "add", "－": "remove", "🔕": "mute", "📸": "camera",
+        "🎥": "video", "📌": "pin", "📎": "attach", "🔖": "bookmark",
+        "🏡": "home", "🔑": "password", "📥": "inbox", "🔄": "refresh",
+        "✅": "check", "☑": "check", "➡": "next", "⬅": "back",
+        "❓": "help", "📝": "edit", "🌐": "web", "🔧": "settings",
+        "👥": "people", "📢": "notifications", "📩": "email",
+        "📦": "orders", "🛍": "shop", "💳": "payment", "⏺": "record", "🔴": "record", "🌙": "night", "🔆": "brightness", "🔅": "dim", "✈": "flight", "🚫": "block", "👆": "up", "👇": "down", "👈": "left", "👉": "right", "✋": "stop", "🎙": "microphone", "🖥": "display", "💻": "computer", "📱": "phone", "☎": "call", "🧭": "navigate", "🛎": "notifications", "⏲": "timer", "🟢": "online", "📊": "dashboard", "📈": "chart", "📉": "chart", "🎬": "video", "🔋": "battery", "📶": "signal", "🧾": "receipt", "🗓": "calendar", "📆": "calendar", "🔌": "power", "🔥": "trending", "✨": "sparkles", "🆕": "new", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left", "🗺": "map", "🌍": "web", "☀": "brightness", "🔉": "volume", "🔈": "volume", "📹": "video", "📺": "tv", "🖼": "photo", "🎨": "theme", "📰": "news", "💼": "work", "💰": "money", "🧮": "calculator", "⏳": "wait", "⌛": "wait", "❎": "close", "⚪": "offline", "▲": "up", "▼": "down", "🔂": "repeat", "📴": "off", "🚪": "exit", "🛟": "help", "🏆": "rewards", "🪟": "window", "🎶": "music", "📻": "radio", "🔐": "lock", "💌": "email", "🗞": "news", "🏦": "bank", "💸": "payment", "🔢": "numbers", "🆗": "ok", "➗": "divide", "❔": "help", "❕": "warning", "🧺": "basket", "🕒": "clock", "🗂": "folder", "🎫": "ticket", "🎟": "ticket",
+        "⌚": "watch", "⏱": "timer", "🕰": "clock", "🌡": "temperature",
+        "☂": "umbrella", "🧳": "luggage", "🎒": "backpack",
+        "👓": "glasses", "🕶": "sunglasses", "🧢": "cap", "👕": "shirt",
+        "👟": "shoes", "👜": "bag", "🎓": "education", "🏋": "gym",
+        "🧘": "yoga", "🚴": "cycling", "🏊": "swimming", "🎾": "tennis",
+        "🏸": "badminton", "🏏": "cricket", "🥊": "boxing",
+        "♟": "chess", "🃏": "cards", "🎭": "theatre", "🎼": "music",
+        "🎹": "piano", "🥁": "drums", "🎺": "trumpet", "🎻": "violin",
+        "📽": "projector", "🎞": "film", "📟": "pager", "📠": "fax",
+        "🕯": "candle", "🪔": "lamp", "💴": "money", "💶": "money",
+        "💷": "money", "🧻": "tissue", "🪥": "toothbrush",
+        "🪒": "razor", "🧽": "sponge", "🧸": "teddy", "🎈": "balloon",
+        "🎊": "celebrate", "🥇": "gold", "🏅": "medal", "🎖": "medal",
+        "🎗": "ribbon", "🎪": "circus", "🤹": "juggle", "🩰": "ballet",
+        "🧦": "socks", "🧤": "gloves", "🧣": "scarf", "👗": "dress",
+        "👔": "tie", "👠": "heels", "🥾": "boots", "🩴": "sandals",
+        "🎩": "hat", "👑": "crown", "💍": "ring", "💎": "diamond"]
+    nonisolated private static let synonyms: [String: String] = ["star": "favorite", "stars": "favorite",
+        "favourite": "favorite", "favourites": "favorite",
+        "favorites": "favorite", "heart": "favorite",
+        "mic": "microphone", "notification": "notifications",
+        "message": "messages", "setting": "settings",
+        "trash": "delete", "bin": "delete", "gear": "settings",
+        "preferences": "settings", "house": "home", "plus": "add",
+        "basket": "cart", "bell": "notifications", "mail": "email",
+        "prev": "previous", "reload": "refresh",
+        "hamburger": "menu", "chat": "messages",
+        "account": "profile", "user": "profile", "find": "search",
+        "pencil": "edit", "cross": "close", "photo": "camera",
+        "directory": "folder", "document": "file",
+        "printer": "print", "eye": "show", "options": "more",
+        "forward": "next", "log in": "sign in", "login": "sign in", "log out": "sign out", "logout": "sign out", "register": "sign up", "create account": "sign up", "okay": "ok", "confirm": "ok", "done": "check", "cancel": "close", "remove": "delete", "modify": "edit", "create": "add", "new": "add", "purchase": "checkout", "buy": "checkout", "pay": "checkout", "reserve": "book", "continue": "next", "back": "previous", "try again": "retry", "expand": "show more", "collapse": "show less", "accept": "agree", "reject": "decline", "allow": "yes", "submit": "send", "copy": "paste", "homepage": "home", "phone": "call", "like": "favorite", "erase": "delete", "lookup": "search", "exit": "close", "launch": "open", "start": "play", "hold": "pause", "halt": "stop", "alerts": "notifications", "alert": "notifications", "support": "help", "sound": "volume", "silence": "mute", "magnify": "zoom in", "duplicate": "copy", "revert": "undo", "place order": "checkout", "shopping cart": "cart", "my account": "profile", "main page": "home", "insert": "add", "change": "edit", "return": "back",
+        "dock": "taskbar", "launcher": "dock", "app drawer": "apps",
+        "activities": "overview", "workspace": "desktop",
+        "reopen": "restore", "incognito": "private",
+        "wallpaper": "background", "log off": "sign out",
+        "restart": "reboot", "airplane mode": "flight mode",
+        "do not disturb": "dnd", "dark mode": "dark theme",
+        "light mode": "light theme", "font size": "text size",
+        "subtitle": "captions", "subtitles": "captions",
+        "lock screen": "lock", "shut down": "shutdown"]
+    nonisolated private static let pluralKeep: Set<String> = ["news", "plus", "yes", "this", "gas",
+        "bus", "lens", "atlas", "canvas", "alias", "bias", "chaos",
+        "iris", "shoes", "does", "goes", "toes", "series", "species",
+        "status", "virus", "focus", "bonus", "campus", "likes",
+        "loves", "hates", "follows", "subscribes", "shares", "saves",
+        "deletes", "removes", "favorites", "bookmarks", "followers"]
+
     /// Cache key for click_named: "Save…" is "save", an icon-only "✕"
     /// is "close" (shared/perf.js norm parity), spaces collapse.
     nonisolated static func cacheKey(_ label: String) -> String {
-        let glyphs = ["✕": "close", "✖": "close", "×": "close",
-            "☰": "menu", "▶": "play", "⏸": "pause", "⏹": "stop",
-            "🔍": "search", "⚙": "settings", "🏠": "home",
-            "⬇": "download", "⬆": "upload", "🗑": "delete",
-            "✏": "edit", "⋯": "more", "⋮": "more", "♥": "like",
-            "★": "favorite", "🔒": "lock", "👁": "show",
-            "🎤": "microphone", "🔊": "volume", "🔇": "mute",
-            "⛶": "fullscreen", "↻": "refresh", "←": "back",
-            "→": "next", "✓": "check", "+": "add", "💾": "save", "⭐": "favorite", "🔎": "search", "❌": "close",
-            "🛒": "cart", "🔔": "notifications", "✉": "email",
-            "📞": "call", "📅": "calendar", "💬": "messages",
-            "👤": "profile", "📍": "location", "🎵": "music",
-            "🔙": "back", "🖨": "print", "📤": "share",
-            "⚠": "warning", "ℹ": "info", "ⓘ": "info", "👍": "like",
-            "👎": "dislike", "🛑": "stop", "⛔": "stop", "✚": "add",
-            "＋": "add", "－": "remove", "🔕": "mute", "📸": "camera",
-            "🎥": "video", "📌": "pin", "📎": "attach", "🔖": "bookmark",
-            "🏡": "home", "🔑": "password", "📥": "inbox", "🔄": "refresh",
-            "✅": "check", "☑": "check", "➡": "next", "⬅": "back",
-            "❓": "help", "📝": "edit", "🌐": "web", "🔧": "settings",
-            "👥": "people", "📢": "notifications", "📩": "email",
-            "📦": "orders", "🛍": "shop", "💳": "payment", "⏺": "record", "🔴": "record", "🌙": "night", "🔆": "brightness", "🔅": "dim", "✈": "flight", "🚫": "block", "👆": "up", "👇": "down", "👈": "left", "👉": "right", "✋": "stop", "🎙": "microphone", "🖥": "display", "💻": "computer", "📱": "phone", "☎": "call", "🧭": "navigate", "🛎": "notifications", "⏲": "timer", "🟢": "online", "📊": "dashboard", "📈": "chart", "📉": "chart", "🎬": "video", "🔋": "battery", "📶": "signal", "🧾": "receipt", "🗓": "calendar", "📆": "calendar", "🔌": "power", "🔥": "trending", "✨": "sparkles", "🆕": "new", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left", "🗺": "map", "🌍": "web", "☀": "brightness", "🔉": "volume", "🔈": "volume", "📹": "video", "📺": "tv", "🖼": "photo", "🎨": "theme", "📰": "news", "💼": "work", "💰": "money", "🧮": "calculator", "⏳": "wait", "⌛": "wait", "❎": "close", "⚪": "offline", "▲": "up", "▼": "down", "🔂": "repeat", "📴": "off", "🚪": "exit", "🛟": "help", "🏆": "rewards", "🪟": "window", "🎶": "music", "📻": "radio", "🔐": "lock", "💌": "email", "🗞": "news", "🏦": "bank", "💸": "payment", "🔢": "numbers", "🆗": "ok", "➗": "divide", "❔": "help", "❕": "warning", "🧺": "basket", "🕒": "clock", "🗂": "folder", "🎫": "ticket", "🎟": "ticket",
-            "⌚": "watch", "⏱": "timer", "🕰": "clock", "🌡": "temperature",
-            "☂": "umbrella", "🧳": "luggage", "🎒": "backpack",
-            "👓": "glasses", "🕶": "sunglasses", "🧢": "cap", "👕": "shirt",
-            "👟": "shoes", "👜": "bag", "🎓": "education", "🏋": "gym",
-            "🧘": "yoga", "🚴": "cycling", "🏊": "swimming", "🎾": "tennis",
-            "🏸": "badminton", "🏏": "cricket", "🥊": "boxing",
-            "♟": "chess", "🃏": "cards", "🎭": "theatre", "🎼": "music",
-            "🎹": "piano", "🥁": "drums", "🎺": "trumpet", "🎻": "violin",
-            "📽": "projector", "🎞": "film", "📟": "pager", "📠": "fax",
-            "🕯": "candle", "🪔": "lamp", "💴": "money", "💶": "money",
-            "💷": "money", "🧻": "tissue", "🪥": "toothbrush",
-            "🪒": "razor", "🧽": "sponge", "🧸": "teddy", "🎈": "balloon",
-            "🎊": "celebrate", "🥇": "gold", "🏅": "medal", "🎖": "medal",
-            "🎗": "ribbon", "🎪": "circus", "🤹": "juggle", "🩰": "ballet",
-            "🧦": "socks", "🧤": "gloves", "🧣": "scarf", "👗": "dress",
-            "👔": "tie", "👠": "heels", "🥾": "boots", "🩴": "sandals",
-            "🎩": "hat", "👑": "crown", "💍": "ring", "💎": "diamond"]
         var key = label.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\u{FE0F}", with: "")
         // Skin-tone modifiers: 👍🏽 is the 👍 button (JS norm parity).
@@ -127,15 +162,9 @@ final class Toolbox {
         // Plural fold (JS norm parity): "Tabs" is "tab", "Downloads"
         // is "download"; status verbs stay ("Likes" is a count).
         func fold(_ phrase: String) -> String {
-            let keep: Set<String> = ["news", "plus", "yes", "this", "gas",
-                "bus", "lens", "atlas", "canvas", "alias", "bias", "chaos",
-                "iris", "shoes", "does", "goes", "toes", "series", "species",
-                "status", "virus", "focus", "bonus", "campus", "likes",
-                "loves", "hates", "follows", "subscribes", "shares", "saves",
-                "deletes", "removes", "favorites", "bookmarks", "followers"]
             return phrase.split(separator: " ").map { raw -> String in
                 let t = String(raw)
-                if t.count <= 3 || keep.contains(t)
+                if t.count <= 3 || Self.pluralKeep.contains(t)
                     || t.hasSuffix("ss") || t.hasSuffix("us")
                     || t.hasSuffix("is") { return t }
                 if ["sses", "xes", "zes", "ches", "shes"]
@@ -145,34 +174,10 @@ final class Toolbox {
                 return t.hasSuffix("s") ? String(t.dropLast()) : t
             }.joined(separator: " ")
         }
-        if let word = glyphs[key] { return fold(word) }
+        if let word = Self.glyphs[key] { return fold(word) }
         // Whole-label synonyms (shared/perf.js SYN parity): the ★ button
         // is "favorite", people say "star"; 🔔 is "notifications".
-        let synonyms = ["star": "favorite", "stars": "favorite",
-            "favourite": "favorite", "favourites": "favorite",
-            "favorites": "favorite", "heart": "favorite",
-            "mic": "microphone", "notification": "notifications",
-            "message": "messages", "setting": "settings",
-            "trash": "delete", "bin": "delete", "gear": "settings",
-            "preferences": "settings", "house": "home", "plus": "add",
-            "basket": "cart", "bell": "notifications", "mail": "email",
-            "prev": "previous", "reload": "refresh",
-            "hamburger": "menu", "chat": "messages",
-            "account": "profile", "user": "profile", "find": "search",
-            "pencil": "edit", "cross": "close", "photo": "camera",
-            "directory": "folder", "document": "file",
-            "printer": "print", "eye": "show", "options": "more",
-            "forward": "next", "log in": "sign in", "login": "sign in", "log out": "sign out", "logout": "sign out", "register": "sign up", "create account": "sign up", "okay": "ok", "confirm": "ok", "done": "check", "cancel": "close", "remove": "delete", "modify": "edit", "create": "add", "new": "add", "purchase": "checkout", "buy": "checkout", "pay": "checkout", "reserve": "book", "continue": "next", "back": "previous", "try again": "retry", "expand": "show more", "collapse": "show less", "accept": "agree", "reject": "decline", "allow": "yes", "submit": "send", "copy": "paste", "homepage": "home", "phone": "call", "like": "favorite", "erase": "delete", "lookup": "search", "exit": "close", "launch": "open", "start": "play", "hold": "pause", "halt": "stop", "alerts": "notifications", "alert": "notifications", "support": "help", "sound": "volume", "silence": "mute", "magnify": "zoom in", "duplicate": "copy", "revert": "undo", "place order": "checkout", "shopping cart": "cart", "my account": "profile", "main page": "home", "insert": "add", "change": "edit", "return": "back",
-            "dock": "taskbar", "launcher": "dock", "app drawer": "apps",
-            "activities": "overview", "workspace": "desktop",
-            "reopen": "restore", "incognito": "private",
-            "wallpaper": "background", "log off": "sign out",
-            "restart": "reboot", "airplane mode": "flight mode",
-            "do not disturb": "dnd", "dark mode": "dark theme",
-            "light mode": "light theme", "font size": "text size",
-            "subtitle": "captions", "subtitles": "captions",
-            "lock screen": "lock", "shut down": "shutdown"]
-        if let word = synonyms[key.lowercased()] { return fold(word) }
+        if let word = Self.synonyms[key.lowercased()] { return fold(word) }
         key = key.lowercased()
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         while key.hasSuffix("…") || key.hasSuffix(".") {
@@ -184,15 +189,30 @@ final class Toolbox {
 
     /// Labels safe to click by name alone: exactly one control carries each.
     nonisolated static func cacheable(_ elements: [ScreenElement]) -> [String: (x: Int, y: Int)] {
-        var seen: [String: (x: Int, y: Int)] = [:]
+        var seen: [String: ScreenElement] = [:]
         var ambiguous: Set<String> = []
+        func textOnly(_ e: ScreenElement) -> Bool {
+            ["StaticText", "Image", "Text"].contains(e.role)
+        }
         for element in elements {
             let label = cacheKey(element.label)
             if label.isEmpty { continue }
-            if let earlier = seen[label], earlier != (element.x, element.y) { ambiguous.insert(label) }
-            seen[label] = (element.x, element.y)
+            if let earlier = seen[label] {
+                if (earlier.x, earlier.y) == (element.x, element.y) {
+                    if textOnly(earlier), !textOnly(element) { seen[label] = element }
+                    continue
+                }
+                // A button and its caption text elsewhere: the button
+                // is the click target, not an ambiguity.
+                if textOnly(earlier) != textOnly(element) {
+                    if textOnly(earlier) { seen[label] = element }
+                    continue
+                }
+                ambiguous.insert(label)
+            } else { seen[label] = element }
         }
         return seen.filter { !ambiguous.contains($0.key) }
+            .mapValues { ($0.x, $0.y) }
     }
 
 
@@ -209,6 +229,7 @@ final class Toolbox {
                 guard let self else { return }
                 self.elementCache = self.elementCache.filter { $0.value.app == app }
                 self.cacheWindow = ""
+                self.windowKeyCache = nil
                 self.cancelPremoves()
                 self.prefetchAX()
             }
@@ -220,7 +241,20 @@ final class Toolbox {
     /// Identity of the front window without walking AX: owner, window
     /// number and bounds from the window list. Moving or resizing the
     /// window changes it, which is exactly when cached centres go stale.
+    /// CGWindowListCopyWindowInfo on every partial/resolve was a
+    /// window-server round trip per transcript chunk. 150 ms cache:
+    /// a window moved inside that window is re-keyed on the next ask.
+    private var windowKeyCache: (pid: pid_t, key: String, at: Date)?
+
     private func frontWindowKey(pid: pid_t) -> String {
+        if let cached = windowKeyCache, cached.pid == pid,
+           Date().timeIntervalSince(cached.at) < 0.15 { return cached.key }
+        let key = measureFrontWindowKey(pid: pid)
+        windowKeyCache = (pid, key, Date())
+        return key
+    }
+
+    private func measureFrontWindowKey(pid: pid_t) -> String {
         let windows = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
@@ -251,11 +285,20 @@ final class Toolbox {
         elementCache = elementCache.filter { $0.value.app != app }
         var seen: [String: ElementRef] = [:]
         var ambiguous: Set<String> = []
+        func textOnly(_ e: ScreenElement) -> Bool {
+            ["StaticText", "Image", "Text"].contains(e.role)
+        }
         for ref in refs {
             let label = Self.cacheKey(ref.element.label)
             if label.isEmpty { continue }
             if let earlier = seen[label],
                (earlier.element.x, earlier.element.y) != (ref.element.x, ref.element.y) {
+                // Button vs its caption text: keep the button, no
+                // ambiguity. Two real controls: ambiguous, neither.
+                if textOnly(earlier.element) != textOnly(ref.element) {
+                    if textOnly(earlier.element) { seen[label] = ref }
+                    continue
+                }
                 ambiguous.insert(label)
             }
             // Keep the AX-backed ref when OCR repeats the same label:
@@ -269,7 +312,7 @@ final class Toolbox {
             elementCache["\(app)|\(label)"] = Cached(
                 x: e.x, y: e.y, width: e.width, height: e.height, role: e.role,
                 at: Date(), app: app, window: window, ax: ref.ax,
-                signature: ref.signature)
+                signature: ref.signature, label: e.label)
         }
         let primary = ["send", "next", "continue", "search", "sign in",
                        "save", "done", "ok", "submit"]
@@ -331,11 +374,26 @@ final class Toolbox {
                 && $0.key.hasPrefix("\(name)|\(query)")
         }
         if prefixHits.count == 1 { return prefixHits.values.first }
+        // "set" -> Settings + Settings Page: shortest label is the
+        // control being named; a tie stays unresolved (pre-move only).
+        if prefixHits.count > 1 {
+            let byLength = prefixHits.sorted { $0.key.count < $1.key.count }
+            if byLength[0].key.count < byLength[1].key.count {
+                return byLength[0].value
+            }
+        }
         let contained = elementCache.filter {
             $0.value.app == name && fresh($0.value)
                 && query.hasPrefix(String($0.key.dropFirst(name.count + 1)) + " ")
         }
-        return contained.count == 1 ? contained.values.first : nil
+        if contained.count == 1 { return contained.values.first }
+        if contained.count > 1 {
+            let byLength = contained.sorted { $0.key.count > $1.key.count }
+            if byLength[0].key.count > byLength[1].key.count {
+                return byLength[0].value
+            }
+        }
+        return nil
     }
 
     /// A partial transcript arrived: prefetch AX, and if it names a
@@ -904,7 +962,7 @@ final class Toolbox {
                 return true
             }
             if Date() >= deadline { return false }
-            try? await computer.pause(0.015)
+            try? await computer.pause(0.008)
             if Task.isCancelled { return false }
         }
     }
@@ -978,14 +1036,13 @@ final class Toolbox {
         let pid = app.processIdentifier, area = bounds
         let typing = call.name == "type" ? call.args["text"] as? String : nil
         let earlier = call.name == "type" ? nil : typed
-        var (focus, refs, focusSignature, isStillThere) = await Task.detached {
+        var (focus, refs, isStillThere) = await Task.detached {
             (UIElements.focus(pid: pid, lookingFor: typing),
              UIElements.readDetailed(pid: pid, in: area),
-             UIElements.focusSignature(pid: pid),
              earlier.flatMap { UIElements.field($0.field, contains: $0.text) })
         }.value
         var elements = refs.map(\.element)
-        lastFocusSignature = focusSignature
+        lastFocusSignature = focus.signature
         lastFocusAt = Date()
 
         if let typing {
@@ -1069,7 +1126,7 @@ final class Toolbox {
                         x: e.x, y: e.y, width: e.width, height: e.height,
                         role: e.role, at: Date(), app: currentApp,
                         window: windowKey, ax: ref?.ax,
-                        signature: ref?.signature ?? "")
+                        signature: ref?.signature ?? "", label: e.label)
                     if let index = elements.firstIndex(of: e) {
                         elementLines[index] = "[\(mark.number)] " + elementLines[index]
                     }
@@ -1167,6 +1224,12 @@ final class Toolbox {
     /// settle verifies by AX first, screenshot only as fallback.
     private func clickAt(_ target: CGPoint, cached: Cached?,
                          button: CGMouseButton = .left, count: Int = 1) async throws {
+        // Coordinate/mark clicks used to bypass the confirm tier that
+        // click_named enforces: a snapped "Send message" gates too.
+        if let cached, Tiers.isDangerous(cached.label),
+           Date().timeIntervalSince(confirmApprovedAt) > 180 {
+            throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
+        }
         beginGlimpse()
         // Even a pixel click can verify by focus change alone. Stale
         // signatures are dropped: a value that changed minutes ago for

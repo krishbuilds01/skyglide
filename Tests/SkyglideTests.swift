@@ -1110,3 +1110,71 @@ import Testing
         #expect(!Programmatic.isJXA("tell application \"Notes\""))
     }
 }
+
+@Suite struct Cont3Tests {
+    @Test func instantAccuracyFixes() {
+        // One query, not a premature search for the first half.
+        #expect(Instant.parseIntents("search fish and chips").map(\.key)
+            == ["search:google:fish and chips"])
+        #expect(Instant.parseIntents("open chrome and scroll down").map(\.key)
+            == ["open_app:chrome", "cmd:scroll:down"])
+        // Curly apostrophe / missing apostrophe still negates.
+        #expect(Instant.parseIntents("don’t open youtube").isEmpty)
+        #expect(Instant.parseIntents("dont open youtube").isEmpty)
+        #expect(Instant.parseIntents("can you please open youtube").map(\.key)
+            == ["nav:https://www.youtube.com"])
+        // Empty play query never searches.
+        #expect(Instant.parseIntents("play on youtube").isEmpty)
+        // Verb inside a label is not a new command; locators strip.
+        #expect(Instant.clickCandidate("click the press release") == "press release")
+        #expect(Instant.clickCandidate("click settings in the sidebar") == "settings")
+        #expect(Instant.clickCandidate("open chrome and click sign in") == "sign in")
+        // Deep link on the just-opened site is not a dupe; landing is.
+        let fired = ["nav:https://www.youtube.com": Date()]
+        #expect(!Instant.isDupe(ToolCall(id: "1", name: "browser_open",
+            args: ["url": "https://www.youtube.com/watch?v=abc"]), fired: fired))
+        #expect(Instant.isDupe(ToolCall(id: "2", name: "browser_open",
+            args: ["url": "https://www.youtube.com/feed"]), fired: fired))
+    }
+
+    @Test func tierAndEndpointFixes() {
+        func call(_ name: String, _ args: [String: Any] = [:]) -> ToolCall {
+            ToolCall(id: "t", name: name, args: args)
+        }
+        #expect(Tiers.classify(call("click_named", ["label": "Send message"])) == .confirm)
+        #expect(Tiers.classify(call("click_named", ["label": "Delete account"])) == .confirm)
+        #expect(Tiers.classify(call("browser_click", ["label": "Pay now"])) == .confirm)
+        #expect(Tiers.classify(call("click_named", ["label": "Deleted items"])) == .reversible)
+        #expect(Tiers.classify(call("click_named", ["label": "Payment methods"])) == .reversible)
+        #expect(Tiers.classify(call("press_key", ["key": "enter"]), frontApp: "WhatsApp") == .confirm)
+        #expect(Tiers.classify(call("press_key", ["key": "enter"]), frontApp: "Chrome") == .reversible)
+        #expect(Endpoint.tail(for: "scroll down") == 0.45)
+        // Marked static text ranks as text, not as a control.
+        let lines = (0..<40).map { "[\($0 + 1)] StaticText \"filler \($0) padding padding\"" }
+            + ["[41] Button \"Send\" @900,900"]
+        #expect(Observation.chunk(lines, budget: 300).kept.contains { $0.contains("Send") })
+    }
+
+    @Test func cacheAndAppMatchFixes() {
+        // Button beats its caption text at a different spot.
+        let elements = [
+            ScreenElement(role: "StaticText", label: "Save", x: 100, y: 100),
+            ScreenElement(role: "Button", label: "Save", x: 500, y: 900),
+            ScreenElement(role: "Button", label: "Delete", x: 100, y: 100),
+            ScreenElement(role: "Button", label: "Delete", x: 800, y: 100),
+        ]
+        let cache = Toolbox.cacheable(elements)
+        #expect(cache["save"]?.x == 500 && cache["save"]?.y == 900)
+        #expect(cache["delete"] == nil)
+        // "code" is VS Code, not Xcode; Windows names map to Mac apps.
+        let apps: [(plain: String, url: URL)] = [
+            ("xcode", URL(fileURLWithPath: "/Applications/Xcode.app")),
+            ("visualstudiocode", URL(fileURLWithPath: "/Applications/Visual Studio Code.app")),
+            ("finder", URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")),
+            ("systemsettings", URL(fileURLWithPath: "/System/Applications/System Settings.app")),
+        ]
+        #expect(Computer.match("code", in: apps)?.lastPathComponent == "Visual Studio Code.app")
+        #expect(Computer.match("files", in: apps)?.lastPathComponent == "Finder.app")
+        #expect(Computer.match("settings", in: apps)?.lastPathComponent == "System Settings.app")
+    }
+}

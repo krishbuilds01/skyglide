@@ -41,8 +41,8 @@ enum Endpoint {
         let words = Instant.clean(trimmed).split(separator: " ").map(String.init)
         guard let last = words.last else { return 0 }
         if dangling.contains(last) { return 0.1 }
-        if words.count <= 2 { return 0.55 }
         if completeEndings.contains(last) { return 0.85 }
+        if words.count <= 2 { return 0.55 }
         return 0.7
     }
 
@@ -126,6 +126,16 @@ enum Tiers {
         "mail", "messages", "whatsapp", "telegram", "slack", "discord",
     ]
 
+    /// "Send message" / "Delete account" / "Pay now" gate like "Send";
+    /// whole words only, so "Deleted items" and "Payment methods" do not.
+    static func isDangerous(_ label: String) -> Bool {
+        let label = Instant.clean(label)
+        return dangerousLabels.contains {
+            label == $0 || label.hasPrefix($0 + " ")
+                || label.hasSuffix(" " + $0) || label.contains(" " + $0 + " ")
+        }
+    }
+
     static func classify(_ call: ToolCall, frontApp: String = "") -> Tier {
         let label = Instant.clean(
             (call.args["label"] as? String) ?? "")
@@ -139,7 +149,7 @@ enum Tiers {
         case "trash_file":
             return .confirm
         case "click_named", "browser_click":
-            return dangerousLabels.contains(label) ? .confirm : .reversible
+            return isDangerous(label) ? .confirm : .reversible
         case "type":
             // Enter in a chat/mail box sends; Enter in a search box
             // just searches. Only the former needs the gate.
@@ -151,7 +161,11 @@ enum Tiers {
             let keys = Instant.clean(
                 (call.args["keys"] as? String)
                     ?? (call.args["key"] as? String) ?? "")
-            return keys == "cmd+enter" || keys == "cmd+return"
+            if keys == "cmd+enter" || keys == "cmd+return" { return .confirm }
+            // Plain Enter in a chat/mail box sends, same as type+enter.
+            let app = frontApp.lowercased()
+            return (keys == "enter" || keys == "return")
+                && messagingApps.contains(where: app.contains)
                 ? .confirm : .reversible
         default:
             return .reversible
@@ -169,7 +183,14 @@ enum Observation {
     static func chunk(_ lines: [String], budget: Int = 2600)
         -> (kept: [String], omitted: Int) {
         func rank(_ line: String) -> Int {
-            if line.hasPrefix("StaticText") || line.hasPrefix("Image") { return 2 }
+            // Marked lines start "[3] StaticText …": rank by the role.
+            var line = line
+            if line.hasPrefix("["), let close = line.firstIndex(of: "]") {
+                line = String(line[line.index(after: close)...])
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            if line.hasPrefix("StaticText") || line.hasPrefix("Image")
+                || line.hasPrefix("Text ") { return 2 }
             if line.hasPrefix("MenuBarItem") { return 1 }
             return 0
         }

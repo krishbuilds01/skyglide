@@ -59,7 +59,21 @@ enum UIElements {
     /// Attributes themselves are read batched, one
     /// AXUIElementCopyMultipleAttributeValues round trip per element
     /// (Node below), never one question per attribute.
-    static func enableTree(_ app: AXUIElement) {
+    /// Re-asking an app to build its tree on every read/focus was
+    /// three AX round trips before any walking started. Once per app
+    /// per 30 s is enough; a relaunched app gets a new pid anyway.
+    private static var enabledAt: [pid_t: Date] = [:]
+    private static let enabledLock = NSLock()
+
+    static func enableTree(_ app: AXUIElement, pid: pid_t) {
+        enabledLock.lock()
+        let fresh = enabledAt[pid].map { Date().timeIntervalSince($0) < 30 } ?? false
+        if !fresh {
+            if enabledAt.count > 64 { enabledAt.removeAll() }
+            enabledAt[pid] = Date()
+        }
+        enabledLock.unlock()
+        guard !fresh else { return }
         AXUIElementSetMessagingTimeout(app, 0.08)
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -78,7 +92,7 @@ enum UIElements {
 
     static func readDetailed(pid: pid_t, in bounds: CGRect) -> [ElementRef] {
         let app = application(pid)
-        enableTree(app)
+        enableTree(app, pid: pid)
         let focused: AXUIElement? = attribute(kAXFocusedWindowAttribute, of: app)
 
         let deadline = Date().addingTimeInterval(timeBudget)
@@ -97,7 +111,12 @@ enum UIElements {
             if let frame = node.frame, frame.width > 2, frame.height > 2 {
                 let visible = frame.intersection(area)
                 guard visible.width > 2, visible.height > 2 else { continue }
-                if interesting.contains(node.role), let label = node.label {
+                // Text-heavy screens filled all 48 slots with static
+                // text before BFS reached the buttons: past 40, only
+                // controls earn a slot (children still walk).
+                let textOnly = ["AXStaticText", "AXImage"].contains(node.role)
+                if interesting.contains(node.role), let label = node.label,
+                   !(textOnly && found.count >= 40) {
                     let center = Screen.toNormalized(CGPoint(x: visible.midX, y: visible.midY), in: bounds)
                     // A button's own caption is usually listed again as text inside it.
                     if !found.contains(where: { $0.element.label == label && abs($0.element.x - center.x) < 12 && abs($0.element.y - center.y) < 12 }) {
@@ -141,6 +160,9 @@ enum UIElements {
         var field: String?
         /// Whether the focused field contains the given text; nil when it can't be read.
         var containsText: Bool?
+        /// window|element signature, same format as focusSignature:
+        /// observe derives it here instead of re-asking AX for it.
+        var signature = ""
         /// The focused field itself.
         fileprivate(set) var element: AXUIElement?
     }
@@ -148,15 +170,18 @@ enum UIElements {
     /// Blocking; call off the main thread.
     static func focus(pid: pid_t, lookingFor text: String? = nil) -> Focus {
         let app = application(pid)
-        enableTree(app)
+        enableTree(app, pid: pid)
         var focus = Focus()
+        var elementSignature = ""
         if let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) { focus.window = Node(window).label }
         if let element: AXUIElement = attribute(kAXFocusedUIElementAttribute, of: app) {
             let node = Node(element)
+            elementSignature = node.signature
             focus.element = element
             focus.field = [String(node.role.dropFirst(2)), node.label].compactMap { $0 }.joined(separator: ": ")
             if let text { focus.containsText = node.contains(text) }
         }
+        focus.signature = "\(focus.window ?? "")|\(elementSignature)"
         return focus
     }
 
@@ -241,7 +266,7 @@ enum UIElements {
             if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
                 // Newlines in a label forge extra element lines for the model.
                 label = String(text.components(separatedBy: .whitespacesAndNewlines)
-                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(60))
+                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
             } else if role.hasPrefix("AXText") || role == "AXComboBox" {
                 label = isSecure ? "password field" : "unlabeled field"
             }

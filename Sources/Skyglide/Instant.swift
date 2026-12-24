@@ -115,6 +115,8 @@ enum Instant {
 
     static func clean(_ text: String) -> String {
         var s = text.lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
         while let last = s.last, ".!?,;:".contains(last) { s.removeLast() }
         return s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
@@ -139,10 +141,9 @@ enum Instant {
     /// words are final and a bare search query may fire.
     static func segmentIntent(_ raw: String, complete: Bool, opened: String = "") -> Intent? {
         var seg = clean(raw)
-        for prefix in ["hey skyglide ", "skyglide ", "please ", "can you ", "could you ", "just "]
-        where seg.hasPrefix(prefix) { seg = String(seg.dropFirst(prefix.count)) }
-        let blocked = ["don't", "do not", "never", "should", "what", "why", "how",
-                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no"]
+        seg = stripPrefixes(seg)
+        let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
+                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope"]
         guard !seg.isEmpty, !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") })
         else { return nil }
 
@@ -195,7 +196,9 @@ enum Instant {
             var query = String(seg.dropFirst(5))
             let onYouTube = query.hasSuffix(" on youtube")
             if onYouTube { query = String(query.dropLast(11)) }
-            if onYouTube || opened == "youtube" { return search(query, "youtube") }
+            if !query.isEmpty, onYouTube || opened == "youtube" {
+                return search(query, "youtube")
+            }
         }
         return nil
     }
@@ -217,6 +220,25 @@ enum Instant {
         }
         parts.append(String(rest[last...]))
         parts = parts.filter { !$0.isEmpty }
+        // "search fish and chips" is one query, not a search for fish
+        // plus a stray word: rejoin a search/play segment with a
+        // following fragment that starts no command of its own.
+        var merged: [String] = []
+        for part in parts {
+            let first = part.split(separator: " ").first.map(String.init) ?? ""
+            let commandStarts: Set<String> = ["open", "launch", "start", "go",
+                "goto", "visit", "search", "google", "play", "scroll", "click",
+                "tap", "press", "close", "refresh", "reload", "switch", "zoom",
+                "volume", "mute", "pause", "undo", "redo", "copy", "select",
+                "show", "bring", "look", "page", "new", "next", "previous"]
+            if let last = merged.last,
+               ["search ", "google ", "look up ", "play "]
+                   .contains(where: last.hasPrefix),
+               !commandStarts.contains(first), commands[part] == nil {
+                merged[merged.count - 1] = last + " and " + part
+            } else { merged.append(part) }
+        }
+        parts = merged
 
         var out: [Intent] = []
         var opened = ""
@@ -240,31 +262,49 @@ enum Instant {
         return out
     }
 
+    private static func stripPrefixes(_ seg: String) -> String {
+        var seg = seg
+        var stripped = true
+        while stripped {
+            stripped = false
+            for prefix in ["hey skyglide ", "skyglide ", "please ", "can you ",
+                           "could you ", "just "] where seg.hasPrefix(prefix) {
+                seg = String(seg.dropFirst(prefix.count)); stripped = true
+            }
+        }
+        return seg
+    }
+
     /// Likely click target named in a partial ("click the save button",
     /// "tap settings", still-growing "click set"): a label for the
     /// cursor to pre-move toward, never a click itself. Nil for
     /// questions, negations, keys ("press enter") and anything that is
     /// not clearly naming a control.
     static func clickCandidate(_ partial: String) -> String? {
-        var seg = clean(partial)
-        for prefix in ["hey skyglide ", "skyglide ", "please ", "can you ", "could you ", "just "]
-        where seg.hasPrefix(prefix) { seg = String(seg.dropFirst(prefix.count)) }
-        let blocked = ["don't", "do not", "never", "should", "what", "why", "how",
-                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no"]
+        var seg = stripPrefixes(clean(partial))
+        let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
+                       "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope"]
         guard !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") }) else { return nil }
         // Last click segment wins: "open chrome and click sign in".
         // (Not a plain " and " split: "click save and close" is one
         // label, not two commands.)
         let verbs = ["click ", "tap ", "press ", "hit ", "choose ", "select "]
         if !verbs.contains(where: { seg.hasPrefix($0) }) {
+            // Only a verb after a separator starts a new command:
+            // "click the press release" is one label, while
+            // "open chrome and click sign in" is two.
             var latest: Range<String.Index>?
             for verb in verbs {
-                if let range = seg.range(of: " " + verb, options: .backwards),
-                   latest == nil || range.lowerBound > latest!.lowerBound {
-                    latest = range
+                for sep in [" and ", " then ", ", "] {
+                    if let range = seg.range(of: sep + verb, options: .backwards),
+                       latest == nil || range.lowerBound > latest!.lowerBound {
+                        latest = Range(uncheckedBounds: (
+                            seg.index(range.lowerBound, offsetBy: sep.count),
+                            range.upperBound))
+                    }
                 }
             }
-            if let latest { seg = String(seg[seg.index(after: latest.lowerBound)...]) }
+            if let latest { seg = String(seg[latest.lowerBound...]) }
         }
         for verb in ["click on ", "click ", "tap on ", "tap ", "press on ", "press ",
                      "hit ", "choose ", "select "] where seg.hasPrefix(verb) {
@@ -275,7 +315,10 @@ enum Instant {
             var stripped = true
             while stripped {
                 stripped = false
-                for suffix in [" button", " link", " icon", " tab", " please", " for me"]
+                for suffix in [" button", " link", " icon", " tab", " please", " for me",
+                               " in the sidebar", " on the left", " on the right",
+                               " at the top", " at the bottom", " on the top",
+                               " on the bottom"]
                 where label.hasSuffix(suffix) {
                     label = String(label.dropLast(suffix.count))
                     stripped = true
@@ -321,10 +364,15 @@ enum Instant {
                        where: { $0.name == "search_query" || $0.name == "q" })?.value,
                    clean(got) == query { return true }
             }
-            // Model reopening the site we just opened (any path on it).
+            // Model reopening the site we just opened: a landing path
+            // (/feed, /home) is a repeat, a deep link (/watch?v=…) is
+            // the actual destination and must still run.
             if key.hasPrefix("nav:"),
-               let host = URL(string: url)?.host,
-               host == URL(string: String(key.dropFirst(4)))?.host { return true }
+               let parsed = URL(string: url), let host = parsed.host,
+               host == URL(string: String(key.dropFirst(4)))?.host,
+               ["", "/", "/feed", "/home", "/index.html"].contains(parsed.path) {
+                return true
+            }
         }
         return false
     }

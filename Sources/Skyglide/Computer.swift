@@ -306,7 +306,7 @@ final class Computer {
                                 wheel1: Int32(-(y - sent.y)), wheel2: Int32(-(x - sent.x)), wheel3: 0)
             post(event, flags: heldFlags)
             sent = (x, y)
-            if step < steps { try await pause(0.006) }
+            if step < steps { try await pause(0.003) }
         }
     }
 
@@ -606,7 +606,28 @@ final class Computer {
     static func match(_ name: String, in apps: [(plain: String, url: URL)]) -> URL? {
         let wanted = plain(name.replacingOccurrences(of: ".app", with: ""))
         guard !wanted.isEmpty else { return nil }
+        // Spoken/Windows names for Mac apps, and "code" is VS Code,
+        // not the shortest name containing it (Xcode).
+        let aliases: [String: [String]] = [
+            "code": ["visualstudiocode", "vscode"],
+            "vscode": ["visualstudiocode", "vscode"],
+            "files": ["finder"], "explorer": ["finder"],
+            "fileexplorer": ["finder"],
+            "settings": ["systemsettings"], "controlpanel": ["systemsettings"],
+            "store": ["appstore"], "word": ["microsoftword"],
+            "excel": ["microsoftexcel"], "powerpoint": ["microsoftpowerpoint"],
+            "notepad": ["textedit"], "camera": ["photobooth"],
+        ]
+        if let preferred = aliases[wanted] {
+            for plainName in preferred {
+                if let hit = apps.first(where: { $0.plain == plainName }) {
+                    return hit.url
+                }
+            }
+        }
         return apps.first { $0.plain == wanted }?.url
+            ?? apps.filter { $0.plain.hasPrefix(wanted) }
+                .min { $0.plain.count < $1.plain.count }?.url
             ?? apps.filter { $0.plain.contains(wanted) }
                 .min { $0.plain.count < $1.plain.count }?.url
     }

@@ -33,7 +33,12 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
     /// True when any part of the picture moved noticeably. A blinking caret or clock doesn't count.
     static func changed(_ a: [UInt8], _ b: [UInt8]) -> Bool {
         guard a.count == b.count else { return true }
-        return zip(a, b).filter { abs(Int($0) - Int($1)) > 10 }.count >= 4
+        var moved = 0
+        for i in a.indices where abs(Int(a[i]) - Int(b[i])) > 10 {
+            moved += 1
+            if moved >= 4 { return true }
+        }
+        return false
     }
 
     /// The changed region between two fingerprints, normalized 0...1, padded.

@@ -102,6 +102,9 @@ final class Agent: ObservableObject {
     /// Typed while the connection wasn't up yet.
     private var typedText: String?
 
+    /// Last partial fast-pathed: local Speech and the server race the
+    /// same words in, and the loser used to re-parse + re-resolve.
+    private var lastPartial: (text: String, at: Date)?
     private var heardIsOld = true
     private var saidIsOld = true
     private var announceReady = false
@@ -786,13 +789,25 @@ final class Agent: ObservableObject {
     }
 
     private func sendFrame() async {
+        // Guard before capturing, not after: sendFrameSoon checked
+        // `capturing` while the capture itself ran unguarded, so
+        // speech chunks stacked duplicate captures.
+        guard !capturing else { return }
+        capturing = true
+        lastFrameAt = Date()
+        defer { capturing = false }
         guard let frame = try? await Screen.capture() else { return }
-        await sendFrame(frame)
+        await sendFrame(frame, alreadyCapturing: true)
     }
 
-    private func sendFrame(_ frame: Frame) async {
+    private func sendFrame(_ frame: Frame, alreadyCapturing: Bool = false) async {
+        if alreadyCapturing { return await sendFrameBody(frame) }
         capturing = true
         defer { capturing = false }
+        await sendFrameBody(frame)
+    }
+
+    private func sendFrameBody(_ frame: Frame) async {
         toolbox.bounds = frame.bounds
         lastFrameAt = Date()
         // Region zoom the model asked for: send that crop upscaled by the
@@ -825,6 +840,10 @@ final class Agent: ObservableObject {
     /// user is still talking. Fires queue through the same worker as
     /// model batches, so steps stay serial and Esc still stops them.
     private func fastPath(_ partial: String) {
+        let cleaned = Instant.clean(partial)
+        if let lastPartial, lastPartial.text == cleaned,
+           Date().timeIntervalSince(lastPartial.at) < 1.5 { return }
+        lastPartial = (cleaned, Date())
         let clock = Clocks.begin("partial")
         defer { Clocks.end("partial", clock) }
         let began = Date()
