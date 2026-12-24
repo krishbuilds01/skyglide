@@ -359,6 +359,15 @@ final class WakeListener {
             // "sky light" is what some voices make of the name.
             // "skye glide" / "skai glide" are the same split.
             if ["sky", "skye", "skai"].contains(squeezed(raw[index])),
+               index + 2 < raw.count,
+               ["sky", "skye", "skai"].contains(squeezed(raw[index + 1])),
+               ["glide", "glides", "glyde", "light", "guide", "glade",
+                "glaide", "gladdii", "glaadii", "gladii"]
+                .contains(squeezed(raw[index + 2])) {
+                // "hey sky sky glide": stuttered first half.
+                words.append("skyglide"); match.append("skyglide")
+                index += 3
+            } else if ["sky", "skye", "skai"].contains(squeezed(raw[index])),
                index + 1 < raw.count,
                ["glide", "glides", "glyde", "glydes", "light", "guide", "glided",
                 "glider", "glyder", "lights", "glidee", "glydee",
@@ -407,7 +416,12 @@ final class WakeListener {
                         && greetings.contains(match[$0 - 2]))
                     || ($0 > 2 && fillers.contains(match[$0 - 1])
                         && fillers.contains(match[$0 - 2])
-                        && greetings.contains(match[$0 - 3])))
+                        && greetings.contains(match[$0 - 3]))
+                    // "hey um um um skyglide": three fillers.
+                    || ($0 > 3 && fillers.contains(match[$0 - 1])
+                        && fillers.contains(match[$0 - 2])
+                        && fillers.contains(match[$0 - 3])
+                        && greetings.contains(match[$0 - 4])))
         }) else { return nil }
         // Calling twice is still only calling: skip greetings, the name
         // again and a possessive "s" right after the call, but keep
@@ -416,7 +430,10 @@ final class WakeListener {
         var start = call + 1
         while start < words.count,
               soundsLike.contains(match[start]) || greetings.contains(match[start])
-                || words[start] == "s" {
+                || words[start] == "s"
+                // "hey sky glide glide open…": repeated second half.
+                || ["glide", "glides", "glyde", "glade", "glaide"]
+                    .contains(match[start]) {
             start += 1
         }
         return start < words.count ? Array(words[start...]) : []

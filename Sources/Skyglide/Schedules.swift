@@ -510,7 +510,8 @@ enum Schedules {
         if let spec = parseOnce(textIn) { return spec }
         // Elongated ASR ("har somwaaraaaaa", "roz fajarrrrrr",
         // "9 janawariiiii") retries squeezed, on a miss only.
-        for variant in Instant.squeezed(textIn.lowercased()) {
+        for variant in Instant.deduped(textIn.lowercased())
+            + Instant.squeezed(textIn.lowercased()) {
             if let spec = parseOnce(variant) { return spec }
         }
         return nil

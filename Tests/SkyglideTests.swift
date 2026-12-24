@@ -5250,4 +5250,60 @@ import Testing
             "har saal 9 janawariiiii subah 9 baje") != nil)
         #expect(Schedules.parse("wheneverrr") == nil)
     }
+
+    @Test func cont67StutteredOpenOpenHarHarSkySkyGlide() throws {
+        // Doubled-word stutter collapses on a miss only; a
+        // matched search query is never rewritten.
+        #expect(Instant.deduped("open open chrome").first
+            == "open chrome")
+        #expect(Instant.deduped("op open chrome").first
+            == "open chrome")
+        #expect(Instant.deduped("open chrome").isEmpty)
+        #expect(Instant.parseIntents("open open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("youtube youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scr scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.clickCandidate("click click save")
+            == "save")
+        #expect(Instant.isStop("stop stop"))
+        #expect(Instant.isStop("ruk ruk jao"))
+        #expect(Instant.isStop("go go") == false)
+        // Thinking out loud up front is filler, not target.
+        #expect(Instant.parseIntents("um youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("matlab scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("actually open circleci")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open circle ci")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open sonarcloud")
+            .first?.tool == "browser_open")
+        // Wake: stuttered first half, three fillers, glide glide.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky sky glide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "sky sky glide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey um um um skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glide glide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky sky glide is on") == nil)
+        // Schedules dedupe on a miss only.
+        #expect(Schedules.parse(
+            "har har somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse("roz roz fajar 5 baje") != nil)
+        #expect(Schedules.parse(
+            "kal kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever whenever") == nil)
+    }
 }

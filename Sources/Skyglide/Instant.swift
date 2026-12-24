@@ -554,6 +554,21 @@ enum Instant {
         "splitio": "https://www.split.io",
         "configcat": "https://configcat.com",
         "flagsmith": "https://www.flagsmith.com",
+        // CircleCI/Travis/Buildkite, said plainly.
+        "circleci": "https://circleci.com",
+        "travis": "https://www.travis-ci.com",
+        "buildkite": "https://buildkite.com",
+        "bitrise": "https://bitrise.io",
+        "codemagic": "https://codemagic.io",
+        "codecov": "https://about.codecov.io",
+        "coveralls": "https://coveralls.io",
+        "sonarcloud": "https://sonarcloud.io",
+        "snyk": "https://snyk.io",
+        "appcenter": "https://appcenter.ms",
+        "drone": "https://www.drone.io",
+        "harness": "https://www.harness.io",
+        "buildbuddy": "https://www.buildbuddy.io",
+        "deepsource": "https://deepsource.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -703,6 +718,11 @@ enum Instant {
         "split io": "https://www.split.io",
         "config cat": "https://configcat.com",
         "flag smith": "https://www.flagsmith.com",
+        "circle ci": "https://circleci.com",
+        "travis ci": "https://www.travis-ci.com",
+        "sonar cloud": "https://sonarcloud.io",
+        "code magic": "https://codemagic.io",
+        "deep source": "https://deepsource.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -1760,6 +1780,11 @@ enum Instant {
                                         " youtube pe lagao",
                                         " youtube par lagao", " lagao"]
     private static let stripList = ["hey skyglide ", "skyglide ", "please ",
+                                    // "um/uh/hmm/matlab youtube
+                                    // kholo": thinking out loud.
+                                    "um ", "uh ", "erm ", "hmm ",
+                                    "matlab ", "actually ",
+                                    "basically ",
                                     "can you ", "could you ", "just ",
                                     // "zara youtube kholo" / "bhai
                                     // scroll down": filler up front.
@@ -2390,6 +2415,41 @@ enum Instant {
         for variant in [smart, squeeze { _ in 2 }, squeeze { _ in 1 }]
         where variant != text && !tries.contains(variant) {
             tries.append(variant)
+        }
+        return tries
+    }
+
+    /// Stuttered ASR ("open open chrome", "scroll scroll
+    /// down", "har har somvaar", "op open chrome") missed
+    /// every list; squeeze only fixes letter runs. On a miss
+    /// only, collapse consecutive duplicate words and drop a
+    /// word that is a strict prefix of the next ("op open"),
+    /// then squeeze those too. A command/search that already
+    /// matched is never rewritten ("search ha ha" stays).
+    static func deduped(_ text: String) -> [String] {
+        let words = text.split(separator: " ").map(String.init)
+        guard words.count > 1 else { return [] }
+        var collapsed: [String] = []
+        for word in words where collapsed.last != word {
+            collapsed.append(word)
+        }
+        var unstuttered: [String] = []
+        for (index, word) in collapsed.enumerated() {
+            if index + 1 < collapsed.count,
+               collapsed[index + 1].hasPrefix(word),
+               collapsed[index + 1] != word { continue }
+            unstuttered.append(word)
+        }
+        var tries: [String] = []
+        for variant in [collapsed.joined(separator: " "),
+                        unstuttered.joined(separator: " ")]
+        where variant != text && !variant.isEmpty
+            && !tries.contains(variant) {
+            tries.append(variant)
+            for squeezedVariant in squeezed(variant)
+            where !tries.contains(squeezedVariant) {
+                tries.append(squeezedVariant)
+            }
         }
         return tries
     }
@@ -3475,7 +3535,7 @@ enum Instant {
             let complete = index < parts.count - 1
             var intent = segmentIntent(cleaned: part, complete: complete, opened: opened)
             if intent == nil {
-                for variant in squeezed(part) {
+                for variant in deduped(part) + squeezed(part) {
                     intent = segmentIntent(cleaned: variant,
                                            complete: complete,
                                            opened: opened)
@@ -3497,7 +3557,7 @@ enum Instant {
             if let whole = segmentIntent(cleaned: cleaned, complete: false) {
                 return [whole]
             }
-            for variant in squeezed(cleaned) {
+            for variant in deduped(cleaned) + squeezed(cleaned) {
                 if let whole = segmentIntent(cleaned: variant,
                                              complete: false) {
                     return [whole]
@@ -3547,7 +3607,7 @@ enum Instant {
         }
         // "clickkk saveee" pre-moves too (never a click itself).
         let cleaned = preCleaned ?? clean(partial)
-        for variant in squeezed(cleaned) {
+        for variant in deduped(cleaned) + squeezed(cleaned) {
             if let hit = clickCandidateOnce(variant, cleaned: variant) {
                 return hit
             }
@@ -3649,7 +3709,8 @@ enum Instant {
                 stripPrefixes(stripTail(seg))))
         }
         // "stooop" / "rukooo" is still a stop.
-        return hit(cleaned) || squeezed(cleaned).contains(where: hit)
+        return hit(cleaned)
+            || (deduped(cleaned) + squeezed(cleaned)).contains(where: hit)
     }
 
     /// Model tool call that repeats a fast-path fire within the window:
