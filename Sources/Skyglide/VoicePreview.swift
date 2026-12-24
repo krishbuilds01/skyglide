@@ -5,44 +5,62 @@ import Foundation
 /// Uses the free Gemini TTS model with the user's own key; each voice is
 /// fetched once and cached for the session.
 @MainActor
-enum VoicePreview {
-    private static var player: AVAudioPlayer?
-    private static var cache: [Voice: Data] = [:]
+final class VoicePreview: ObservableObject {
+    static let shared = VoicePreview()
+    @Published private(set) var cached: Set<Voice> = []
+    private var player: AVAudioPlayer?
+    private var cache: [Voice: Data] = [:]
+    private var prefetching = false
 
-    private static var folder: URL {
+    private var folder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Skyglide/voice-previews", isDirectory: true)
     }
 
     /// Fetches every voice once in the background, so previews feel prebuilt:
     /// first panel open warms the disk cache, every click after is instant.
-    static func prefetchAll() {
+    static func prefetchAll() { shared.prefetch() }
+
+    private func prefetch() {
+        guard !prefetching else { return }
+        prefetching = true
         Task {
-            // Parallel, selected voice first: six sequential TTS calls took
-            // half a minute; together they land in a few seconds.
+            // One at a time, selected first: six parallel TTS calls hit the
+            // free-tier rate limit and some voices never loaded.
             let ordered = [Settings.voice] + Voice.allCases.filter { $0 != Settings.voice }
-            await withTaskGroup(of: Void.self) { group in
-                for voice in ordered where cache[voice] == nil {
-                    group.addTask { _ = await fetch(voice) }
-                }
-            }
+            for voice in ordered { _ = await fetch(voice) }
+            prefetching = false
         }
     }
 
-    static func isCached(_ voice: Voice) -> Bool {
-        cache[voice] != nil || FileManager.default.fileExists(
+    func isCached(_ voice: Voice) -> Bool {
+        if cached.contains(voice) || cache[voice] != nil { return true }
+        let exists = FileManager.default.fileExists(
             atPath: folder.appendingPathComponent("\(voice.rawValue).wav").path)
+        if exists { cached.insert(voice) }
+        return exists
     }
 
     static func play(_ voice: Voice) async {
-        if let wav = await fetch(voice) { playWav(wav) }
+        if let wav = await shared.fetch(voice) { shared.playWav(wav) }
     }
 
-    private static func fetch(_ voice: Voice) async -> Data? {
-        if let cached = cache[voice] { return cached }
+    private func fetch(_ voice: Voice) async -> Data? {
+        // Retry: free-tier TTS rate-limits bursts; a voice that failed once
+        // usually lands on the second or third try.
+        for attempt in 0..<3 {
+            if let wav = await fetchOnce(voice) { return wav }
+            if attempt < 2 { try? await Task.sleep(for: .seconds(2 * (attempt + 1))) }
+        }
+        return nil
+    }
+
+    private func fetchOnce(_ voice: Voice) async -> Data? {
+        if let hit = cache[voice] { cached.insert(voice); return hit }
         let file = folder.appendingPathComponent("\(voice.rawValue).wav")
         if let saved = try? Data(contentsOf: file) {
             cache[voice] = saved
+            cached.insert(voice)
             return saved
         }
         guard let key = Settings.apiKey,
@@ -70,19 +88,20 @@ enum VoicePreview {
         else { return nil }
         let wav = wavData(pcm: pcm)
         cache[voice] = wav
+        cached.insert(voice)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? wav.write(to: file)
         return wav
     }
 
-    private static func playWav(_ data: Data) {
+    private func playWav(_ data: Data) {
         player?.stop()
         player = try? AVAudioPlayer(data: data)
         player?.play()
     }
 
     /// Gemini TTS returns raw 24 kHz 16-bit mono PCM; wrap it as WAV to play.
-    private static func wavData(pcm: Data) -> Data {
+    private func wavData(pcm: Data) -> Data {
         var header = Data()
         func append(_ string: String) { header.append(Data(string.utf8)) }
         func append32(_ value: UInt32) { var v = value.littleEndian; header.append(Data(bytes: &v, count: 4)) }

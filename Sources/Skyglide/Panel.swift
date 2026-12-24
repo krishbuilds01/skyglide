@@ -104,6 +104,7 @@ struct PanelView: View {
     private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
     @ObservedObject var agent: Agent
+    @ObservedObject private var previews = VoicePreview.shared
     let changeKey: () -> Void
     let fixPermissions: () -> Void
     let connect: () -> Void
@@ -386,28 +387,22 @@ struct PanelView: View {
                         Text(option.title)
                         Text(option.character).font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
-                        Button {
-                            if VoicePreview.isCached(option) {
+                        // Loading first; the play button only appears once
+                        // that voice has actually loaded.
+                        if previews.isCached(option) {
+                            Button {
                                 previewing = option
                                 Task { await VoicePreview.play(option); previewing = nil }
-                            } else {
-                                loadingVoice = option
-                                Task {
-                                    await VoicePreview.play(option)
-                                    loadingVoice = nil
-                                }
-                            }
-                        } label: {
-                            if loadingVoice == option {
-                                ProgressView().controlSize(.small).frame(width: 16, height: 16)
-                            } else {
+                            } label: {
                                 Image(systemName: previewing == option ? "speaker.wave.2.fill" : "play.circle.fill")
                                     .font(.system(size: 16))
                                     .foregroundStyle(Brand.teal)
                             }
-                        }
-                        .buttonStyle(.plain)
-                        .help("Preview \(option.title)")
+                            .buttonStyle(.plain)
+                            .help("Preview \(option.title)")
+                        } else {
+                            ProgressView().controlSize(.small).frame(width: 16, height: 16)
+                                .help("Loading \(option.title)…")
                         if option == voice {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.teal)
                                 .frame(width: 14)

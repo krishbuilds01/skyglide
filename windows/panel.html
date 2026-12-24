@@ -61,6 +61,14 @@ $('voiceName').onchange=()=>{localStorage.voiceName=$('voiceName').value;};
 // Voice preview: fetched once per voice, saved forever, prefetched in the
 // background so previews feel prebuilt and play instantly.
 async function fetchPreview(name){
+ // Retry: parallel TTS calls hit the free-tier rate limit and some
+ // voices never loaded. One at a time, up to 3 tries.
+ for(let attempt=0;attempt<3;attempt++){
+  try{return await fetchPreviewOnce(name);}
+  catch(e){if(attempt===2)throw e;await new Promise(r=>setTimeout(r,2000*(attempt+1)));}
+ }
+}
+async function fetchPreviewOnce(name){
  const saved=localStorage['preview_'+name];
  if(saved)return saved;
  const key=$('key').value.trim();if(!key)throw new Error('no key');
@@ -74,6 +82,14 @@ async function fetchPreview(name){
  try{localStorage['preview_'+name]=data;}catch{}
  return data;
 }
+function paintPreview(){
+ const cached=!!localStorage['preview_'+$('voiceName').value];
+ $('preview').textContent=cached?'▶':'◌';
+ $('preview').style.animation=cached?'':'spin 0.8s linear infinite';
+ $('preview').disabled=!cached;
+}
+$('voiceName').addEventListener('change',paintPreview);
+paintPreview();
 $('preview').onclick=async()=>{
  if(!$('key').value.trim())return setStatus('Paste your free key first');
  const cached=!!localStorage['preview_'+$('voiceName').value];
@@ -109,7 +125,7 @@ ipcRenderer.send('cursor-color',localStorage.cursorColor||'white');
 if($('key').value.trim()){
  const first=$('voiceName').value;
  const names=[first,...['Charon','Orus','Puck','Kore','Aoede','Zephyr'].filter(n=>n!==first)];
- Promise.all(names.map(n=>fetchPreview(n).catch(()=>{})));
+ (async()=>{for(const n of names){try{await fetchPreview(n);}catch{}paintPreview();}})();
 }
 ipcRenderer.invoke('version').then(v=>$('ver').textContent='v'+v);
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
