@@ -356,3 +356,15 @@ test('port 0 refused, click prefilter + dd/mm date in generated JS', () => {
   assert.match(p.browserClickJs('Like'), /\.filter\(maybe\)/);
   assert.match(p.browserTypeJs('Date', '24/12/2026'), /dmy/);
 });
+
+test('webUrl short-IP, mapped/ULA/link-local and router suffixes are http', () => {
+  assert.equal(p.webUrl('127.0.1:3000'), 'http://127.0.0.1:3000/');
+  assert.equal(p.webUrl('192.168.1'), 'http://192.168.0.1/');
+  assert.equal(p.webUrl('10.1:8080'), 'http://10.0.0.1:8080/');
+  assert.equal(p.webUrl('[::ffff:127.0.0.1]:3000'), 'http://[::ffff:7f00:1]:3000/');
+  assert.equal(p.webUrl('[fd00::1]'), 'http://[fd00::1]/');
+  assert.equal(p.webUrl('[fe80::1]'), 'http://[fe80::1]/');
+  assert.equal(p.webUrl('router.lan'), 'http://router.lan/');
+  assert.equal(p.webUrl('nas.home:5000'), 'http://nas.home:5000/');
+  assert.equal(p.webUrl('example.lan.com'), 'https://example.lan.com/');
+});

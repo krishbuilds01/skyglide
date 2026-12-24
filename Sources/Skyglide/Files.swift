@@ -58,16 +58,21 @@ enum Files {
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: hidden.union([.skipsPackageDescendants])) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
+        let needle = name.trimmingCharacters(in: .whitespaces)
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).
             seen += 1
             if seen > 20000 { capped = true; break }
             if item.path.contains("/Library/") { walk.skipDescendants(); continue }
-            // "sub/report" is a path fragment: match the path too, a
-            // file name alone never contains a slash (JS parity).
-            let needle = name.trimmingCharacters(in: .whitespaces)
+            // "sub/report" is a path fragment: match the path RELATIVE
+            // to the root — absolute matching made "Downloads" or the
+            // username hit every file and junk-cap at 50 (JS parity).
+            let rel = item.path.hasPrefix(root.path + "/")
+                ? String(item.path.dropFirst(root.path.count + 1))
+                : item.lastPathComponent
             if item.lastPathComponent.localizedCaseInsensitiveContains(needle) ||
-                item.path.localizedCaseInsensitiveContains(needle) {
+                (needle.contains("/") &&
+                 rel.localizedCaseInsensitiveContains(needle)) {
                 hits.append(item.path)
                 if hits.count >= 50 { break }
             }

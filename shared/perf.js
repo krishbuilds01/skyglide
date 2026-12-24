@@ -301,7 +301,10 @@ function webUrl(text) {
   // https://localhost:3000 just fails TLS against the dev server.
   // LAN addresses and mDNS names are plain http too (router/NAS/dev box):
   // https://192.168.1.1 just fails TLS like localhost did.
-  const local = /^(localhost|127\.\d+\.\d+\.\d+|127\.\d+|0x7f[0-9a-f]*|0177\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[(::1|0:0:0:0:0:0:0:1)\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost\.?|localhost\.?|[a-z0-9-]+\.local\.?)([:\/?#]|$)/i.test(bare);
+  // Short IP forms browsers resolve too ("127.0.1", "192.168.1", bare
+  // "0"), IPv4-mapped/ULA/link-local IPv6, and router suffixes (.lan /
+  // .home / .internal) are LAN, not https sites.
+  const local = /^(localhost|127(\.\d+){1,3}|0x7f[0-9a-f]*|0177(\.\d+){1,3}|10(\.\d+){1,3}|192\.168(\.\d+){1,2}|172\.(1[6-9]|2\d|3[01])(\.\d+){1,2}|0(\.0){0,3}|\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\.\d+\.\d+\.\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\]]*|fe[89ab][0-9a-f]:[^\]]*)\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost\.?|localhost\.?|[a-z0-9-]+\.(local|lan|home|internal|intranet|corp|localdomain)\.?)([:\/?#]|$)/i.test(bare);
   const full = hasScheme ? t : (local ? 'http://' : 'https://') + bare;
   try {
     const u = new URL(full);

@@ -71,6 +71,9 @@ enum History {
                let at = raw.range(of: "@", range: scheme.upperBound..<raw.endIndex),
                !raw[scheme.upperBound..<at.lowerBound].contains("/") {
                 raw.removeSubrange(scheme.upperBound...at.lowerBound)
+            } else if !raw.contains("://"), let at = raw.firstIndex(of: "@"),
+                      !raw[..<at].contains("/") {
+                raw.removeSubrange(...at) // user:pass@host, no scheme
             }
             let stripped = raw.split(whereSeparator: { $0 == "?" || $0 == "#" })
                 .first.map(String.init) ?? raw

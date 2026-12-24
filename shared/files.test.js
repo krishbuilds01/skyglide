@@ -179,3 +179,20 @@ test('utf16 without BOM reads as text, find matches path fragment', () => {
   assert.match(files.read(path.join(dir, 'bin.dat')), /looks binary/);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('find fragment is relative to root, separators normalised; read cut is surrogate-safe', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'Downloads', 'sub'), { recursive: true });
+  for (let i = 0; i < 60; i++)
+    fs.writeFileSync(path.join(dir, 'Downloads', 'f' + i + '.txt'), 'x');
+  fs.writeFileSync(path.join(dir, 'Downloads', 'sub', 'report.pdf'), 'x');
+  // "Downloads" is a folder name here, not a match for all 61 files.
+  assert.equal(files.find('Downloads', dir).split('\n').length, 1);
+  assert.match(files.find('sub\\report', dir), /report\.pdf/);
+  assert.match(files.find('sub/report', dir), /report\.pdf/);
+  fs.writeFileSync(path.join(dir, 'emoji.txt'),
+    'a'.repeat(7999) + '\u{1F600}'.repeat(10));
+  const out = files.read(path.join(dir, 'emoji.txt'));
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(out), false);
+  fs.rmSync(dir, { recursive: true });
+});

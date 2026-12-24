@@ -67,12 +67,29 @@ enum Schedules {
             parts[parts.count - 2] += last
             parts.removeLast()
         }
+        // "every monday 9am" / "every weekday" (schedule.js parity).
+        if parts.count == 3, parts[0] == "every" {
+            if ["weekday", "weekdays"].contains(parts[1]) {
+                parts = ["weekdays", parts[2]]
+            } else if ["weekend", "weekends"].contains(parts[1]) {
+                parts = ["weekends", parts[2]]
+            } else if ["sun", "sunday", "mon", "monday", "tue", "tues",
+                       "tuesday", "wed", "wednesday", "thu", "thur",
+                       "thurs", "thursday", "fri", "friday", "sat",
+                       "saturday"].contains(parts[1]) {
+                parts = ["weekly", parts[1], parts[2]]
+            }
+        }
         func time(_ value: String) -> (Int, Int)? {
+            if value == "noon" { return (12, 0) }
+            if value == "midnight" { return (0, 0) }
             var value = value, ampm: String? = nil
             if value.hasSuffix("am") || value.hasSuffix("pm") {
                 ampm = String(value.suffix(2)); value = String(value.dropLast(2))
             }
-            let bits = value.split(separator: ":").map(String.init)
+            // "9.30am" is how people write it too (schedule.js parity).
+            let bits = value.split(whereSeparator: { $0 == ":" || $0 == "." })
+                .map(String.init)
             guard bits.count == 1 || bits.count == 2, var hour = Int(bits[0]),
                   let minute = bits.count == 2 ? Int(bits[1]) : 0,
                   (0...59).contains(minute) else { return nil }
@@ -81,8 +98,10 @@ enum Schedules {
                 if ampm == "pm", hour != 12 { hour += 12 }
                 if ampm == "am", hour == 12 { hour = 0 }
             } else {
-                // Bare "daily 9" is am or pm? Require minutes or am/pm.
-                guard bits.count == 2, (0...23).contains(hour) else { return nil }
+                // Bare "daily 9" is am or pm? Require minutes or am/pm;
+                // dot form needs am/pm too ("9.30" alone is a decimal).
+                guard bits.count == 2, !value.contains("."),
+                      (0...23).contains(hour) else { return nil }
             }
             return (hour, minute)
         }
@@ -109,21 +128,22 @@ enum Schedules {
         case 2...3 where parts[0] == "every" || parts[0] == "in":
             // "in 30m" and "in 30 minutes" both parse (schedule.js parity).
             let value = parts.count == 3 ? parts[1] + parts[2] : parts[1]
-            let units = ["minutes": "m", "minute": "m", "mins": "m", "min": "m",
+            let units = ["seconds": "s", "second": "s", "secs": "s", "sec": "s",
+                         "minutes": "m", "minute": "m", "mins": "m", "min": "m",
                          "hours": "h", "hour": "h", "hrs": "h", "hr": "h",
                          "days": "d", "day": "d"]
             var digits = value, unit: Character? = nil
             for (word, short) in units where value.hasSuffix(word) {
                 digits = String(value.dropLast(word.count)); unit = Character(short); break
             }
-            if unit == nil, let last = value.last, last == "m" || last == "h" || last == "d" {
+            if unit == nil, let last = value.last, "smhd".contains(last) {
                 digits = String(value.dropLast()); unit = last
             }
             // Cap before multiplying: a huge amount overflowed Int and
             // trapped the app instead of returning nil (JS caps digits).
-            guard let unit, let amount = Int(digits), amount > 0, amount <= 10080
+            guard let unit, let amount = Int(digits), amount > 0, amount <= 604800
             else { return nil }
-            let seconds = TimeInterval(amount * (unit == "d" ? 86400 : unit == "h" ? 3600 : 60))
+            let seconds = TimeInterval(amount * (unit == "d" ? 86400 : unit == "h" ? 3600 : unit == "s" ? 1 : 60))
             guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
             return parts[0] == "in" ? .once(seconds: seconds) : .every(seconds: seconds)
         default:

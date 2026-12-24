@@ -125,3 +125,14 @@ test('am/pm, at, and long units parse like people say them', () => {
   assert.deepEqual(parseSpec('in 30 minutes'), { kind: 'once', ms: 1800000 });
   assert.deepEqual(parseSpec('every 2 hours'), { kind: 'every', ms: 7200000 });
 });
+
+test('parseSpec natural phrasing: every monday/weekday, 9.30am, noon, seconds', () => {
+  assert.deepEqual(parseSpec('every monday 9am'), { kind: 'weekly', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every weekday at 9:30'), { kind: 'weekdays', h: 9, min: 30 });
+  assert.deepEqual(parseSpec('daily 9.30am'), { kind: 'daily', h: 9, min: 30 });
+  assert.deepEqual(parseSpec('daily noon'), { kind: 'daily', h: 12, min: 0 });
+  assert.deepEqual(parseSpec('weekends midnight'), { kind: 'weekends', h: 0, min: 0 });
+  assert.deepEqual(parseSpec('in 90 seconds'), { kind: 'once', ms: 90000 });
+  assert.equal(parseSpec('every 30s'), null); // under the 60s floor
+  assert.equal(parseSpec('daily 9.30'), null); // dot form needs am/pm
+});

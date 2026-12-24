@@ -136,3 +136,10 @@ test('list shows local time, not UTC', () => {
   const want = `${p2(d.getHours())}:${p2(d.getMinutes())}:00 clicked Save`;
   assert.equal(createHistory(file).list(5), want);
 });
+
+test('summarize strips credentials with no scheme too', () => {
+  assert.equal(summarize('navigate', { url: 'user:secret@example.com/x?y=1' }),
+    'opened example.com/x');
+  assert.equal(summarize('navigate', { url: 'example.com/@user' }),
+    'opened example.com/@user');
+});

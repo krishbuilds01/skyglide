@@ -75,6 +75,13 @@ async function main() {
   const schedule = require(path.join(root, 'shared/schedule'));
   bench('schedule nextRun weekdays', 20000, () =>
     schedule.nextRun('weekdays 09:00', new Date(2026, 11, 25, 10, 0)));
+  const files = require(path.join(root, 'shared/files'));
+  const fdir = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-bench-files-'));
+  for (let i = 0; i < 2000; i++)
+    fs.writeFileSync(path.join(fdir, 'file' + i + '.txt'), 'x');
+  bench('files list 2000 entries', 20, () => files.list(fdir));
+  bench('files find miss 2000 entries', 20, () => files.find('report-zzz', fdir));
+  fs.rmSync(fdir, { recursive: true, force: true });
   const region = require(path.join(root, 'shared/region'));
   bench('region clamp+toPixels', 50000, () =>
     region.toPixels(region.clampRegion({ x: 500, y: 500, w: 300, h: 200 }), 1920, 1080));

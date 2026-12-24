@@ -30,8 +30,14 @@ function parseTime(h, min, ampm) {
 
 // Parse a spec into {kind, ...} or null. Honest null beats a wrong guess.
 function parseSpec(spec) {
+  // "every monday 9am" / "every weekday" is how people say weekly/
+  // weekdays; "9.30am" and noon/midnight too. Normalise, then parse.
   const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ')
-    .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^every (weekdays?|weekends?) /, '$1 ')
+    .replace(/^every ([a-z]+) /, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
+    .replace(/(\d{1,2})\.(\d{2})\s*(am|pm)$/, '$1:$2$3')
+    .replace(/\bnoon$/, '12:00pm').replace(/\bmidnight$/, '12:00am');
   let m;
   if ((m = s.match(/^(?:daily|every day) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)))
     m = [m[0], 'daily', m[1], m[2], m[3]];
@@ -49,8 +55,8 @@ function parseSpec(spec) {
     if (!t) return null;
     return { kind: 'weekly', day: DAYS[m[1]], h: t[0], min: t[1] };
   }
-  if ((m = s.match(/^(every|in) (\d{1,4})\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/))) {
-    const ms = +m[2] * (m[3][0] === 'd' ? 86400000 : m[3][0] === 'h' ? 3600000 : 60000);
+  if ((m = s.match(/^(every|in) (\d{1,5})\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/))) {
+    const ms = +m[2] * (m[3][0] === 'd' ? 86400000 : m[3][0] === 'h' ? 3600000 : m[3][0] === 's' ? 1000 : 60000);
     if (ms < 60000 || ms > 7 * 24 * 3600000) return null;
     return { kind: m[1] === 'in' ? 'once' : 'every', ms };
   }

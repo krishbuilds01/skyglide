@@ -35,8 +35,11 @@ function list(dir) {
       try { return fs.statSync(path.join(root, e.name)).isDirectory(); }
       catch { return false; }
     })());
-  const rows = entries.map((e) => ({ name: e.name, dir: isDir(e) }))
-    .sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+  // Precomputed lower-case key: localeCompare per comparison cost ~half
+  // the list time on a 10k-entry folder.
+  const rows = entries.map((e) => ({ name: e.name, dir: isDir(e),
+      key: e.name.toLowerCase() }))
+    .sort((a, b) => (b.dir - a.dir) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const more = rows.length > 100 ? `\n(+${rows.length - 100} more — find_files to narrow)` : '';
   return rows.slice(0, 100).map((r) => {
     try {
@@ -58,9 +61,14 @@ function find(name, dir) {
       return 'error: ' + root + ' is a file, not a folder — read_file it';
   } catch { return 'error: no such folder ' + root; }
   const hits = [];
+  // Fragment match is against the path RELATIVE to the search root:
+  // matching the absolute path made "Downloads" (or the username, or
+  // "tmp") hit every file under it and junk-cap at 50. Separators are
+  // normalised so "sub/report" and "sub\\report" both work anywhere.
+  const frag = needle.replace(/[/\\]+/g, '/');
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
-  const walk = (current, depth) => {
+  const walk = (current, depth, rel) => {
     try {
       const real = fs.realpathSync(current);
       if (visited.has(real)) return;
@@ -79,19 +87,23 @@ function find(name, dir) {
       if (++seen > 20000) { capped = true; return; }
       if (entry.name.startsWith('.') && !needle.startsWith('.')) continue;
       const full = path.join(current, entry.name);
-      // "sub/report" is a path fragment, not a name: match it against
-      // the path too or it can never hit (entry names contain no /).
+      // Path-fragment match only when the needle has a separator:
+      // a plain "Downloads" must return the folder, not its contents.
+      // relPath built only then (or for recursion), not per file.
+      const relPath = frag.includes('/') || entry.isDirectory()
+        ? (rel ? rel + '/' + entry.name : entry.name) : '';
       if (entry.name.toLowerCase().includes(needle) ||
-          full.toLowerCase().includes(needle)) hits.push(full);
+          (frag.includes('/') && relPath.toLowerCase().includes(frag)))
+        hits.push(full);
       if (entry.isDirectory() ||
           (entry.isSymbolicLink() && (() => {
             try { return fs.statSync(full).isDirectory(); } catch { return false; }
           })()))
-        walk(full, depth + 1);
+        walk(full, depth + 1, relPath);
       if (hits.length >= 50) return;
     }
   };
-  walk(root, 0);
+  walk(root, 0, '');
   const note = capped ? '\n(search stopped after 20000 entries — narrow the folder)'
     : hits.length >= 50 ? '\n(first 50 matches — narrow the name or folder)'
     : deep ? '\n(folders deeper than 8 levels were not searched)' : '';
@@ -222,8 +234,10 @@ function read(file) {
     const head = buf.subarray(0, n);
     // UTF-16 is what Windows Notepad/PowerShell write by default: its NUL
     // bytes read as "binary" and the file was refused. BOM decides.
+    // Never split a surrogate pair at the cut (lone half = broken glyph).
     const trunc = (t) => t.length > 8000
-      ? t.slice(0, 8000) + '\n[truncated, ' + st.size + ' bytes total]' : t;
+      ? t.slice(0, /[\uD800-\uDBFF]/.test(t[7999]) ? 7999 : 8000) +
+        '\n[truncated, ' + st.size + ' bytes total]' : t;
     if (head[0] === 0xff && head[1] === 0xfe)
       return trunc(head.subarray(2).toString('utf16le')) || '(empty file)';
     if (head[0] === 0xfe && head[1] === 0xff) {
