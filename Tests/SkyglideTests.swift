@@ -3938,4 +3938,76 @@ import Testing
             "har saal 15 maarch subah 9 baje") != nil)
         #expect(Schedules.parse("har dupahar 2 baje") != nil)
     }
+
+    @Test func cont44SunoNaRokoPratiDin() throws {
+        // Suno-na/dekho-na, guruji/teacher/yaaron/doston.
+        #expect(Instant.parseIntents("suno na youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("dekho na scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("guruji youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("teacher scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down doston")
+            .first?.args["direction"] == "down")
+        // Roko, pichhla, bookmarks/find, window forms.
+        #expect(Instant.parseIntents("gaana roko")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("video roko")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("agla gaana lagao")
+            .first?.args["key"] == "next_track")
+        #expect(Instant.parseIntents("pichhla gaana")
+            .first?.args["key"] == "previous_track")
+        #expect(Instant.parseIntents("pichhla tab")
+            .first?.args["keys"] == "ctrl+shift+tab")
+        #expect(Instant.parseIntents("aage wala page")
+            .first?.tool == "go_forward")
+        #expect(Instant.parseIntents("copy kar lo")
+            .first?.args["keys"] == "cmd+c")
+        #expect(Instant.parseIntents("naya window banao")
+            .first?.args["keys"] == "cmd+n")
+        #expect(Instant.parseIntents("window chhoti karo")
+            .first?.args["keys"] == "cmd+m")
+        #expect(Instant.parseIntents("bookmarks kholo")
+            .first?.args["keys"] == "cmd+shift+o")
+        #expect(Instant.parseIntents("page pe dhundo")
+            .first?.args["keys"] == "cmd+f")
+        #expect(Instant.parseIntents("open gamma")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open v0")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open characterai")
+            .first?.tool == "browser_open")
+        // Wake guruji/yaaron, skiglade, sky glyding split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "guruji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "yaaron skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skiglade open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glyding open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glyding is on") == nil)
+        // Schedules: bhar, prati, chhod ke, aadhi raat,
+        // chaalis/ikkees spellings.
+        #expect(Schedules.parse("hafte bhar baad") != nil)
+        #expect(Schedules.parse("mahine bhar baad") != nil)
+        #expect(Schedules.parse("prati din subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "prati hafte somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "prati mahine pehli tareekh subah 9 baje") != nil)
+        #expect(Schedules.parse("prati ghante") != nil)
+        #expect(Schedules.parse(
+            "ek din chhod ke subah 9 baje") != nil)
+        #expect(Schedules.parse("roz aadhi raat") != nil)
+        #expect(Schedules.parse("chaalis minute baad") != nil)
+        #expect(Schedules.parse("ikkees minute baad") != nil)
+    }
 }

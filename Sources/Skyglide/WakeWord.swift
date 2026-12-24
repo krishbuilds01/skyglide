@@ -127,7 +127,9 @@ final class WakeListener {
         "sir", "madam", "boss", "dada", "didi",
         // "excuse me/listen/buddy skyglide" is a call too.
         "excuse", "listen", "buddy", "chacha", "dear",
-        "friend", "mama", "uncle"]
+        "friend", "mama", "uncle",
+        // "guruji/teacher/yaaron/doston/bhaiyon skyglide".
+        "guruji", "teacher", "yaaron", "doston", "bhaiyon"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -137,7 +139,8 @@ final class WakeListener {
         "skiglyd", "skyglayd", "skyglaide",
         "skyglight", "skiglaide",
         "skyglaid", "skiglaid", "skyglaied",
-        "skyglyder", "skygliders"]
+        "skyglyder", "skygliders",
+        "skiglade", "skiglyder", "skyglyding"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -251,7 +254,8 @@ final class WakeListener {
                 "glidd", "glyd", "glayd", "glaid", "lite",
                 "glite", "glyte", "glight",
                 "glade", "glades", "glaide", "gliding",
-                "glyder", "glyders", "gliders"]
+                "glyder", "glyders", "gliders",
+                "glyding", "glid"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {

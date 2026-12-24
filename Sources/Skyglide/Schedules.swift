@@ -76,7 +76,13 @@ enum Schedules {
         "chauranve": "94", "pachanve": "95",
         "chhiyanve": "96", "sattanve": "97",
         "athanve": "98", "ninyanve": "99",
-        "hundred": "100"]
+        "hundred": "100",
+        // Spelling variants said whole: chaalis, ikkees.
+        "chaalis": "40", "chaalees": "40",
+        "ikkees": "21", "baees": "22",
+        "chhabbees": "26", "sattaees": "27",
+        "atthaaees": "28", "untees": "29",
+        "iktees": "31"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -417,6 +423,66 @@ enum Schedules {
                     mapped.append("1.25")
                 } else if part == "paune" {
                     mapped.append("0.75")
+                } else if part == "prati", index + 1 < parts.count,
+                          ["din", "roz", "hafte", "hafta",
+                           "mahine", "mahina", "saal",
+                           "ghante", "ghanta", "minute"]
+                            .contains(parts[index + 1]) {
+                    // "prati din subah 9" / "prati hafte
+                    // somvaar" / "prati ghante": har, said
+                    // formal. The day/time after it parses
+                    // as the cadence it names.
+                    let unit = parts[index + 1]
+                    if ["din", "roz"].contains(unit) {
+                        mapped.append("daily")
+                    } else if unit.hasPrefix("haft") {
+                        mapped.append("weekly")
+                    } else if unit.hasPrefix("mahin") {
+                        mapped.append("monthly")
+                    } else if unit == "saal" {
+                        mapped.append("yearly")
+                    } else {
+                        mapped.append("every")
+                        mapped.append(unit == "minute"
+                            ? "minute" : "hour")
+                    }
+                    index += 1
+                } else if part == "ek", index + 2 < parts.count,
+                          parts[index + 1] == "din",
+                          ["chhod", "chhodkar", "chhodke"]
+                            .contains(parts[index + 2]) {
+                    // "ek din chhod ke subah 9" is every
+                    // other day, said Hinglish.
+                    mapped.append("every"); mapped.append("2")
+                    mapped.append("days")
+                    index += 2
+                    if index + 1 < parts.count,
+                       parts[index + 1] == "ke" { index += 1 }
+                } else if ["aadhi", "aadha"].contains(part),
+                          index + 1 < parts.count,
+                          parts[index + 1] == "raat" {
+                    // "roz aadhi raat" is daily midnight,
+                    // not half of a night.
+                    mapped.append("midnight"); index += 1
+                } else if part == "bhar",
+                          let last = mapped.last,
+                          ["week", "month", "monthly"]
+                            .contains(last) {
+                    // "hafte bhar baad" / "mahine bhar
+                    // baad" is in a week/month; bhar is
+                    // the whole-of-it word, not a unit.
+                    if last == "monthly" {
+                        mapped[mapped.count - 1] = "month"
+                    }
+                    // No count said is one of them:
+                    // "in week" alone never parsed.
+                    let counted = mapped.count >= 2
+                        && (Int(mapped[mapped.count - 2]) != nil
+                            || Self.wordNums[
+                                mapped[mapped.count - 2]] != nil)
+                    if !counted {
+                        mapped.insert("1", at: mapped.count - 1)
+                    }
                 } else if part == "kal", index + 2 < parts.count,
                           parts[index + 1] == "ke",
                           parts[index + 2] == "baad" {

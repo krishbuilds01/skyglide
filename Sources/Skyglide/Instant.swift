@@ -262,6 +262,10 @@ enum Instant {
         "copilot": "https://copilot.microsoft.com",
         "notebooklm": "https://notebooklm.google.com",
         "metaai": "https://www.meta.ai",
+        // Gamma/v0/Character AI, said plainly, not in table.
+        "gamma": "https://gamma.app",
+        "v0": "https://v0.app",
+        "characterai": "https://character.ai",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -861,6 +865,23 @@ enum Instant {
         "undo kar do": ("hotkey", ["keys": "cmd+z"]),
         "redo kar do": ("hotkey", ["keys": "cmd+shift+z"]),
         "sab select kar do": ("hotkey", ["keys": "cmd+a"]),
+        // Roko, pichhla spelling, bookmarks/find, plain.
+        "gaana roko": ("system_key", ["key": "play_pause"]),
+        "video roko": ("system_key", ["key": "play_pause"]),
+        "music roko": ("system_key", ["key": "play_pause"]),
+        "song roko": ("system_key", ["key": "play_pause"]),
+        "agla gaana lagao": ("system_key", ["key": "next_track"]),
+        "pichhla gaana": ("system_key", ["key": "previous_track"]),
+        "pichhla tab": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "aage wala page": ("go_forward", [:]),
+        "copy kar lo": ("hotkey", ["keys": "cmd+c"]),
+        "naya window banao": ("hotkey", ["keys": "cmd+n"]),
+        "window chhoti karo": ("hotkey", ["keys": "cmd+m"]),
+        "bookmarks": ("hotkey", ["keys": "cmd+shift+o"]),
+        "bookmarks kholo": ("hotkey", ["keys": "cmd+shift+o"]),
+        "bookmarks dikhao": ("hotkey", ["keys": "cmd+shift+o"]),
+        "page pe dhundo": ("hotkey", ["keys": "cmd+f"]),
+        "find karo page pe": ("hotkey", ["keys": "cmd+f"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -952,6 +973,7 @@ enum Instant {
                                     // "zara youtube kholo" / "bhai
                                     // scroll down": filler up front.
                                     "zara ", "bhai ", "arre ", "oye ",
+                                    "suno na ", "dekho na ",
                                     "suno ", "dekho ", "sun na ",
                                     // "acha/chalo/jaldi youtube
                                     // kholo", "okay scroll down".
@@ -978,7 +1000,11 @@ enum Instant {
                                     "excuse me ", "listen ",
                                     "buddy ", "chacha ",
                                     "dear ", "friend ",
-                                    "mama ", "uncle "]
+                                    "mama ", "uncle ",
+                                    // "guruji/teacher/yaaron/
+                                    // doston youtube kholo".
+                                    "guruji ", "teacher ",
+                                    "yaaron ", "doston "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1092,7 +1118,9 @@ enum Instant {
                                     // "scroll down shukriya".
                                     " shukriya", " dhanyavaad",
                                     " dhanyawad", " buddy",
-                                    " chacha"]
+                                    " chacha", " guruji",
+                                    " teacher", " yaaron",
+                                    " doston"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
@@ -1707,6 +1735,7 @@ enum Instant {
                 || first == 109
                 || first == 101 || first == 108
                 || first == 102 || first == 117
+                || first == 116
                 || first == 121 else { return seg }
         var seg = seg
         var stripped = true
