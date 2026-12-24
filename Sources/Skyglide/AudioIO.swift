@@ -123,13 +123,17 @@ final class AudioIO {
 
     private static func launch(_ purpose: Purpose, id: Int, deliver: @escaping (Data) -> Void) throws -> Running {
         guard purpose == .call else { return try launch(id: id, speaks: false, cancelsEcho: false, deliver: deliver) }
-        // Some audio devices refuse voice processing. Without it the mic is
-        // muted while Skyglide talks, so it can't hear itself.
-        return try (try? launch(id: id, speaks: true, cancelsEcho: true, deliver: deliver))
-            ?? launch(id: id, speaks: true, cancelsEcho: false, deliver: deliver)
+        // -10868 (format not supported) hits some devices with voice processing
+        // or a fixed 48k mono mixer format. Try every combination, best first.
+        var lastError: Error?
+        for (echo, fixed) in [(true, true), (true, false), (false, false), (false, true)] {
+            do { return try launch(id: id, speaks: true, cancelsEcho: echo, fixedFormat: fixed, deliver: deliver) }
+            catch { lastError = error }
+        }
+        throw lastError!
     }
 
-    private static func launch(id: Int, speaks: Bool, cancelsEcho: Bool, deliver: @escaping (Data) -> Void) throws -> Running {
+    private static func launch(id: Int, speaks: Bool, cancelsEcho: Bool, fixedFormat: Bool = false, deliver: @escaping (Data) -> Void) throws -> Running {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         if cancelsEcho {
@@ -143,7 +147,7 @@ final class AudioIO {
             // Set by hand because the default connection copies the device's format, which
             // doesn't work with the voice unit and is briefly invalid after it fails.
             engine.connect(engine.mainMixerNode, to: engine.outputNode,
-                           format: AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+                           format: fixedFormat ? AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1) : nil)
         }
 
         guard input.outputFormat(forBus: 0).sampleRate > 0 else {

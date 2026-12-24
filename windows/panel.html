@@ -1,27 +1,42 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
-*{box-sizing:border-box;font-family:Segoe UI,sans-serif}body{margin:0;padding:10px;background:transparent}
-.panel{background:linear-gradient(160deg,rgba(190,230,255,.92),rgba(90,170,255,.92));border:.5px solid rgba(0,0,0,.1);
- border-radius:28px;padding:20px;color:#04165c;box-shadow:0 18px 40px rgba(0,0,0,.25);-webkit-app-region:drag}
-h1{font-size:22px;margin:0}.sub{opacity:.65;font-size:13px;margin:2px 0 14px}
-.card{background:rgba(255,255,255,.32);border:.5px solid rgba(0,0,0,.06);border-radius:18px;padding:14px;margin-bottom:12px}
+*{box-sizing:border-box;font-family:"Segoe UI",system-ui,sans-serif}body{margin:0;padding:10px;background:transparent}
+.panel{background:linear-gradient(165deg,rgba(205,238,255,.94),rgba(110,190,255,.94) 55%,rgba(60,140,255,.94));
+ border:.5px solid rgba(0,0,0,.10);border-radius:28px;padding:16px;color:#04165c;
+ box-shadow:0 18px 40px rgba(0,0,0,.25);-webkit-app-region:drag;backdrop-filter:blur(20px)}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.head img{width:38px;height:38px;border-radius:10px}
+h1{font-size:19px;margin:0;letter-spacing:-.3px}.sub{opacity:.65;font-size:12px;margin-top:1px}
+.card{background:rgba(255,255,255,.38);border:.5px solid rgba(0,0,0,.06);border-radius:18px;
+ padding:6px 14px;margin-bottom:12px;backdrop-filter:blur(12px)}
 button{-webkit-app-region:no-drag;border:0;cursor:pointer;font-weight:600}
-.primary{width:100%;padding:12px;border-radius:999px;background:linear-gradient(90deg,#1a6cff,#0a3fd6);color:#fff;font-size:15px}
-input{-webkit-app-region:no-drag;width:100%;padding:10px;border-radius:12px;border:.5px solid rgba(0,0,0,.15);margin-bottom:8px}
-#wake{width:auto;margin:0;accent-color:#0a3fd6}
-.row{display:flex;justify-content:space-between;align-items:center;font-size:13px}
-#status{font-weight:600}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#999;margin-right:6px}
-.on{background:#22c55e}.ghost{background:rgba(255,255,255,.5);border-radius:999px;padding:6px 14px}
-a{color:#0a3fd6;cursor:pointer}
+.primary{width:100%;padding:11px;border-radius:999px;background:linear-gradient(90deg,#1a6cff,#0a3fd6);
+ color:#fff;font-size:14px;margin:8px 0 10px;box-shadow:0 6px 16px rgba(10,63,214,.35)}
+input[type=password]{-webkit-app-region:no-drag;width:100%;padding:10px 12px;border-radius:12px;
+ border:.5px solid rgba(0,0,0,.12);margin:10px 0 8px;background:rgba(255,255,255,.75);outline:none}
+.row{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:9px 0}
+.row+.row{border-top:.5px solid rgba(4,22,92,.10)}
+.lab{display:flex;align-items:center;gap:9px}.lab small{display:block;opacity:.6;font-size:11px}
+.ico{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:13px;flex:none}
+input[type=checkbox]{-webkit-app-region:no-drag;appearance:none;width:42px;height:25px;border-radius:999px;
+ background:rgba(4,22,92,.25);position:relative;cursor:pointer;transition:.2s;flex:none;margin:0}
+input[type=checkbox]:checked{background:linear-gradient(90deg,#1a6cff,#0a3fd6)}
+input[type=checkbox]::after{content:"";position:absolute;top:2.5px;left:3px;width:20px;height:20px;border-radius:50%;
+ background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:.2s}
+input[type=checkbox]:checked::after{left:19px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#999;margin-right:5px}
+.on{background:#22c55e}.ghost{background:rgba(255,255,255,.55);border-radius:999px;padding:6px 14px;color:#04165c}
+a{color:#0a3fd6;cursor:pointer}#ver{opacity:.6;font-size:12px}
 </style></head><body><div class="panel">
-<h1>Skyglide</h1><div class="sub"><span class="dot" id="dot"></span><span id="status">Not connected</span></div>
+<div class="head"><img src="icon.png"><div><h1>Skyglide</h1>
+<div class="sub"><span class="dot" id="dot"></span><span id="status">Not connected</span></div></div></div>
 <div class="card"><input id="key" type="password" placeholder="Free Gemini API key">
 <div style="font-size:12px;opacity:.7;margin-bottom:10px">Free key from <a id="aistudio">aistudio.google.com/apikey</a> — no billing.</div>
 <button class="primary" id="connect">Connect</button></div>
-<div class="card"><div class="row"><span>Voice replies</span><input id="voice" type="checkbox"></div>
-<div class="row" style="margin-top:8px"><span>Screen text</span><input id="screen" type="checkbox"></div>
-<div class="row" style="margin-top:8px"><span>"Hey Skyglide" to connect</span><input id="wake" type="checkbox"></div>
-<div class="row" style="margin-top:8px"><span>Shortcut</span><b>Alt+Shift+Space</b></div>
-<div class="row" style="margin-top:8px"><span>Stop</span><b>Esc / Disconnect</b></div></div>
+<div class="card"><div class="row"><span class="lab"><span class="ico" style="background:#0ea5a4">♪</span><span>Voice replies<small>Speaks its answers</small></span></span><input id="voice" type="checkbox"></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#0a3fd6">T</span><span>Screen text<small>Answers written on screen</small></span></span><input id="screen" type="checkbox"></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#1a6cff">〰</span><span>"Hey Skyglide"<small>Wake word to connect</small></span></span><input id="wake" type="checkbox"></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#04165c">⌨</span><span>Shortcut</span></span><b>Alt+Shift+Space</b></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#64748b">■</span><span>Stop</span></span><b>Esc / Disconnect</b></div></div>
 <div class="row"><button class="ghost" id="updates">Updates</button><span id="ver"></span>
 <button class="ghost" onclick="window.close()">Hide</button></div>
 </div><script>
