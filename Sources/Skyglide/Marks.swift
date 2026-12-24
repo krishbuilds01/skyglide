@@ -104,7 +104,15 @@ enum SnapshotDiff {
     static let cap = 12
 
     static func lines(old: [Entry], new: [Entry]) -> [String] {
-        var unmatched = old
+        // Bucket by role+label: scanning every unmatched old entry
+        // (and remove(at:) shifting it) per new entry made a busy
+        // observe quadratic (bench/cont20-mac.js).
+        var buckets: [String: [Int]] = [:]
+        for (index, entry) in old.enumerated() {
+            buckets[entry.element.role + "\u{1}" + entry.element.label,
+                    default: []].append(index)
+        }
+        var used: Set<Int> = []
         var out: [String] = []
         var total = 0
         // Past the cap only the count is read; building every line
@@ -119,9 +127,9 @@ enum SnapshotDiff {
             // match their own selves, not each other.
             var best: Int?
             var bestDistance = Int.max
-            for (index, candidate) in unmatched.enumerated()
-            where candidate.element.role == entry.element.role
-                && candidate.element.label == entry.element.label {
+            let key = entry.element.role + "\u{1}" + entry.element.label
+            for index in buckets[key] ?? [] where !used.contains(index) {
+                let candidate = old[index]
                 let distance = abs(candidate.element.x - entry.element.x)
                     + abs(candidate.element.y - entry.element.y)
                 if distance < bestDistance { (best, bestDistance) = (index, distance) }
@@ -130,7 +138,8 @@ enum SnapshotDiff {
                 emit("+ \(entry.element.line)")
                 continue
             }
-            let before = unmatched.remove(at: best)
+            used.insert(best)
+            let before = old[best]
             if bestDistance > 6 {
                 emit("~ \(entry.element.line) (moved from @\(before.element.x),\(before.element.y))")
             } else if !entry.signature.isEmpty && !before.signature.isEmpty
@@ -138,7 +147,9 @@ enum SnapshotDiff {
                 emit("~ \(entry.element.line) (state changed)")
             }
         }
-        for entry in unmatched { emit("- \(entry.element.line)") }
+        for (index, entry) in old.enumerated() where !used.contains(index) {
+            emit("- \(entry.element.line)")
+        }
         if total > cap {
             return out + ["…and \(total - cap) more changes"]
         }

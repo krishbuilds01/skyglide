@@ -310,6 +310,11 @@ enum Files {
 
     static func trash(_ path: String) throws -> String {
         let target = url(path)
+        // Raw NSError text ("couldn't be moved to the trash") told
+        // the model nothing it could act on.
+        guard (try? fm.attributesOfItem(atPath: target.path)) != nil else {
+            throw ActionError("no such file \(flat(target.path))")
+        }
         guard !isProtected(target) else {
             throw ActionError("refusing to trash your home folder or the filesystem root")
         }
@@ -348,6 +353,17 @@ enum Files {
             text.count > 8000
                 ? String(text.prefix(8000)) + "\n[truncated, first 8000 characters]"
                 : text + note
+        }
+        // UTF-32 first: its LE BOM starts with the UTF-16 LE BOM,
+        // so it was decoded as UTF-16 with a NUL after every letter.
+        if data.count >= 4,
+           (data[0] == 0xFF && data[1] == 0xFE && data[2] == 0 && data[3] == 0)
+               || (data[0] == 0 && data[1] == 0 && data[2] == 0xFE && data[3] == 0xFF) {
+            let enc: String.Encoding = data[0] == 0xFF
+                ? .utf32LittleEndian : .utf32BigEndian
+            if let text = String(data: data.dropFirst(4), encoding: enc) {
+                return capped(String(text.drop(while: { $0 == "\u{FEFF}" })))
+            }
         }
         // UTF-16 (Windows Notepad/PowerShell default): BOM decides, its
         // NUL bytes are not "binary" (shared/files.js parity).

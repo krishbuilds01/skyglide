@@ -127,6 +127,13 @@ enum Keys {
         // A lone capital is shift+letter ("A" typed "a" before);
         // in a combo cmd+A means cmd+a, so only the bare key shifts.
         let bare = text.trimmingCharacters(in: .whitespaces)
+        // "cmd+" / "+t" is a typo, not a modifier-only press or a
+        // bare t: both used to run as something else entirely.
+        if bare != "+", bare != "++",
+           bare.hasPrefix("+")
+               || (bare.hasSuffix("+") && !bare.hasSuffix("++")) {
+            throw ActionError("Unknown key \"\(bare)\"")
+        }
         if bare.count == 1, let stroke = stroke(for: Character(bare)),
            stroke.shift, codes[bare.lowercased()] != nil {
             return Combo(modifiers: ["shift"], key: bare.lowercased())

@@ -52,7 +52,9 @@ enum OmniParser {
         for item in items.prefix(500) {
             if out.count >= 60 { break }
             let rawLabel = (item["label"] as? String)
-                ?? (item["content"] as? String) ?? ""
+                ?? (item["content"] as? String)
+                ?? (item["text"] as? String)
+                ?? (item["name"] as? String) ?? ""
             // One line, capped: a newline in a label forged extra
             // element lines in the list the model reads.
             // Cap before splitting: a megabyte label was split whole
@@ -72,13 +74,20 @@ enum OmniParser {
             }
             var rawX = number(item["x"])
             var rawY = number(item["y"])
-            if rawX == nil || rawY == nil,
-               let bbox = item["bbox"] as? [Any], bbox.count == 4,
-               let x1 = number(bbox[0]), let y1 = number(bbox[1]),
-               let x2 = number(bbox[2]), let y2 = number(bbox[3]),
-               x2 >= x1, y2 >= y1 {
-                rawX = (x1 + x2) / 2
-                rawY = (y1 + y2) / 2
+            if rawX == nil || rawY == nil {
+                // Both coords from one source: x from the item mixed
+                // with the bbox centre's y clicked a point neither
+                // source named.
+                if let bbox = item["bbox"] as? [Any], bbox.count == 4,
+                   let x1 = number(bbox[0]), let y1 = number(bbox[1]),
+                   let x2 = number(bbox[2]), let y2 = number(bbox[3]),
+                   x2 >= x1, y2 >= y1 {
+                    rawX = (x1 + x2) / 2
+                    rawY = (y1 + y2) / 2
+                } else {
+                    rawX = nil
+                    rawY = nil
+                }
             }
             guard let rawX, let rawY,
                   rawX.isFinite, rawY.isFinite,
@@ -92,7 +101,9 @@ enum OmniParser {
                                         x: Int(x.rounded()),
                                         y: Int(y.rounded()))
             if out.contains(where: {
-                $0.label == label && abs($0.x - element.x) <= 6
+                // "Like" and "like" on one spot are one icon.
+                $0.label.lowercased() == label.lowercased()
+                    && abs($0.x - element.x) <= 6
                     && abs($0.y - element.y) <= 6
             }) { continue }
             out.append(element)

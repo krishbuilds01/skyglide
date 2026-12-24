@@ -96,7 +96,8 @@ final class VoicePreview: ObservableObject {
             atPath: file.path))?[.size] as? Int ?? 0
         if size > 44, size <= 3_000_000,
            let saved = try? Data(contentsOf: file), saved.count > 44,
-           saved.prefix(4) == Data("RIFF".utf8) {
+           saved.prefix(4) == Data("RIFF".utf8)
+               || saved.prefix(3) == Data("ID3".utf8) {
             cache[voice] = saved
             cached.insert(voice)
             return (saved, true)
@@ -130,10 +131,9 @@ final class VoicePreview: ObservableObject {
               let inline = parts.compactMap({ $0["inlineData"] as? [String: Any] }).first,
               let base64 = inline["data"] as? String,
               base64.count <= 3_200_000,
-              let pcm = Data(base64Encoded: base64),
-              !pcm.isEmpty, pcm.count <= 2_400_000
+              let wav = Self.audioData(base64: base64,
+                                       mime: inline["mimeType"] as? String)
         else { return (nil, false) } // blocked/empty reply: same answer on retry
-        let wav = wavData(pcm: pcm)
         cache[voice] = wav
         cached.insert(voice)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -147,8 +147,21 @@ final class VoicePreview: ObservableObject {
         player?.play()
     }
 
-    /// Gemini TTS returns raw 24 kHz 16-bit mono PCM; wrap it as WAV to play.
-    private func wavData(pcm raw: Data) -> Data {
+    /// Gemini TTS returns raw 24 kHz 16-bit mono PCM; wrap it as WAV
+    /// to play. A reply already carrying WAV/MP3 (mimeType says so)
+    /// wrapped as PCM played as noise; base64 with line breaks
+    /// failed the strict decoder outright.
+    nonisolated static func audioData(base64: String, mime: String?) -> Data? {
+        guard let raw = Data(base64Encoded: base64,
+                             options: .ignoreUnknownCharacters),
+              !raw.isEmpty, raw.count <= 2_400_000 else { return nil }
+        let kind = (mime ?? "").lowercased()
+        if kind.contains("wav") || kind.contains("mpeg")
+            || kind.contains("mp3") { return raw }
+        return wavData(pcm: raw)
+    }
+
+    private nonisolated static func wavData(pcm raw: Data) -> Data {
         // Odd trailing byte is half a sample; UInt32 sizes below
         // trapped on a giant payload.
         let pcm = raw.count % 2 == 1 ? raw.dropLast() : raw

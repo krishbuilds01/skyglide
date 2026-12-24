@@ -749,8 +749,23 @@ final class Toolbox {
     /// steps, and Mac paying quiet+limit per click was most of the wait.
     private var settleAfter = true
 
+    /// Local models send flags as "true"/1, Gemini as Bool; the
+    /// confirm gate accepted the string forms while the executor
+    /// ignored them, so a gated send then never pressed Enter.
+    nonisolated static func flagValue(_ value: Any?) -> Bool {
+        if let number = value as? NSNumber {
+            // JSON true bridges to NSNumber 1; a numeric 1 is the
+            // same intent from a local model, 2 is not a flag.
+            return CFGetTypeID(number) == CFBooleanGetTypeID()
+                ? number.boolValue : number.doubleValue == 1
+        }
+        guard let text = value as? String else { return false }
+        return ["true", "yes", "1", "on", "y"].contains(
+            text.trimmingCharacters(in: .whitespaces).lowercased())
+    }
+
     static func pressesEnter(_ call: ToolCall) -> Bool {
-        if call.args["press_enter"] as? Bool == true { return true }
+        if flagValue(call.args["press_enter"]) { return true }
         guard let key = (call.args["key"] ?? call.args["keys"]) as? String,
               let combo = try? Keys.parse(key) else { return false }
         return combo.key == "enter"
@@ -1209,7 +1224,7 @@ final class Toolbox {
             typed = nil
         }
         // Return usually clears or leaves the field. Only text that stayed says something.
-        if call.args["press_enter"] as? Bool == true { (isStillThere, focus.containsText) = (typed == nil ? nil : true, nil) }
+        if Self.flagValue(call.args["press_enter"]) { (isStillThere, focus.containsText) = (typed == nil ? nil : true, nil) }
 
         currentApp = app.localizedName ?? "unknown"
         var lines = elements.map(\.line)
@@ -1489,7 +1504,7 @@ final class Toolbox {
             try await click(args)
             try await computer.pause(0.06)
         }
-        if args["clear_first"] as? Bool == true {
+        if Self.flagValue(args["clear_first"]) {
             computer.flushClipboardRestore()
             // Capture the text being replaced so undo can put it back;
             // the user's clipboard is restored afterwards.
@@ -1509,7 +1524,7 @@ final class Toolbox {
             }
             try await computer.press("backspace")
         }
-        guard args["press_enter"] as? Bool == true else {
+        guard Self.flagValue(args["press_enter"]) else {
             await look()
             return try await computer.type(value)
         }
@@ -1670,8 +1685,22 @@ final class Toolbox {
     // MARK: Arguments
 
     private func number(_ args: [String: Any], _ name: String) -> Double? {
-        let value = args[name] as? Double ?? (args[name] as? String).flatMap(Double.init)
-        return value?.isFinite == true ? value : nil
+        Self.parseNumber(args[name])
+    }
+
+    /// Bool bridges to Double 1.0, so x:true clicked at 1,1; local
+    /// models also send " 1,000 " / "1_000" as strings.
+    nonisolated static func parseNumber(_ value: Any?) -> Double? {
+        let parsed: Double?
+        if let number = value as? NSNumber {
+            parsed = CFGetTypeID(number) == CFBooleanGetTypeID()
+                ? nil : number.doubleValue
+        } else if let text = value as? String {
+            parsed = Double(text.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: ",", with: "")
+                .replacingOccurrences(of: "_", with: ""))
+        } else { parsed = nil }
+        return parsed?.isFinite == true ? parsed : nil
     }
 
     private func text(_ args: [String: Any], _ name: String) throws -> String {

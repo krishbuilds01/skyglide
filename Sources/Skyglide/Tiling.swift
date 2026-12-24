@@ -82,7 +82,11 @@ enum Tiling {
               area.width.isFinite, area.height.isFinite,
               area.width > 0, area.height > 0 else { return [] }
         // "left half of screen" / "top-left corner" (JS parity).
-        var layout = String(layoutIn.prefix(100))
+        // Normalised here, not only in tile(): "Top  Left" with a
+        // double space or a tab was an unknown layout.
+        var layout = String(layoutIn.prefix(100)).lowercased()
+            .split(whereSeparator: { $0.isWhitespace || $0 == "_" || $0 == "-" })
+            .joined(separator: "_")
         for tail in ["_of_the_screen", "_of_screen", "_of_the_window",
                      "_of_window", "_screen", "_window", "_corner"]
         where layout.hasSuffix(tail) {

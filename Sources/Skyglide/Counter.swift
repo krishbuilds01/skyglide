@@ -79,11 +79,15 @@ enum Counter {
     /// https only, so the ID never travels in clear text. Plain http is
     /// allowed for a loopback mock in tests and nowhere else.
     static func validEndpoint(_ raw: String) -> URL? {
-        guard raw.count <= 2048, let url = URL(string: raw),
-              let host = url.host, url.user == nil, url.password == nil
+        // Pasted endpoints arrive with spaces; scheme/host case is
+        // not significant ("HTTPS://LOCALHOST" was refused).
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= 2048, let url = URL(string: trimmed),
+              let host = url.host?.lowercased(),
+              url.user == nil, url.password == nil
         else { return nil }
-        if url.scheme == "https" { return url }
-        if url.scheme == "http",
+        if url.scheme?.lowercased() == "https" { return url }
+        if url.scheme?.lowercased() == "http",
            host == "127.0.0.1" || host == "localhost" || host == "::1" { return url }
         return nil
     }

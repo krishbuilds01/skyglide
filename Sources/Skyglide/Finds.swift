@@ -318,11 +318,7 @@ enum Tiers {
         case "type":
             // Enter in a chat/mail box sends; Enter in a search box
             // just searches. Only the former needs the gate.
-            let enters = call.args["press_enter"] as? Bool == true
-                || ["true", "yes", "1", "on", "y"].contains(
-                    (call.args["press_enter"] as? String)?
-                        .trimmingCharacters(in: .whitespaces)
-                        .lowercased() ?? "")
+            let enters = Toolbox.flagValue(call.args["press_enter"])
             return enters && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
         case "hotkey", "press_key":

@@ -2215,4 +2215,82 @@ import Testing
         #expect(marks.map(\.element.label) == ["Near"])
         #expect(marks.first?.number == 1)
     }
+
+    @Test func cont20FlagsDiffAndParsers() throws {
+        // Local-model flag shapes the executor used to ignore while
+        // the confirm gate accepted them.
+        #expect(Toolbox.flagValue(true))
+        #expect(Toolbox.flagValue(" true "))
+        #expect(Toolbox.flagValue(1))
+        #expect(!Toolbox.flagValue(2))
+        #expect(!Toolbox.flagValue("off"))
+        #expect(!Toolbox.flagValue(nil))
+        #expect(Toolbox.pressesEnter(ToolCall(
+            id: "1", name: "type",
+            args: ["text": "hi", "press_enter": "true"])))
+        #expect(History.summarize("type",
+            ["text": "hi", "clear_first": "yes"])
+            .contains("replaced field"))
+        // Bool is not coordinate 1; grouped string numbers parse.
+        #expect(Toolbox.parseNumber(true) == nil)
+        #expect(Toolbox.parseNumber(" 1,000 ") == 1000)
+        #expect(Toolbox.parseNumber("1_000") == 1000)
+        #expect(Toolbox.parseNumber("nan") == nil)
+        #expect(Toolbox.parseNumber(2.5) == 2.5)
+        // Omni: coords from one source only, case-folded dupes,
+        // text/name labels.
+        let omni = OmniParser.elements(from: [
+            ["label": "A", "x": 0.9],
+            ["label": "B", "x": 0.9, "bbox": [0.1, 0.1, 0.3, 0.3]],
+            ["label": "Like", "x": 0.5, "y": 0.5],
+            ["label": "like", "x": 0.501, "y": 0.5],
+            ["text": "Play", "x": 0.2, "y": 0.2],
+        ])
+        #expect(omni.map(\.label) == ["B", "Like", "Play"])
+        #expect(omni.first?.x == 200)
+        // SnapshotDiff buckets keep nearest-duplicate matching.
+        func entry(_ label: String, _ x: Int) -> SnapshotDiff.Entry {
+            SnapshotDiff.Entry(element: ScreenElement(
+                role: "Button", label: label, x: x, y: 100),
+                signature: "s")
+        }
+        let diff = SnapshotDiff.lines(
+            old: [entry("Save", 100), entry("Save", 900)],
+            new: [entry("Save", 880)])
+        #expect(diff.count == 2)
+        #expect(diff.joined(separator: " ").contains("moved from @900,100"))
+        // Tiling layout spelling variants.
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        #expect(Tiling.regions(for: "Top  Left", in: area)
+            == Tiling.regions(for: "top_left", in: area))
+        #expect(Tiling.regions(for: "TOP\tLEFT", in: area)
+            == Tiling.regions(for: "top_left", in: area))
+        #expect(Tiling.regions(for: "left-half", in: area)
+            == Tiling.regions(for: "left_half", in: area))
+        // Counter endpoint paste/case tolerance, loopback stays exact.
+        #expect(Counter.validEndpoint(" https://example.com/x ") != nil)
+        #expect(Counter.validEndpoint("http://LOCALHOST:9/x") != nil)
+        #expect(Counter.validEndpoint("http://localhost.evil.com/x") == nil)
+        // Routine params: spaced names, prose "=" in a value.
+        #expect(Routines.expand("hi {{recipient name}} {{subject}}",
+            params: "subject=Hi, there, recipient name=Sam")
+            == "hi Sam Hi, there")
+        #expect(Routines.expand("{{subject}}",
+            params: "subject=Hi, there = stuff")
+            == "Hi, there = stuff")
+        // Dangling plus is a typo, not a press.
+        #expect(throws: ActionError.self) { try Keys.parse("cmd+") }
+        #expect(throws: ActionError.self) { try Keys.parse("+t") }
+        // Voice audio: mime decides wrapping, base64 breaks tolerated.
+        #expect(VoicePreview.audioData(base64: "aGVs\nbG8=",
+                                       mime: "audio/wav")
+            == Data("hello".utf8))
+        #expect(VoicePreview.audioData(base64: "aGVsbG8=", mime: nil)?
+            .prefix(4) == Data("RIFF".utf8))
+        #expect(VoicePreview.audioData(base64: "!!!", mime: nil) == nil)
+        // Trash of a missing file says so plainly.
+        #expect(throws: ActionError.self) {
+            try Files.trash("~/skyglide-no-such-file-aa")
+        }
+    }
 }

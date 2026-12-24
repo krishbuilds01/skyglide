@@ -137,7 +137,7 @@ enum History {
         case "type":
             let count = (args["text"] as? String)?.count ?? 0
             return "typed \(count) chars" +
-                (args["clear_first"] as? Bool == true ? " (replaced field)" : "")
+                (Toolbox.flagValue(args["clear_first"]) ? " (replaced field)" : "")
         case "set_clipboard":
             return "copied \((args["text"] as? String)?.count ?? 0) chars to clipboard"
         case "save_routine": return "saved routine \"\(clean(args["name"] as? String ?? ""))\""
@@ -223,13 +223,13 @@ enum History {
                 entry.undoText = routineSteps
             }
         case "type":
-            if args["clear_first"] as? Bool == true {
+            if Toolbox.flagValue(args["clear_first"]) {
                 // Only undoable when the replaced text was captured.
                 if let fieldText {
                     entry.undoKind = "restore_text"
                     entry.undoText = String(fieldText.prefix(200_000))
                 }
-            } else if args["press_enter"] as? Bool == true {
+            } else if Toolbox.flagValue(args["press_enter"]) {
                 // Submitted/sent: backspacing now eats whatever the
                 // field held before, not the text that left it.
             } else {

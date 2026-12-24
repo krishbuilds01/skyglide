@@ -95,8 +95,12 @@ enum Routines {
             if raw[scan] == "," {
                 let rest = raw[raw.index(after: scan)...]
                     .drop(while: { $0 == " " })
-                let head = rest.prefix(while: { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
-                if !head.isEmpty, rest.dropFirst(head.count).first == "=" {
+                // Names with spaces too ("recipient name=Sam"); a
+                // space before "=" is prose ("there = stuff" in a
+                // value), not a pair boundary.
+                let head = rest.prefix(while: { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == " " })
+                if !head.isEmpty, head.last != " ",
+                   rest.dropFirst(head.count).first == "=" {
                     takePair(raw[pairStart..<scan])
                     pairStart = raw.index(after: scan)
                 }
