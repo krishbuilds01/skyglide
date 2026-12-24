@@ -210,8 +210,9 @@ async function toolInner(name, a) {
       return done(await clickAt(X(a.x), Y(a.y), btn, clicks), 'clicked');
     }
     case 'click_named': {
-      const c = controlCache.get(String(a.label || '').toLowerCase());
-      if (!c || Date.now() - c.at > 600000) return 'error: no control named "' + a.label + '" — look_again first';
+      const m = perf.matchControl([...controlCache.values()], a.label || '');
+      if (m.error) return m.error;
+      const c = m.control;
       showCursor(c.x, c.y);
       return done(await clickAt(X(c.x), Y(c.y), [2, 4], 1), 'clicked ' + c.label);
     }
@@ -415,6 +416,8 @@ if ($n -lt $regions.Count) {
 
 // Chrome DevTools Protocol, same as Mac.
 async function browser(name, a) {
+  if (name === 'browser_click' && !String(a.label || '').trim())
+    return 'error: browser_click needs a label'; // empty matched first icon
   if (name === 'browser_open') {
     if (/^[a-z][a-z0-9+.-]*:/i.test(a.url || '') && !/^https?:\/\//i.test(a.url || ''))
       return 'error: only http and https links can be opened';
@@ -423,7 +426,8 @@ async function browser(name, a) {
     a = { ...a, url };
   }
   const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list', { signal: AbortSignal.timeout(1500) })).json(); } catch { return null; } };
-  let targets = await list();
+  if (!browser.cache) browser.cache = perf.cdpTargetCache(list);
+  let targets = await browser.cache.get();
   if (!targets) {
     const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
     const exe = roots.flatMap((r) => [
@@ -434,47 +438,52 @@ async function browser(name, a) {
     spawn(exe, ['--remote-debugging-port=9222',
       '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'],
       { detached: true, windowsHide: true }).on('error', () => { spawnFailed = true; });
-    for (let i = 0; i < 20 && !targets && !spawnFailed; i++) { await new Promise((r) => setTimeout(r, 500)); targets = await list(); }
+    for (let i = 0; i < 40 && !targets && !spawnFailed; i++) { await new Promise((r) => setTimeout(r, 250)); browser.cache.invalidate(); targets = await browser.cache.get(); }
     if (spawnFailed && !targets) return 'error: Chrome or Edge not found on this PC';
   }
   const page = targets?.find((t) => t.type === 'page');
   if (!page) return 'error: Chrome did not open';
   const js = {
     browser_open: `location.href=${JSON.stringify(a.url)};'opening'`,
-    browser_read: `document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,3000)`,
-    // Visible controls only, exact label first, then starts-with, then contains.
-    browser_click: `(()=>{const w=${JSON.stringify((a.label || '').toLowerCase())};
-      const els=[...document.querySelectorAll('a,button,[role=button],input[type=submit]')]
-        .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
-      const n=e=>(e.innerText||e.getAttribute('aria-label')||e.value||'').trim().toLowerCase();
-      const h=els.find(e=>n(e)===w)||els.find(e=>n(e).startsWith(w))||els.find(e=>n(e).includes(w));
-      if(!h)return 'not found: '+${JSON.stringify(a.label || '')};
-      h.scrollIntoView({block:'center'});h.click();return 'clicked '+n(h)})()`,
-    // Field by label/placeholder when given, else whatever is focused.
-    browser_type: `(()=>{const w=${JSON.stringify((a.field || '').toLowerCase())};
-      let f=document.activeElement;
-      if(w){const els=[...document.querySelectorAll('input,textarea,[contenteditable]')];
-        const n=e=>(e.getAttribute('aria-label')||e.placeholder||e.name||'').toLowerCase();
-        f=els.find(e=>n(e).includes(w))||f;}
-      if(!f||f===document.body)return 'no field found';
-      f.focus();document.execCommand('selectAll');
-      document.execCommand('insertText',false,${JSON.stringify(a.text || '')});return 'typed: '+String(f.value??f.innerText??'').slice(0,120)})()`,
+    browser_read: perf.browserReadJs(3000),
+    browser_click: perf.browserClickJs(a.label || ''),
+    browser_type: perf.browserTypeJs(a.field || '', a.text || ''),
   }[name];
   const run = (expr) => cdpRun(page.webSocketDebuggerUrl, expr);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const beforeUrl = name === 'browser_open' || name === 'browser_click'
+    ? await run('location.href') : '';
   const result = await run(js);
+  if (String(result).startsWith('error: browser')) browser.cache.invalidate();
   if (name === 'browser_open') {
-    // Wait for the page itself, not a fixed 2.5 s: fast pages return at once.
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 200));
-      if (await run('document.readyState') === 'complete') break;
+    // Wait for the URL to actually change (the old 200ms poll saw the
+    // previous page 'complete' and returned it), then interactive + text.
+    for (let i = 0; i < 80; i++) {
+      await sleep(50);
+      const state = await run(`location.href+'|'+document.readyState+'|'+
+        (document.body?document.body.innerText.length:0)`);
+      const [href, ready, len] = String(state).split('|');
+      if (href !== beforeUrl && ready !== 'loading' && +len > 0) break;
     }
-    return browser('browser_read', {});
+    return run(perf.browserReadJs(3000));
   }
-  if (name === 'browser_click' && !String(result).startsWith('not found')) {
-    await new Promise((r) => setTimeout(r, 400));
-    const page2 = await run("document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,800)");
-    return result + '\n' + page2;
+  if (name === 'browser_click') {
+    if (String(result).startsWith('not found'))
+      return result + '\n' + perf.retryHint('browser_click', 'error');
+    if (String(result).includes('(navigating)')) {
+      for (let i = 0; i < 80; i++) {
+        await sleep(50);
+        const [href, ready] = String(await run(
+          `location.href+'|'+document.readyState`)).split('|');
+        if (href !== beforeUrl && ready !== 'loading') break;
+      }
+      return result + '\n' + await run(perf.browserReadJs(800));
+    }
+    return String(result).includes('(no page change seen)')
+      ? result + '\n' + perf.retryHint('browser_click', 'unchanged') : result;
   }
+  if (name === 'browser_type' && /^(not found|no field|error:)/.test(String(result)))
+    return result + '\n' + perf.retryHint('browser_type', 'error');
   return result;
 }
 
@@ -578,7 +587,7 @@ if ($h -ne [IntPtr]::Zero) {
 }`;
 let controlCache = new Map(), lastFingerprint = '';
 let lastThumb = null;
-async function screenshot() {
+async function screenshot(force) {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
@@ -588,32 +597,22 @@ async function screenshot() {
   const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
   if (!source) return null;
   const thumb = source.thumbnail, size = thumb.getSize();
-  // Diff frames: if only part of the screen moved, send just that crop.
-  const small = thumb.resize({ width: 48, height: 30 }).toBitmap();
-  let note = '', shot = thumb;
-  if (lastThumb && lastThumb.length === small.length) {
-    let minX = 48, minY = 30, maxX = -1, maxY = -1;
-    for (let y = 0; y < 30; y++) for (let x = 0; x < 48; x++) {
-      const i = (y * 48 + x) * 4;
-      if (Math.abs(small[i] - lastThumb[i]) > 24 || Math.abs(small[i + 1] - lastThumb[i + 1]) > 24 || Math.abs(small[i + 2] - lastThumb[i + 2]) > 24) {
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-      }
-    }
-    if (maxX >= 0) {
-      const x0 = Math.max(0, minX - 3) / 48, y0 = Math.max(0, minY - 3) / 30;
-      const x1 = Math.min(47, maxX + 3) / 48, y1 = Math.min(29, maxY + 3) / 30;
-      if ((x1 - x0) * (y1 - y0) < 0.6) {
-        shot = thumb.crop({ x: Math.round(x0 * size.width), y: Math.round(y0 * size.height),
-          width: Math.max(1, Math.round((x1 - x0) * size.width)),
-          height: Math.max(1, Math.round((y1 - y0) * size.height)) });
-        note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
-          `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
-      }
-    }
-  }
+  // Diff frames: unchanged skips the picture; partial change sends the crop.
+  const grid = perf.gridFor(size.width, size.height);
+  const small = thumb.resize({ width: grid.cols, height: grid.rows }).toBitmap();
+  const diff = perf.diffBitmap(lastThumb, small, grid.cols, grid.rows);
   lastThumb = small;
-  return { shot: shot.toJPEG(55).toString('base64'), note };
+  if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true };
+  let note = '', shot = thumb;
+  if (diff.crop) {
+    const { x0, y0, x1, y1 } = diff.crop;
+    shot = thumb.crop({ x: Math.round(x0 * size.width), y: Math.round(y0 * size.height),
+      width: Math.max(1, Math.round((x1 - x0) * size.width)),
+      height: Math.max(1, Math.round((y1 - y0) * size.height)) });
+    note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
+      `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
+  }
+  return { shot: shot.toJPEG(55).toString('base64'), note, unchanged: false };
 }
 let omniFailedAt = 0;
 async function omniElements(shotBase64) {
@@ -626,14 +625,7 @@ async function omniElements(shotBase64) {
       signal: AbortSignal.timeout(1500),
     });
     const j = await r.json();
-    return (j.elements || []).slice(0, 60).flatMap((e) => {
-      const label = e.label || e.content;
-      if (!label || e.x == null || e.y == null) return [];
-      const x = e.x <= 1 ? e.x * 999 : e.x, y = e.y <= 1 ? e.y * 999 : e.y;
-      return [{ label: String(label).slice(0, 60),
-        x: Math.round(Math.min(999, Math.max(0, x))),
-        y: Math.round(Math.min(999, Math.max(0, y))) }];
-    });
+    return perf.normalizeIcons(j.elements);
   } catch { omniFailedAt = Date.now(); return []; }
 }
 async function observe(forceShot, actedName) {
@@ -670,14 +662,15 @@ async function observe(forceShot, actedName) {
       }
     }
   }
-  // click_named cache: unique labels only, replaced per observe, like Mac.
+  const cleaned = perf.cleanControls(controls);
+  controls.length = 0; controls.push(...cleaned);
+  // click_named cache replaced per observe; duplicates kept so matchControl
+  // can say "ambiguous" instead of silently dropping or guessing.
   if (!forceShot) {
-    const counts = {};
-    for (const c of controls) counts[c.label.toLowerCase()] = (counts[c.label.toLowerCase()] || 0) + 1;
-    controlCache = new Map(controls.filter((c) => counts[c.label.toLowerCase()] === 1)
-      .map((c) => [c.label.toLowerCase(), { ...c, at: Date.now() }]));
+    controlCache = new Map(controls.map((c, i) =>
+      [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
   }
-  const fingerprint = controls.map((c) => c.label + c.x + ',' + c.y).join(';');
+  const fingerprint = perf.fingerprint(controls);
   const changed = fingerprint !== lastFingerprint;
   if (controls.length) lastFingerprint = fingerprint;
   const clickish = ['click', 'double_click', 'right_click', 'click_named', 'press_key', 'hotkey', 'type'].includes(actedName);
@@ -685,13 +678,20 @@ async function observe(forceShot, actedName) {
     return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
       controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
   }
-  const pic = await screenshot();
+  const pic = await screenshot(!!forceShot);
   let text = clickish && controls.length >= 6 && !changed
-    ? 'That action changed nothing on screen. Look at the picture and retry a different way.' : '';
+    ? perf.retryHint(actedName, 'unchanged') : '';
+  if (pic?.unchanged && !forceShot) {
+    return { shot: null, text: text || (clickish
+      ? perf.retryHint(actedName, 'unchanged')
+      : 'Screen unchanged since the last picture.') };
+  }
   if (controls.length < 8) {
-    const icons = await omniElements(pic?.shot);
+    const icons = perf.mergeIcons(controls, await omniElements(pic?.shot))
+      .slice(controls.length);
     if (icons.length) {
-      for (const c of icons) controlCache.set(c.label.toLowerCase(), { ...c, at: Date.now() });
+      icons.forEach((c, i) => controlCache.set(
+        perf.norm(c.label) + '#icon' + i, { ...c, at: Date.now() }));
       text += (text ? '\n' : '') + 'Icons on screen (click_named by label):\n' +
         icons.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n');
     }
@@ -701,7 +701,7 @@ async function observe(forceShot, actedName) {
 }
 ipcMain.handle('observe', async (_, opts) => {
   try { return await observe(!!opts?.force, opts?.acted || ''); }
-  catch { const p = await screenshot().catch(() => null); return { text: p?.note || '', shot: p?.shot || null }; }
+  catch { const p = await screenshot(true).catch(() => null); return { text: p?.note || '', shot: p?.shot || null }; }
 });
 
 // One tool, no screenshot: the panel observes once after the whole batch,
@@ -710,7 +710,7 @@ ipcMain.handle('tool', async (_, name, args) => {
   try { return await tool(name, args || {}); }
   catch (e) { return 'error: ' + e.message; }
 });
-ipcMain.handle('shot', async () => (await screenshot())?.shot || null);
+ipcMain.handle('shot', async () => (await screenshot(true))?.shot || null);
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('update-install', async () => {
   const releases = 'https://github.com/krishbuilds01/skyglide/releases/latest';

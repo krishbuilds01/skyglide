@@ -34,10 +34,17 @@ enum OmniParser {
         }
         return items.prefix(60).compactMap { item in
             guard let label = (item["label"] as? String) ?? (item["content"] as? String),
-                  !label.isEmpty,
-                  let rawX = (item["x"] as? NSNumber)?.doubleValue,
-                  let rawY = (item["y"] as? NSNumber)?.doubleValue
+                  !label.isEmpty
             else { return nil }
+            // Real OmniParser returns bbox [x1,y1,x2,y2]; click its centre.
+            var rawX = (item["x"] as? NSNumber)?.doubleValue
+            var rawY = (item["y"] as? NSNumber)?.doubleValue
+            if rawX == nil || rawY == nil,
+               let bbox = item["bbox"] as? [NSNumber], bbox.count == 4 {
+                rawX = (bbox[0].doubleValue + bbox[2].doubleValue) / 2
+                rawY = (bbox[1].doubleValue + bbox[3].doubleValue) / 2
+            }
+            guard let rawX, let rawY else { return nil }
             let x = rawX <= 1 ? rawX * 999 : rawX
             let y = rawY <= 1 ? rawY * 999 : rawY
             return ScreenElement(role: "Icon", label: String(label.prefix(60)),

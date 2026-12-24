@@ -277,7 +277,7 @@ async function runBatch(calls){
   responses.push({id:call.id,name:call.name,response:{result}});}
  const acting=[...calls].reverse().find(c=>!NO_SHOT.includes(c.name));
  if(acting){
-  await new Promise(r=>setTimeout(r,(SETTLE[acting.name]??120)*speedScale()));
+  await new Promise(r=>setTimeout(r,perf?perf.settleMs(acting.name,localStorage.speed||'balanced'):(SETTLE[acting.name]??80)*speedScale()));
   const obs=await ipcRenderer.invoke('observe',{force:acting.name==='look_again'||failed,acted:acting.name});
   const lastResp=responses[responses.length-1];
   if(obs.text)lastResp.response.result+='\n'+obs.text;

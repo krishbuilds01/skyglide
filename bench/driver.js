@@ -165,7 +165,17 @@ app.whenReady().then(async () => {
     webPreferences: { sandbox: true } });
   win.webContents.on('console-message', (...a) => console.log('PAGE', a[1], a[2]));
   const out = {};
-  await win.loadURL(BASE + '/form'); // warm renderer, like Chrome already open
+  await win.loadURL(BASE + '/watch');
+  { // Screenshot encode tradeoff: bytes the model upload pays vs ms here.
+    const img = await win.webContents.capturePage();
+    out.shots = {};
+    for (const side of [896, 1024, 1280]) for (const q of [45, 55, 70]) {
+      const t = now();
+      const buf = img.resize({ width: side }).toJPEG(q);
+      out.shots[side + 'q' + q] = Math.round(buf.length / 1024) + 'KB/' +
+        Math.round(now() - t) + 'ms';
+    }
+  } // warm renderer, like Chrome already open
   for (const [key, fn] of [['youtubeOld', () => youtube('old')],
       ['youtubeNew', () => youtube('new')],
       ['youtubeNew2', () => youtube('new')], // warm repeat, steadier number

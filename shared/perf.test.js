@@ -101,3 +101,13 @@ test('browser JS generators escape and guard', () => {
   assert.match(p.browserTypeJs('email', 'a@b.c'), /typed/);
   assert.equal(p.ytSearchUrl('lofi beats'), 'https://www.youtube.com/results?search_query=lofi+beats');
 });
+
+test('normalizeIcons bbox, xy, confidence', () => {
+  const out = p.normalizeIcons([
+    { content: 'Like', bbox: [0.2, 0.8, 0.24, 0.86] },
+    { label: 'Bell', x: 0.9, y: 0.05 },
+    { label: 'junk', x: 0.5, y: 0.5, confidence: 0.1 },
+    { label: '', x: 0.5, y: 0.5 }]);
+  assert.deepEqual(out.map((c) => c.label), ['Bell', 'Like']);
+  assert.equal(out[1].x, 220);
+});

@@ -62,7 +62,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function showCursor(x, y) {
   if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
   overlay.webContents.send('cursor', { x, y });
-  overlay.showInactive();
+  if (!overlay.isVisible()) overlay.showInactive();
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(() => {
     if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); }
@@ -206,8 +206,9 @@ async function toolInner(name, a) {
     case 'click_named': {
       // No AT-SPI control list on Linux yet (too heavy to do well); only
       // OmniParser-named icons land in the cache. Honest error otherwise.
-      const c = controlCache.get(String(a.label || '').toLowerCase());
-      if (!c || Date.now() - c.at > 120000) return 'error: no control named "' + a.label + '" on Linux — look_again and click by coordinates';
+      const m = perf.matchControl([...controlCache.values()], a.label || '');
+      if (m.error) return m.error + ' (Linux icons only — or click by coordinates)';
+      const c = m.control;
       showCursor(c.x, c.y);
       return ok(await xdo(clickArgs(X(c.x), Y(c.y), 1, 1)), 'clicked ' + c.label);
     }
@@ -340,6 +341,82 @@ async function tileWindows(layout, appName) {
 }
 
 // Chrome DevTools Protocol, same as Mac/Windows.
+// Electron's main process (Node 20) has no global WebSocket — that made
+// every browser tool die with "WebSocket is not defined". This is the
+// smallest client CDP needs: handshake, masked text send, frame parse
+// with fragmentation, ping/pong, close. No dependency to package.
+const net = require('net'); const crypto = require('crypto');
+class MiniWS {
+  constructor(url) {
+    this.url = url; this.readyState = 0;
+    const u = new URL(url);
+    this.sock = net.connect(Number(u.port) || 80, u.hostname);
+    this.buf = Buffer.alloc(0); this.frag = [];
+    this.sock.on('error', () => { this.readyState = 3; this.onerror && this.onerror(); });
+    this.sock.on('close', () => { this.readyState = 3; this.onclose && this.onclose(); });
+    this.sock.on('connect', () => {
+      const key = crypto.randomBytes(16).toString('base64');
+      this.sock.write('GET ' + u.pathname + u.search + ' HTTP/1.1\r\nHost: ' + u.host +
+        '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ' + key +
+        '\r\nSec-WebSocket-Version: 13\r\n\r\n');
+    });
+    this.sock.on('data', (chunk) => {
+      this.buf = Buffer.concat([this.buf, chunk]);
+      if (this.readyState === 0) {
+        const end = this.buf.indexOf('\r\n\r\n');
+        if (end < 0) return;
+        if (!this.buf.subarray(0, end).includes('101')) {
+          this.readyState = 3; this.onerror && this.onerror(); return this.sock.destroy();
+        }
+        this.buf = this.buf.subarray(end + 4);
+        this.readyState = 1; this.onopen && this.onopen();
+      }
+      this.drain();
+    });
+  }
+  drain() {
+    for (;;) {
+      if (this.buf.length < 2) return;
+      const fin = this.buf[0] & 0x80, op = this.buf[0] & 0x0f;
+      let len = this.buf[1] & 0x7f, off = 2;
+      if (len === 126) { if (this.buf.length < 4) return; len = this.buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) {
+        if (this.buf.length < 10) return;
+        len = Number(this.buf.readBigUInt64BE(2)); off = 10;
+      }
+      const masked = this.buf[1] & 0x80;
+      if (masked) off += 4;
+      if (this.buf.length < off + len) return;
+      let payload = this.buf.subarray(off, off + len);
+      if (masked) {
+        const mask = this.buf.subarray(off - 4, off);
+        payload = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
+      }
+      this.buf = this.buf.subarray(off + len);
+      if (op === 9) this.frame(0x8a, payload); // ping -> pong
+      else if (op === 8) { this.readyState = 3; this.onclose && this.onclose(); this.sock.end(); }
+      else if (op === 1 || op === 0) {
+        this.frag.push(payload);
+        if (fin) {
+          const data = Buffer.concat(this.frag).toString('utf8'); this.frag = [];
+          this.onmessage && this.onmessage({ data });
+        }
+      }
+    }
+  }
+  frame(firstByte, payload) {
+    const mask = crypto.randomBytes(4);
+    const len = payload.length;
+    const head = len < 126 ? Buffer.from([firstByte, 0x80 | len])
+      : len < 65536 ? Buffer.from([firstByte, 0x80 | 126, len >> 8, len & 255])
+      : (() => { const h = Buffer.alloc(10); h[0] = firstByte; h[1] = 0x80 | 127;
+          h.writeBigUInt64BE(BigInt(len), 2); return h; })();
+    const masked = Buffer.from(payload.map((b, i) => b ^ mask[i % 4]));
+    this.sock.write(Buffer.concat([head, mask, masked]));
+  }
+  send(text) { if (this.readyState === 1) this.frame(0x81, Buffer.from(text)); }
+  close() { try { this.frame(0x88, Buffer.alloc(0)); this.sock.end(); } catch {} this.readyState = 3; }
+}
 let cdpWs = null, cdpId = 0;
 const cdpPending = new Map();
 function cdpRun(url, expr) {
@@ -352,7 +429,7 @@ function cdpRun(url, expr) {
     };
     if (cdpWs && cdpWs.readyState === 1 && cdpWs.url === url) return send();
     try { cdpWs && cdpWs.close(); } catch {}
-    cdpWs = new WebSocket(url);
+    cdpWs = new MiniWS(url);
     cdpWs.onopen = send;
     cdpWs.onmessage = (m) => {
       const j = JSON.parse(m.data); const p = cdpPending.get(j.id);
@@ -386,7 +463,8 @@ async function browser(name, a) {
     return await (await fetch('http://127.0.0.1:9222/json/list',
       { signal: AbortSignal.timeout(2000) })).json();
   } catch { return null; } };
-  let targets = await list();
+  if (!browser.cache) browser.cache = perf.cdpTargetCache(list);
+  let targets = await browser.cache.get();
   if (!targets) {
     // Fail fast when no Chromium-family browser exists instead of polling
     // a dead port for 10 s while the user waits.
@@ -397,59 +475,70 @@ async function browser(name, a) {
       return 'error: no Chrome/Chromium found for browser tools — install chromium, or use navigate + keyboard';
     const args = ['--remote-debugging-port=9222',
       '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'),
-      '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage'];
+      '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
+      'about:blank']; // headless-shell creates no page target without a URL
     // Root (containers) cannot use the sandbox and Chrome refuses to start;
     // normal users keep it.
     if (process.getuid && process.getuid() === 0) args.push('--no-sandbox');
     spawn(bin.split('\n')[0], args, { detached: true, stdio: 'ignore' })
       .on('error', () => {}).unref();
-    for (let i = 0; i < 100 && !targets; i++) { await sleep(100); targets = await list(); }
+    for (let i = 0; i < 100 && !targets; i++) { await sleep(100); browser.cache.invalidate(); targets = await browser.cache.get(); }
   }
-  const page = targets?.find((t) => t.type === 'page');
-  if (!page) return 'error: Chrome/Chromium did not open';
+  let page = targets?.find((t) => t.type === 'page');
+  if (!page && targets) { // running Chrome with no tab: make one
+    try {
+      page = await (await fetch('http://127.0.0.1:9222/json/new?about:blank',
+        { method: 'PUT', signal: AbortSignal.timeout(2000) })).json();
+    } catch {}
+  }
+  if (!page?.webSocketDebuggerUrl) return 'error: Chrome/Chromium did not open';
   const js = {
     browser_open: `location.href=${JSON.stringify(a.url)};'opening'`,
-    browser_read: `document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,3000)`,
-    browser_click: `(()=>{const w=${JSON.stringify((a.label || '').toLowerCase())};
-      const els=[...document.querySelectorAll('a,button,[role=button],input[type=submit]')]
-        .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
-      const n=e=>(e.innerText||e.getAttribute('aria-label')||e.value||'').trim().toLowerCase();
-      const h=els.find(e=>n(e)===w)||els.find(e=>n(e).startsWith(w))||els.find(e=>n(e).includes(w));
-      if(!h)return 'not found: '+${JSON.stringify(a.label || '')};
-      h.scrollIntoView({block:'center'});h.click();return 'clicked '+n(h)})()`,
-    browser_type: `(()=>{const w=${JSON.stringify((a.field || '').toLowerCase())};
-      let f=document.activeElement;
-      if(w){const els=[...document.querySelectorAll('input,textarea,[contenteditable]')];
-        const n=e=>(e.getAttribute('aria-label')||e.placeholder||e.name||'').toLowerCase();
-        f=els.find(e=>n(e).includes(w))||f;}
-      if(!f||f===document.body)return 'no field found';
-      f.focus();document.execCommand('selectAll');
-      document.execCommand('insertText',false,${JSON.stringify(a.text || '')});return 'typed: '+String(f.value??f.innerText??'').slice(0,120)})()`,
+    browser_read: perf.browserReadJs(3000),
+    browser_click: perf.browserClickJs(a.label || ''),
+    browser_type: perf.browserTypeJs(a.field || '', a.text || ''),
   }[name];
   const runJs = (expr) => cdpRun(page.webSocketDebuggerUrl, expr);
+  const beforeUrl = name === 'browser_open' || name === 'browser_click'
+    ? await runJs('location.href') : '';
   const result = await runJs(js);
+  if (String(result).startsWith('error: browser')) browser.cache.invalidate();
   if (name === 'browser_open') {
+    // Wait for the URL to actually change (the old poll saw the previous
+    // page 'complete' and returned it), then interactive + body text.
     for (let i = 0; i < 80; i++) {
       await sleep(50);
-      if (await runJs('document.readyState') === 'complete') break;
+      const state = await runJs(`location.href+'|'+document.readyState+'|'+
+        (document.body?document.body.innerText.length:0)`);
+      const [href, ready, len] = String(state).split('|');
+      if (href !== beforeUrl && ready !== 'loading' && +len > 0) break;
     }
-    return browser('browser_read', {});
+    return runJs(perf.browserReadJs(3000));
   }
-  if (name === 'browser_click' && !String(result).startsWith('not found')) {
-    // Poll for load instead of a flat 400ms: instant clicks return instant.
-    for (let i = 0; i < 8; i++) {
-      await sleep(50);
-      if (await runJs('document.readyState') === 'complete') break;
+  if (name === 'browser_click') {
+    if (String(result).startsWith('not found'))
+      return result + '\n' + perf.retryHint('browser_click', 'error');
+    if (String(result).includes('(navigating)')) {
+      for (let i = 0; i < 80; i++) {
+        await sleep(50);
+        const state = await runJs(`location.href+'|'+document.readyState`);
+        const [href, ready] = String(state).split('|');
+        if (href !== beforeUrl && ready !== 'loading') break;
+      }
+      return result + '\n' + await runJs(perf.browserReadJs(800));
     }
-    const page2 = await runJs("document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,800)");
-    return result + '\n' + page2;
+    // perf click JS already waited for change+quiet and appended verify text.
+    return String(result).includes('(no page change seen)')
+      ? result + '\n' + perf.retryHint('browser_click', 'unchanged') : result;
   }
+  if (name === 'browser_type' && /^(not found|no field|error:)/.test(String(result)))
+    return result + '\n' + perf.retryHint('browser_type', 'error');
   return result;
 }
 
 // Screenshot + diff crop, like Windows. No AT-SPI control list yet, so the
 // picture is the observation; OmniParser icons still merge into click_named.
-async function screenshot() {
+async function screenshot(force) {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
@@ -459,31 +548,22 @@ async function screenshot() {
   const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
   if (!source) return null;
   const thumb = source.thumbnail, size = thumb.getSize();
-  const small = thumb.resize({ width: 48, height: 30 }).toBitmap();
-  let note = '', shot = thumb;
-  if (lastThumb && lastThumb.length === small.length) {
-    let minX = 48, minY = 30, maxX = -1, maxY = -1;
-    for (let y = 0; y < 30; y++) for (let x = 0; x < 48; x++) {
-      const i = (y * 48 + x) * 4;
-      if (Math.abs(small[i] - lastThumb[i]) > 24 || Math.abs(small[i + 1] - lastThumb[i + 1]) > 24 || Math.abs(small[i + 2] - lastThumb[i + 2]) > 24) {
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-      }
-    }
-    if (maxX >= 0) {
-      const x0 = Math.max(0, minX - 3) / 48, y0 = Math.max(0, minY - 3) / 30;
-      const x1 = Math.min(47, maxX + 3) / 48, y1 = Math.min(29, maxY + 3) / 30;
-      if ((x1 - x0) * (y1 - y0) < 0.6) {
-        shot = thumb.crop({ x: Math.round(x0 * size.width), y: Math.round(y0 * size.height),
-          width: Math.max(1, Math.round((x1 - x0) * size.width)),
-          height: Math.max(1, Math.round((y1 - y0) * size.height)) });
-        note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
-          `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
-      }
-    }
-  }
+  const grid = perf.gridFor(size.width, size.height);
+  const small = thumb.resize({ width: grid.cols, height: grid.rows }).toBitmap();
+  const diff = perf.diffBitmap(lastThumb, small, grid.cols, grid.rows);
   lastThumb = small;
-  return { shot: shot.toJPEG(55).toString('base64'), note };
+  // Unchanged: skip the JPEG encode + upload + model picture entirely.
+  if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true };
+  let note = '', shot = thumb;
+  if (diff.crop) {
+    const { x0, y0, x1, y1 } = diff.crop;
+    shot = thumb.crop({ x: Math.round(x0 * size.width), y: Math.round(y0 * size.height),
+      width: Math.max(1, Math.round((x1 - x0) * size.width)),
+      height: Math.max(1, Math.round((y1 - y0) * size.height)) });
+    note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
+      `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
+  }
+  return { shot: shot.toJPEG(55).toString('base64'), note, unchanged: false };
 }
 async function omniElements(shotBase64) {
   if (Date.now() - omniFailedAt < 60000 || !shotBase64) return [];
@@ -494,17 +574,10 @@ async function omniElements(shotBase64) {
       signal: AbortSignal.timeout(1500),
     });
     const j = await r.json();
-    return (j.elements || []).slice(0, 60).flatMap((e) => {
-      const label = e.label || e.content;
-      if (!label || e.x == null || e.y == null) return [];
-      const x = e.x <= 1 ? e.x * 999 : e.x, y = e.y <= 1 ? e.y * 999 : e.y;
-      return [{ label: String(label).slice(0, 60),
-        x: Math.round(Math.min(999, Math.max(0, x))),
-        y: Math.round(Math.min(999, Math.max(0, y))) }];
-    });
+    return perf.normalizeIcons(j.elements);
   } catch { omniFailedAt = Date.now(); return []; }
 }
-async function observe() {
+async function observe(opts = {}) {
   if (pendingRegion && regionMod) {
     const region = pendingRegion; pendingRegion = null;
     try {
@@ -525,25 +598,33 @@ async function observe() {
     } catch {}
     // Fall through to a normal observation rather than failing the task.
   }
-  const pic = await screenshot();
+  const pic = await screenshot(!!opts.force);
+  if (pic?.unchanged) {
+    const clickish = ['click','double_click','right_click','click_named',
+      'press_key','hotkey','type','scroll'].includes(opts.acted);
+    return { shot: null, text: clickish
+      ? perf.retryHint(opts.acted, 'unchanged')
+      : 'Screen unchanged since the last picture.' };
+  }
   let text = pic?.note || '';
-  const icons = await omniElements(pic?.shot);
+  const icons = perf.cleanControls(await omniElements(pic?.shot));
   if (icons.length) {
-    controlCache = new Map(icons.map((c) => [c.label.toLowerCase(), { ...c, at: Date.now() }]));
+    controlCache = new Map(icons.map((c, i) =>
+      [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
     text += (text ? '\n' : '') + 'Icons on screen (click_named by label):\n' +
       icons.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n');
   }
   return { text, shot: pic?.shot || null };
 }
-ipcMain.handle('observe', async () => {
-  try { return await observe(); }
-  catch { const p = await screenshot().catch(() => null); return { text: p?.note || '', shot: p?.shot || null }; }
+ipcMain.handle('observe', async (_, opts) => {
+  try { return await observe(opts || {}); }
+  catch { const p = await screenshot(true).catch(() => null); return { text: p?.note || '', shot: p?.shot || null }; }
 });
 ipcMain.handle('tool', async (_, name, args) => {
   try { return await tool(name, args || {}); }
   catch (e) { return 'error: ' + e.message; }
 });
-ipcMain.handle('shot', async () => (await screenshot())?.shot || null);
+ipcMain.handle('shot', async () => (await screenshot(true))?.shot || null);
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
 // Gemini key encrypted at rest (DPAPI on Windows, keyring on Linux), never

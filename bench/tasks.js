@@ -145,7 +145,9 @@ function guiBenches() {
           ms(r.formOld.total) + 'ms ok=' + r.formOld.ok,
           ms(r.formNew.total) + 'ms ok=' + r.formNew.ok, '');
         row('click grid by label', r.gridOld.labelHits, r.gridNew.labelHits, 'hits');
-        row('click grid by 0-999 coords', r.gridOld.coordHits, r.gridNew.coordHits, 'hits');
+        row('click grid by 0-999 coords (baseline)', r.gridOld.coordHits, r.gridNew.coordHits, 'hits');
+        if (r.shots) row('screenshot encode 896q45/1024q55/1280q70',
+          r.shots['1280q70'], r.shots['896q45'] + ' / ' + r.shots['1024q55'], '');
         row('verify-retry flaky publish', r.flaky.old || '(failed)', r.flaky.new || '(failed)', '');
         resolve();
       });

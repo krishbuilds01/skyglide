@@ -180,6 +180,27 @@ function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
   };
 }
 
+// OmniParser servers return either {label,x,y} or the real OmniParser
+// shape {content,bbox:[x1,y1,x2,y2]} (normalized). Accept both; centre of
+// the box is the click point. Low-confidence detections are dropped.
+function normalizeIcons(raw) {
+  const out = [];
+  for (const e of (raw || []).slice(0, 80)) {
+    const label = String(e?.label || e?.content || '').trim().slice(0, 60);
+    if (!label || (e.confidence != null && e.confidence < 0.3)) continue;
+    let x = e.x, y = e.y;
+    if ((x == null || y == null) && Array.isArray(e.bbox) && e.bbox.length === 4) {
+      x = (e.bbox[0] + e.bbox[2]) / 2; y = (e.bbox[1] + e.bbox[3]) / 2;
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x <= 1) x *= 999;
+    if (y <= 1) y *= 999;
+    out.push({ label, x: Math.round(Math.min(999, Math.max(0, x))),
+      y: Math.round(Math.min(999, Math.max(0, y))) });
+  }
+  return cleanControls(out, 60);
+}
+
 const ytSearchUrl = (q) =>
   'https://www.youtube.com/results?search_query=' + encodeURIComponent(String(q ?? '')).replace(/%20/g, '+');
 
@@ -206,8 +227,12 @@ function browserClickJs(label) {
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
     .filter(vis).map(e=>({e,n:name(e),s:0})).map(o=>(o.s=score(o.n),o))
     .filter(o=>o.s>=42)
-    .sort((a,b)=>b.s-a.s||(a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
-      -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height));
+    .sort((a,b)=>{if(b.s!==a.s)return b.s-a.s;
+      const inView=e=>{const r=e.getBoundingClientRect();
+        return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1;};
+      return inView(a.e)-inView(b.e)||
+        (a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
+        -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height);});
   if(!els.length)return 'not found: '+${JSON.stringify(String(label ?? ''))};
   const h=els[0].e,href=h.href||'';
   h.scrollIntoView({block:'center'});
@@ -278,4 +303,4 @@ const browserReadJs = (limit = 3000) =>
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
   fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
-  retryHint, cdpTargetCache, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
+  retryHint, cdpTargetCache, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
