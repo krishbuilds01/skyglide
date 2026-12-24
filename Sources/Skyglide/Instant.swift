@@ -386,6 +386,18 @@ enum Instant {
         "aws": "https://aws.amazon.com",
         "azure": "https://azure.microsoft.com",
         "gcp": "https://cloud.google.com",
+        // Bluehost/Heroku/Turso, said plainly.
+        "bluehost": "https://www.bluehost.com",
+        "dreamhost": "https://www.dreamhost.com",
+        "siteground": "https://www.siteground.com",
+        "hostgator": "https://www.hostgator.com",
+        "a2hosting": "https://www.a2hosting.com",
+        "inmotion": "https://www.inmotionhosting.com",
+        "ipage": "https://www.ipage.com",
+        "fatcow": "https://www.fatcow.com",
+        "greengeeks": "https://www.greengeeks.com",
+        "heroku": "https://www.heroku.com",
+        "turso": "https://turso.tech",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -479,6 +491,11 @@ enum Instant {
         "name cheap": "https://www.namecheap.com",
         "mongo db": "https://www.mongodb.com",
         "google cloud": "https://cloud.google.com",
+        "blue host": "https://www.bluehost.com",
+        "dream host": "https://www.dreamhost.com",
+        "site ground": "https://www.siteground.com",
+        "host gator": "https://www.hostgator.com",
+        "green geeks": "https://www.greengeeks.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -555,6 +572,8 @@ enum Instant {
         "orion",
         "loom", "pixelmator", "affinity", "finalcut",
         "logicpro", "aftereffects", "gotomeeting",
+        "bridge", "audition", "mediaencoder", "jellyfin",
+        "kodi", "bandcamp", "mainstage", "void",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -1251,6 +1270,25 @@ enum Instant {
         "tab dabado": ("press_key", ["key": "tab"]),
         "space dabado": ("press_key", ["key": "space"]),
         "esc dabado": ("press_key", ["key": "esc"]),
+        // Dabado rest, page/insert daba do:
+        // waited for the model.
+        "f1 dabado": ("press_key", ["key": "f1"]),
+        "f12 dabado": ("press_key", ["key": "f12"]),
+        "up dabado": ("press_key", ["key": "up"]),
+        "down dabado": ("press_key", ["key": "down"]),
+        "left dabado": ("press_key", ["key": "left"]),
+        "right dabado": ("press_key", ["key": "right"]),
+        "home dabado": ("press_key", ["key": "home"]),
+        "end dabado": ("press_key", ["key": "end"]),
+        "delete dabado": ("press_key", ["key": "delete"]),
+        "backspace dabado": ("press_key", ["key": "backspace"]),
+        "escape dabado": ("press_key", ["key": "escape"]),
+        "return dabado": ("press_key", ["key": "return"]),
+        "pageup daba do": ("press_key", ["key": "pageup"]),
+        "pagedown daba do": ("press_key", ["key": "pagedown"]),
+        "page up daba do": ("press_key", ["key": "pageup"]),
+        "page down daba do": ("press_key", ["key": "pagedown"]),
+        "insert daba do": ("press_key", ["key": "insert"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -1585,7 +1623,41 @@ enum Instant {
                                     "derani ",
                                     "nandoi ",
                                     "jethji ",
-                                    "devarji "]
+                                    "devarji ",
+                                    // "nanaaji/saheli
+                                    // youtube kholo".
+                                    "nanaaji ",
+                                    "daadaji ",
+                                    "daadiji ",
+                                    "saala ",
+                                    "damad ",
+                                    "saheli ",
+                                    "padosi ",
+                                    "padosan ",
+                                    "shagird ",
+                                    "chela ",
+                                    "swami ",
+                                    "sant ",
+                                    "abba ",
+                                    "achan ",
+                                    "valyamma ",
+                                    "valyachan ",
+                                    "cheriyamma ",
+                                    "ilayachan ",
+                                    "kochachan ",
+                                    "ammavan ",
+                                    "ammavi ",
+                                    "appoppan ",
+                                    "ammomma ",
+                                    "muthassan ",
+                                    "muthassi ",
+                                    "didima ",
+                                    "dadabhai ",
+                                    "bon ",
+                                    "thakur ",
+                                    "thakurani ",
+                                    "masu ",
+                                    "pisi "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1895,7 +1967,39 @@ enum Instant {
                                     " derani",
                                     " nandoi",
                                     " jethji",
-                                    " devarji"]
+                                    " devarji",
+                                    " nanaaji",
+                                    " daadaji",
+                                    " daadiji",
+                                    " saala",
+                                    " damad",
+                                    " saheli",
+                                    " padosi",
+                                    " padosan",
+                                    " shagird",
+                                    " chela",
+                                    " swami",
+                                    " sant",
+                                    " abba",
+                                    " achan",
+                                    " valyamma",
+                                    " valyachan",
+                                    " cheriyamma",
+                                    " ilayachan",
+                                    " kochachan",
+                                    " ammavan",
+                                    " ammavi",
+                                    " appoppan",
+                                    " ammomma",
+                                    " muthassan",
+                                    " muthassi",
+                                    " didima",
+                                    " dadabhai",
+                                    " bon",
+                                    " thakur",
+                                    " thakurani",
+                                    " masu",
+                                    " pisi"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
@@ -2513,6 +2617,7 @@ enum Instant {
                 || first == 116
                 || first == 114
                 || first == 118
+                || first == 105
                 || first == 121 else { return seg }
         var seg = seg
         var stripped = true
