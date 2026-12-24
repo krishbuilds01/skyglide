@@ -110,6 +110,7 @@ struct PanelView: View {
     let type: () -> Void
 
     @State private var speaks = Settings.voiceOutput
+    @State private var screenText = Settings.screenText
     @State private var voice = Settings.voice
     @State private var showsVoices = false
     @State private var wakeWord = Settings.wakeWord
@@ -141,8 +142,14 @@ struct PanelView: View {
                 }.buttonStyle(.plain)
             }
             card {
-                row("bubble.left.fill", "Replies", nil, tint: Brand.teal, on: true) { replyPicker }
+                row("speaker.wave.2.fill", "Voice replies", "Speaks its answers", tint: Brand.teal, on: speaks) {
+                    Toggle("Voice replies", isOn: $speaks)
+                }
                 if speaks { voiceDrawer }
+                divider
+                row("text.bubble.fill", "Screen text", "Answers written on screen", tint: Brand.deep, on: screenText) {
+                    Toggle("Screen text", isOn: $screenText)
+                }
                 divider
                 row("waveform", "“Hey \(WakeListener.name)”", wakeDetail, tint: Brand.deep, on: wakeWord && !wakeDenied) {
                     Toggle("Wake word", isOn: $wakeWord)
@@ -194,6 +201,7 @@ struct PanelView: View {
             Text("Skyglide \(update ?? "") is out. Install downloads it, replaces this app and relaunches. macOS may ask for permissions again after updating.")
         }
         .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged() }
+        .onChange(of: screenText) { Settings.screenText = screenText; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: wakeWord) {
             Settings.wakeWord = wakeWord

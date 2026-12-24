@@ -472,7 +472,7 @@ final class Agent: ObservableObject {
             saidIsOld = false
             saidAt = Date()
             heardIsOld = true
-            if !speaks || output == .text { overlay.showCaption(saidText) }
+            if Settings.screenText { overlay.showCaption(saidText) }
         case .inputText(let text):
             heardText = heardIsOld ? text : heardText + text
             heardIsOld = false
@@ -496,7 +496,7 @@ final class Agent: ObservableObject {
                 // The model can forget a key_up or mouse_up, and Cmd would stay down for the user.
                 toolbox.computer.releaseAll()
             }
-            if !speaks || output == .text { overlay.hideCaption(after: min(15, 3 + Double(saidText.count) * 0.05)) }
+            if Settings.screenText { overlay.hideCaption(after: min(15, 3 + Double(saidText.count) * 0.05)) }
             if hangUpAfterReply { hangUpOnceQuiet() }
         case .toolCalls(let calls):
             saidIsOld = true

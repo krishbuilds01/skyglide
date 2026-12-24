@@ -17,7 +17,9 @@ a{color:#0a3fd6;cursor:pointer}
 <div class="card"><input id="key" type="password" placeholder="Free Gemini API key">
 <div style="font-size:12px;opacity:.7;margin-bottom:10px">Free key from <a id="aistudio">aistudio.google.com/apikey</a> — no billing.</div>
 <button class="primary" id="connect">Connect</button></div>
-<div class="card"><div class="row"><span>"Hey Skyglide" to connect</span><input id="wake" type="checkbox"></div>
+<div class="card"><div class="row"><span>Voice replies</span><input id="voice" type="checkbox"></div>
+<div class="row" style="margin-top:8px"><span>Screen text</span><input id="screen" type="checkbox"></div>
+<div class="row" style="margin-top:8px"><span>"Hey Skyglide" to connect</span><input id="wake" type="checkbox"></div>
 <div class="row" style="margin-top:8px"><span>Shortcut</span><b>Alt+Shift+Space</b></div>
 <div class="row" style="margin-top:8px"><span>Stop</span><b>Esc / Disconnect</b></div></div>
 <div class="row"><button class="ghost" id="updates">Updates</button><span id="ver"></span>
@@ -33,6 +35,9 @@ $('updates').onclick=async()=>{const r=await fetch('https://github.com/krishbuil
  if(tag!==cur)ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
  else $('updates').textContent='Up to date';};
 // Wake word is opt-in (it keeps the mic listening while disconnected), like Mac.
+$('voice').checked=localStorage.voice!=='0';$('screen').checked=localStorage.screen!=='0';
+$('voice').onchange=()=>localStorage.voice=$('voice').checked?'1':'0';
+$('screen').onchange=()=>localStorage.screen=$('screen').checked?'1':'0';
 $('wake').checked=localStorage.wake==='1';
 if($('wake').checked){ipcRenderer.send('wake',true);setStatus('Listening for "Hey Skyglide"');}
 $('wake').onchange=()=>{localStorage.wake=$('wake').checked?'1':'0';ipcRenderer.send('wake',$('wake').checked);
@@ -82,7 +87,7 @@ async function connect(){
  ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/gemini-4-live',
   generationConfig:{responseModalities:['AUDIO'],mediaResolution:'MEDIA_RESOLUTION_HIGH',
    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},
-  systemInstruction:{parts:[{text:PROMPT}]},tools:[{functionDeclarations:decl}],
+  outputAudioTranscription:{},systemInstruction:{parts:[{text:PROMPT}]},tools:[{functionDeclarations:decl}],
   sessionResumption:resumeHandle?{handle:resumeHandle}:{},
   realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',silenceDurationMs:500}},
   contextWindowCompression:{triggerTokens:'16000',slidingWindow:{targetTokens:'12000'}}}}));
@@ -90,7 +95,9 @@ async function connect(){
   if(m.setupComplete){connected=true;setStatus('Connected — just talk',true);ipcRenderer.send('state',true);startMic();}
   if(m.sessionResumptionUpdate?.newHandle)resumeHandle=m.sessionResumptionUpdate.newHandle;
   const parts=m.serverContent?.modelTurn?.parts||[];
-  for(const p of parts)if(p.inlineData)play(p.inlineData.data);
+  for(const p of parts)if(p.inlineData&&$('voice').checked)play(p.inlineData.data);
+  const said=m.serverContent?.outputTranscription?.text;
+  if(said&&$('screen').checked)ipcRenderer.invoke('tool',{name:'write',args:{text:said,x:500,y:850}});
   if(m.toolCall)runBatch(m.toolCall.functionCalls);};
  // Gemini ends sessions routinely (~10 min); resume instead of dying mid-task.
  ws.onclose=()=>{const was=connected;connected=false;ipcRenderer.send('state',false);

@@ -33,13 +33,19 @@ enum Settings {
     private static let defaults = UserDefaults.standard
 
     static func registerDefaults() {
-        defaults.register(defaults: ["voiceOutput": true])
+        defaults.register(defaults: ["voiceOutput": true, "screenText": true])
     }
 
     /// On: Skyglide speaks. Off: it stays silent and its words appear under the cursor.
     static var voiceOutput: Bool {
         get { defaults.bool(forKey: "voiceOutput") }
         set { defaults.set(newValue, forKey: "voiceOutput") }
+    }
+
+    /// On: replies also appear as animated text on screen, Skydive-style.
+    static var screenText: Bool {
+        get { defaults.bool(forKey: "screenText") }
+        set { defaults.set(newValue, forKey: "screenText") }
     }
 
     static var voice: Voice {

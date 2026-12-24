@@ -334,6 +334,8 @@ private struct CaptionView: View {
             .padding(.vertical, Self.padding.height)
             .bubble(cornerRadius: 15)
             .padding(Self.margin)
+            .animation(.spring(duration: 0.35, bounce: 0.25), value: model.text)
+            .transition(.scale(scale: 0.92).combined(with: .opacity))
     }
 }
 
