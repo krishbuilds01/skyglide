@@ -95,6 +95,14 @@ final class Overlay {
     /// would fall behind whenever the Mac is busy and frames get dropped.
     static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 120), 0.2) / 0.025) }
 
+    /// How long text stays: reading time, like Skydive's canvas duration.
+    /// ~3 words a second plus a beat to notice it; short text clears fast,
+    /// long text gets time to actually be read. Capped so nothing lingers.
+    static func readingSeconds(_ text: String) -> Double {
+        let words = text.split(whereSeparator: { $0.isWhitespace }).count
+        return min(11, max(2.5, 1.4 + Double(words) * 0.34))
+    }
+
     // MARK: Caption
 
     func showCaption(_ text: String, for seconds: Double? = nil) {
@@ -113,7 +121,7 @@ final class Overlay {
         placeCaption()
         panel.orderFrontRegardless()
         Self.fade(panel, to: 1)
-        if let seconds { hideCaption(after: seconds) }
+        hideCaption(after: seconds ?? Self.readingSeconds(captionModel.text))
     }
 
     func hideCaption(after seconds: Double = 0) {
@@ -161,7 +169,7 @@ final class Overlay {
         highlightPanels.append(panel)
         if highlightPanels.count > 8 { highlightPanels.removeFirst().orderOut(nil) }
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64((label.map(Self.readingSeconds) ?? 5) * 1e9))
             guard !Task.isCancelled, let self else { return }
             Self.fade(panel, to: 0) { panel.orderOut(nil) }
             self.highlightPanels.removeAll { $0 === panel }
@@ -171,7 +179,7 @@ final class Overlay {
     /// Canvas annotation, Skydive-style: text anywhere on screen, independent
     /// of the cursor, many at once. `point` is global top-left. Each board
     /// fades on its own; clicks pass through.
-    func write(_ text: String, at point: CGPoint, color: String = "black", size sizeName: String = "normal", seconds: Double = 20) {
+    func write(_ text: String, at point: CGPoint, color: String = "black", size sizeName: String = "normal", seconds: Double = 0) {
         let view = WriteView(text: text, color: color, sizeName: sizeName)
         let size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)
@@ -188,7 +196,8 @@ final class Overlay {
         writePanels.append(panel)
         if writePanels.count > 12 { writePanels.removeFirst().orderOut(nil) }
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(max(3, min(seconds, 120)) * 1e9))
+            let stay = seconds > 0 ? min(seconds, 120) : Self.readingSeconds(text)
+            try? await Task.sleep(nanoseconds: UInt64(stay * 1e9))
             guard !Task.isCancelled, let self else { return }
             Self.fade(panel, to: 0) { panel.orderOut(nil) }
             self.writePanels.removeAll { $0 === panel }

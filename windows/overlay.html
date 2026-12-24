@@ -12,6 +12,9 @@
 let cx=innerWidth/2,cy=innerHeight/2;
 const COLORS={black:'rgba(0,0,0,.88)',red:'rgba(217,41,41,.93)',blue:'rgba(10,71,217,.93)',
  green:'rgba(13,140,64,.93)',yellow:'rgba(242,199,26,.96)',white:'rgba(255,255,255,.96)'};
+// Reading time: ~3 words a second plus a beat to notice it, capped.
+function readingMs(text){const words=String(text||'').trim().split(/\s+/).filter(Boolean).length;
+ return Math.min(11000,Math.max(2500,1400+words*340));}
 function fadeOut(el,ms){setTimeout(()=>{el.style.opacity='0';setTimeout(()=>el.remove(),300);},ms);}
 ipcRenderer.on('write',(_,a)=>{const el=document.createElement('div');el.className='board';
  el.textContent=a.text;el.style.background=COLORS[(a.color||'black').toLowerCase()]||COLORS.black;
@@ -21,7 +24,7 @@ ipcRenderer.on('write',(_,a)=>{const el=document.createElement('div');el.classNa
  el.style.left=Math.min(a.x/1000*innerWidth,innerWidth-el.offsetWidth-8)+'px';
  el.style.top=Math.min(a.y/1000*innerHeight,innerHeight-el.offsetHeight-8)+'px';
  const boards=document.querySelectorAll('.board');if(boards.length>12)boards[0].remove();
- fadeOut(el,Math.max(3,Math.min(a.seconds||20,120))*1000);});
+ fadeOut(el,a.seconds?Math.min(a.seconds,120)*1000:readingMs(a.text));});
 ipcRenderer.on('highlight',(_,a)=>{const el=document.createElement('div');el.className='box';
  el.style.left=((a.x-(a.width||120)/2)/1000*innerWidth)+'px';el.style.top=((a.y-(a.height||60)/2)/1000*innerHeight)+'px';
  el.style.width=((a.width||120)/1000*innerWidth)+'px';el.style.height=((a.height||60)/1000*innerHeight)+'px';
@@ -30,12 +33,12 @@ ipcRenderer.on('highlight',(_,a)=>{const el=document.createElement('div');el.cla
   el.appendChild(t);}
  document.body.appendChild(el);
  const boxes=document.querySelectorAll('.box');if(boxes.length>8)boxes[0].remove();
- fadeOut(el,12000);});
+ fadeOut(el,a.label?readingMs(a.label):5000);});
 ipcRenderer.on('clear_annotations',()=>{document.querySelectorAll('.board,.box').forEach(el=>el.remove());});
 let captionTimer;
 ipcRenderer.on('caption',(_,text)=>{const el=document.getElementById('caption');
  el.textContent=text.length>280?'…'+text.slice(-280):text;el.style.display='block';
- clearTimeout(captionTimer);captionTimer=setTimeout(()=>{el.style.display='none';},9000);});
+ clearTimeout(captionTimer);captionTimer=setTimeout(()=>{el.style.display='none';},readingMs(el.textContent));});
 ipcRenderer.on('cursor',(_,a)=>{const el=document.getElementById('cursor');
  cx=a.x/1000*innerWidth;cy=a.y/1000*innerHeight;
  el.style.display='block';el.style.left=cx+'px';el.style.top=cy+'px';

@@ -212,7 +212,7 @@ final class Toolbox {
         case "write": overlay.write(try text(args, "text"), at: try place(args, "x", "y"),
                                      color: (args["color"] as? String) ?? "black",
                                      size: (args["size"] as? String) ?? "normal",
-                                     seconds: number(args, "seconds") ?? 20)
+                                     seconds: number(args, "seconds") ?? 0)
         case "clear_annotations": overlay.clearAnnotations(); return "cleared"
         case "confirm": return await overlay.confirm(try text(args, "message")) ? "approved" : "cancelled"
         case "list_files": return try Files.list(try text(args, "path"))
