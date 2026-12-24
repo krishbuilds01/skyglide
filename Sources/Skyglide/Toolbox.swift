@@ -349,6 +349,9 @@ final class Toolbox {
             return t.count > 8000
                 ? String(t.prefix(8000)) + "\n[truncated, \(t.count) chars total]" : t
         case "set_clipboard":
+            guard try text(args, "text").count <= 50000 else {
+                return "error: set_clipboard text too long (max 50000 chars)"
+            }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(try text(args, "text"), forType: .string)
             return "Copied"

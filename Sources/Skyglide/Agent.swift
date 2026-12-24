@@ -21,6 +21,7 @@ final class Agent: ObservableObject {
     /// A typed task is running on the local LLM.
     @Published private(set) var localBusy = false
     private var localTask: Task<Void, Never>?
+    private var localQueue: [String] = []
     /// Estimated free quota left today, 0...1, for the panel bar.
     @Published private(set) var quotaLeft = Settings.quotaLeft
     private var sessionTokens = 0
@@ -146,6 +147,7 @@ final class Agent: ObservableObject {
 
     /// Everything off, the mic included.
     func stop() {
+        localQueue = []
         localTask?.cancel()
         localTask = nil
         localBusy = false
@@ -308,18 +310,18 @@ final class Agent: ObservableObject {
     /// Panel Connect in local mode: is a server answering?
     func checkLocal() {
         Task {
-            let up = await LocalBrain.reachable()
-            overlay.showCaption(up
-                ? "Local ready — type a task with the shortcut."
-                : "No local server — start Ollama first.", for: 5)
+            overlay.showCaption(await LocalBrain.reachable(), for: 5)
         }
     }
 
     /// Typed task on the local model: observe, ask, run tools, repeat.
     /// Same Toolbox as Gemini, so the confirm gate and undo still apply.
     private func runLocal(_ task: String) {
-        guard !localBusy else {
-            return overlay.showCaption("Local model busy — Esc stops it.", for: 4)
+        // One agent at a time: hybrid typed commands used to run local
+        // tools interleaved with a live Gemini batch. Queue, don't race.
+        guard !localBusy, worker == nil else {
+            if localQueue.count < 3 { localQueue.append(task) }
+            return overlay.showCaption("Queued — runs when the current task finishes.", for: 4)
         }
         onTask?()
         localBusy = true
@@ -334,6 +336,8 @@ final class Agent: ObservableObject {
                 taskRunning = false
                 localTask = nil
                 updateMood()
+                if !localQueue.isEmpty { runLocal(localQueue.removeFirst()) }
+                else { runNext() }
             }
             var messages: [[String: String]] = [
                 ["role": "system", "content": LocalBrain.prompt],
@@ -356,7 +360,7 @@ final class Agent: ObservableObject {
                         let factsJSON = (try? JSONSerialization.data(withJSONObject: facts))
                             .map { String(decoding: $0, as: UTF8.self) } ?? "\(facts)"
                         messages.append(["role": "user",
-                                         "content": "Screen: " + factsJSON + ". Next JSON only."])
+                                         "content": "Screen: " + String(factsJSON.prefix(4000)) + ". Next JSON only."])
                         shot = needsPicture ? try? frame.jpeg().base64EncodedString() : nil
                     }
                     if messages.count > 12 { messages.removeSubrange(2..<(messages.count - 8)) }
@@ -390,7 +394,7 @@ final class Agent: ObservableObject {
                         do {
                             let body = try await toolbox.run(call)
                             let result = body["result"] as? String ?? "done"
-                            results.append("\(call.name): \(result)")
+                            results.append("\(call.name): \(String(result.prefix(4000)))")
                             if result == "cancelled" {
                                 return overlay.showCaption("Cancelled.", for: 4)
                             }
@@ -754,7 +758,9 @@ final class Agent: ObservableObject {
     // MARK: Tool calls
 
     private func runNext() {
-        guard worker == nil, !queue.isEmpty, let client else { return }
+        // Local task owns the mouse/keyboard until it finishes (defer
+        // in runLocal calls back here); never two drivers at once.
+        guard worker == nil, !localBusy, !queue.isEmpty, let client else { return }
         let calls = queue.removeFirst()
         running = calls
         worker = Task { [weak self] in
@@ -762,7 +768,9 @@ final class Agent: ObservableObject {
             self?.running = []
             self?.worker = nil
             self?.updateMood()
-            self?.runNext()
+            if let self, self.queue.isEmpty, !self.localQueue.isEmpty {
+                self.runLocal(self.localQueue.removeFirst())
+            } else { self?.runNext() }
         }
         updateMood()
     }

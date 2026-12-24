@@ -138,17 +138,28 @@ enum LocalBrain {
         return (choices?.first?["message"] as? [String: Any])?["content"] as? String ?? ""
     }
 
-    /// Is a local server answering? For the panel Connect button.
-    static func reachable() async -> Bool {
+    /// Panel Connect check: server up AND the chosen model installed —
+    /// "ready" for a model that was never pulled failed the first task.
+    static func reachable() async -> String {
         let ollama = isOllama(base)
         let root = ollama && base.hasSuffix("/api") ? String(base.dropLast(4)) : base
         guard let url = URL(string: root + (ollama ? "/api/tags" : "/v1/models")) else {
-            return false
+            return "No local server — start Ollama first."
         }
         var request = URLRequest(url: url, timeoutInterval: 5)
         request.httpMethod = "GET"
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse else { return false }
-        return http.statusCode == 200
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            return "No local server — start Ollama first."
+        }
+        let model = Settings.localModel.trimmingCharacters(in: .whitespaces)
+        let want = model.isEmpty ? "qwen2.5vl" : model
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let rows = (object?["models"] as? [[String: Any]])
+            ?? (object?["data"] as? [[String: Any]]) ?? []
+        let names = rows.compactMap { ($0["name"] as? String) ?? ($0["id"] as? String) }
+        return names.contains { $0 == want || $0.hasPrefix(want + ":") }
+            ? "Local ready — type a task with the shortcut."
+            : "Server up, but model \(want) is not installed — pull it first."
     }
 }

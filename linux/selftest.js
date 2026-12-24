@@ -481,6 +481,25 @@ async function main() {
     const clip = await inv('get_clipboard', {});
     check('local tool actually ran (clipboard)', clip === 'selftest-clip', clip);
 
+    // One agent at a time: a typed command during a Gemini batch queues
+    // instead of interleaving local tools, then drains when it ends.
+    await ev("batchRunning=1;runLocal('copy the thing')");
+    check('local command queues during Gemini batch',
+      (await ev("document.getElementById('status').textContent")).includes('Queued')
+      && await ev("localQueue.length") === 1);
+    await ev("batchRunning=0;drainLocalQueue()");
+    let qStatus = '';
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      qStatus = await ev("document.getElementById('status').textContent");
+      if (qStatus.includes('Done from local')) break;
+    }
+    check('queued local task drains after batch', qStatus.includes('Done from local'), qStatus);
+    check('set_clipboard huge text refused',
+      String(await inv('set_clipboard', { text: 'x'.repeat(50001) })).startsWith('error: set_clipboard'));
+    check('trash home refused',
+      String(await inv('trash_file', { path: '~' })).includes('refusing to trash'));
+
     // History + undo: clipboard change is logged and reversible.
     const hist = await inv('history', {});
     check('history lists actions', String(hist).includes('copied'), String(hist).slice(0, 90));

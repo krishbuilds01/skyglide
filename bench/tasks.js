@@ -245,6 +245,16 @@ async function cdpBench() {
     'ignored at IPC + panel', '');
   row('Mac update copy failure', 'app deleted before ditto, gone',
     'backup kept, rolled back on failure', '');
+  row('hybrid typed command mid-Gemini-batch', 'local tools interleaved, two drivers',
+    'queued, one agent at a time (all platforms)', '');
+  row('overlay on second monitor', 'fullscreen primary, cursor/write on wrong screen',
+    'overlay parks on active display', '');
+  row('Windows trash home folder', 'Shell delete bypassed home/root guard',
+    'refused, like Linux/Mac', '');
+  row('read_file 20000 chars / find 60 hits', 'silent 8000/50 truncation',
+    'truncation noted to the model', '');
+  row('local Connect, model not pulled', 'said ready, first task failed',
+    'model checked, pull hint shown', '');
 }
 
 function guiBenches() {

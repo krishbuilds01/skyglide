@@ -22,6 +22,8 @@ const exists = (p) => { try { fs.lstatSync(p); return true; } catch { return fal
 
 function list(dir) {
   const root = expand(dir || '~');
+  try { if (!fs.statSync(root).isDirectory()) return 'error: ' + root + ' is a file, not a folder — read_file it'; }
+  catch { return 'error: no such folder ' + root; }
   let entries;
   try { entries = fs.readdirSync(root, { withFileTypes: true }); }
   catch (e) { return 'error: cannot list ' + root + ' (' + e.code + ')'; }
@@ -84,7 +86,8 @@ function find(name, dir) {
     }
   };
   walk(root, 0);
-  const note = capped ? '\n(search stopped after 20000 entries — narrow the folder)' : '';
+  const note = capped ? '\n(search stopped after 20000 entries — narrow the folder)'
+    : hits.length >= 50 ? '\n(first 50 matches — narrow the name or folder)' : '';
   return (hits.length ? hits.join('\n')
     : `Nothing matching "${name}" under ${root}`) + note;
 }
@@ -102,8 +105,10 @@ function move(from, to) {
   if (!src || !dest) return 'error: move needs from and to';
   if (!exists(src)) return 'error: no such file ' + src;
   if (isProtected(src)) return 'error: refusing to move your home folder or the filesystem root';
-  if (!fs.existsSync(path.dirname(path.resolve(dest))))
-    return 'error: destination folder does not exist: ' + path.dirname(dest);
+  const parent = path.dirname(path.resolve(dest));
+  try { if (!fs.statSync(parent).isDirectory())
+    return 'error: destination folder is a file: ' + parent; }
+  catch { return 'error: destination folder does not exist: ' + parent; }
   try {
     if (exists(dest) && fs.statSync(dest).isDirectory())
       dest = path.join(dest, path.basename(src));
@@ -210,18 +215,20 @@ function read(file) {
     const head = buf.subarray(0, n);
     // UTF-16 is what Windows Notepad/PowerShell write by default: its NUL
     // bytes read as "binary" and the file was refused. BOM decides.
+    const trunc = (t) => t.length > 8000
+      ? t.slice(0, 8000) + '\n[truncated, ' + st.size + ' bytes total]' : t;
     if (head[0] === 0xff && head[1] === 0xfe)
-      return head.subarray(2).toString('utf16le').slice(0, 8000) || '(empty file)';
+      return trunc(head.subarray(2).toString('utf16le')) || '(empty file)';
     if (head[0] === 0xfe && head[1] === 0xff) {
       // Odd tail byte (truncated write): swap16 throws on odd length.
       const body = head.subarray(2, 2 + ((head.length - 2) & ~1));
       const swapped = Buffer.from(body);
       swapped.swap16();
-      return swapped.toString('utf16le').slice(0, 8000) || '(empty file)';
+      return trunc(swapped.toString('utf16le')) || '(empty file)';
     }
     if (head.includes(0)) return 'error: ' + target + ' looks binary, not text';
-    return head.toString('utf8').replace(/^\uFEFF/, '').slice(0, 8000) || '(empty file)';
+    return trunc(head.toString('utf8').replace(/^\uFEFF/, '')) || '(empty file)';
   } catch (e) { return 'error: cannot read ' + target + ' (' + (e.code || e.message) + ')'; }
 }
 
-module.exports = { expand, list, find, move, makeFolder, trash, read };
+module.exports = { expand, list, find, move, makeFolder, trash, read, isProtected };

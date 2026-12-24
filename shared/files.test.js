@@ -80,9 +80,10 @@ test('existing folder, binary read, missing find root are honest errors', () => 
   assert.match(files.find('x', path.join(dir, 'nope')), /^error: no such folder/);
   assert.match(files.move(path.join(dir, 'ghost'), dir), /^error: no such file/);
   assert.match(files.trash('', path.join(dir, 'Trash')), /^error:/);
-  // Big file: only the head is read, still returns first 8000 chars.
+  // Big file: only the head is read, first 8000 chars + honest note.
   fs.writeFileSync(path.join(dir, 'big.txt'), 'a'.repeat(100000));
-  assert.equal(files.read(path.join(dir, 'big.txt')).length, 8000);
+  assert.match(files.read(path.join(dir, 'big.txt')),
+    /^a{8000}\n\[truncated, 100000 bytes total\]$/);
   fs.rmSync(dir, { recursive: true });
 });
 
@@ -147,5 +148,19 @@ test('home/root protected, find trims + root-file honest, utf16be odd tail', () 
   assert.equal(files.read(path.join(dir, 'u.txt')), 'H');
   assert.match(files.find(' u ', dir), /u\.txt/);
   assert.match(files.find('u', path.join(dir, 'u.txt')), /is a file/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('read/find truncation honest, list/move parent-file honest, isProtected exported', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'big.txt'), 'x'.repeat(20000));
+  assert.match(files.read(path.join(dir, 'big.txt')), /\[truncated, 20000 bytes total\]/);
+  for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(dir, 'match' + i + '.txt'), '');
+  assert.match(files.find('match', dir), /first 50 matches/);
+  assert.match(files.list(path.join(dir, 'big.txt')), /is a file, not a folder/);
+  assert.match(files.move(path.join(dir, 'match0.txt'),
+    path.join(dir, 'big.txt', 'x.txt')), /destination folder is a file/);
+  assert.equal(files.isProtected(os.homedir()), true);
+  assert.equal(files.isProtected(dir), false);
   fs.rmSync(dir, { recursive: true });
 });

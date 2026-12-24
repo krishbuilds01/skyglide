@@ -8,7 +8,10 @@ enum Routines {
     }
     private static func load() -> [String: String] {
         guard let data = try? Data(contentsOf: file) else { return [:] }
-        return (try? JSONSerialization.jsonObject(with: data) as? [String: String]) ?? [:]
+        // One corrupt value used to fail the whole cast: every routine
+        // vanished, and the next save overwrote the file with just one.
+        let raw = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return raw.compactMapValues { $0 as? String }
     }
     static func save(_ name: String, _ steps: String) -> String {
         // Same guards as Linux/Windows: a nameless or empty routine saved

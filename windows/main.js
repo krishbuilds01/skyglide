@@ -125,8 +125,17 @@ function vkKeys(text) {
 
 // The navy logo pointer on screen while Skyglide works, like Mac, with the
 // speaking bars beside it. Overlay hides itself after a few quiet seconds.
+let overlayDisplayId = null;
+// Overlay is one window: park it on the display screenshots/coords mean,
+// or cursor/write/highlight land on the primary while clicks hit monitor 2.
+function fitOverlay() {
+  if (!overlay || overlay.isDestroyed()) return;
+  const d = activeDisplay();
+  if (overlayDisplayId !== d.id) { overlayDisplayId = d.id; overlay.setBounds(d.bounds); }
+}
 function showCursor(x, y) {
   if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
+  fitOverlay();
   overlay.webContents.send('cursor', { x, y });
   if (!overlay.isVisible()) overlay.showInactive();
   armOverlayHide(5000);
@@ -406,6 +415,7 @@ async function toolInner(name, a) {
     }
     case 'write': case 'highlight': case 'clear_annotations':
       if (!overlay || overlay.isDestroyed()) return 'overlay gone';
+      fitOverlay();
       overlay.webContents.send(name, a); overlay.showInactive();
       armOverlayHide(30000);
       return name === 'clear_annotations' ? 'cleared' : 'shown';
@@ -456,6 +466,7 @@ async function toolInner(name, a) {
     }
     case 'set_clipboard':
       if (a.text == null) return 'error: set_clipboard needs text';
+      if (String(a.text).length > 50000) return 'error: set_clipboard text too long (max 50000 chars)';
       clipboard.writeText(String(a.text)); return 'Copied';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
@@ -463,6 +474,9 @@ async function toolInner(name, a) {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
       if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+      // Corrupt/hand-edited values: an object routine was returned to the
+      // model as "[object Object]" steps. Keep string routines only.
+      for (const k of Object.keys(all)) if (typeof all[k] !== 'string') delete all[k];
       if (name !== 'list_routines' && !String(a.name || '').trim())
         return 'error: routine needs a name';
       if (name === 'save_routine') {
@@ -499,6 +513,9 @@ async function toolInner(name, a) {
       let targetExists = false;
       try { fs.lstatSync(target); targetExists = true; } catch {}
       if (!target || !targetExists) return 'error: no such file ' + target;
+      // Shell delete bypassed the shared guard: trash "~" took the home folder.
+      if (filesMod && filesMod.isProtected(target))
+        return 'error: refusing to trash your home folder or the filesystem root';
       const r = await ps(`(New-Object -ComObject Shell.Application).NameSpace(0).ParseName('${esc(target)}').InvokeVerb('delete')`);
       return r.startsWith('error:') ? r : 'Moved ' + path.basename(target) + ' to Recycle Bin (recoverable)';
     }
@@ -709,7 +726,7 @@ ipcMain.on('state', (_, isConnected) => {
   } catch {}
   if (connected) stopWake(); else { startWake(); releaseHeld(); }
   if (overlay && !overlay.isDestroyed()) {
-    if (connected) overlay.showInactive();
+    if (connected) { fitOverlay(); overlay.showInactive(); }
     overlay.webContents.send('stop-show', connected);
     if (!connected) overlay.setIgnoreMouseEvents(true, { forward: true });
   }
@@ -963,7 +980,9 @@ ipcMain.handle('counter-set', (_, on) => {
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (panel && !panel.isDestroyed()) { panel.show(); panel.focus(); } });
 process.on('uncaughtException', (e) => {
-  try { fs.appendFileSync(path.join(app.getPath('userData'), 'launch.log'), new Date().toISOString() + ' ' + e.stack + '\n'); } catch {}
+  try { const log = path.join(app.getPath('userData'), 'launch.log');
+    try { if (fs.statSync(log).size > 262144) fs.renameSync(log, log + '.old'); } catch {}
+    fs.appendFileSync(log, new Date().toISOString() + ' ' + e.stack + '\n'); } catch {}
   try { dialog.showErrorBox('Skyglide hit a problem', String(e.message || e)); } catch {}
 });
 app.whenReady().then(() => {
@@ -974,10 +993,11 @@ app.whenReady().then(() => {
   panel.loadFile(path.join(__dirname, 'panel.html'));
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
   panel.setPosition(Math.max(d.x, d.x + d.width - 380), Math.max(d.y, d.y + d.height - panelH - 20));
-  overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
+  overlay = new BrowserWindow({ frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
   overlay.loadFile(path.join(__dirname, 'overlay.html'));
+  overlay.setAlwaysOnTop(true, 'screen-saver'); fitOverlay();
   overlay.on('close', (e) => { if (!app.quitting) { e.preventDefault(); overlay.hide(); } });
   bar = new BrowserWindow({ width: 600, height: 92, frame: false, transparent: true, resizable: false,
     alwaysOnTop: true, skipTaskbar: true, show: false,
@@ -1061,14 +1081,14 @@ ipcMain.on('cursor-color', (_, name) => {
 ipcMain.on('caption', (_, text) => {
   if (!overlay || overlay.isDestroyed()) return;
   if (!String(text ?? '').trim()) { overlay.webContents.send('caption', ''); return; }
-  overlay.showInactive();
+  fitOverlay(); overlay.showInactive();
   overlay.webContents.send('caption', String(text));
   armOverlayHide(12000);
 });
 ipcMain.on('speaking', (_, level) => {
   if (!overlay || overlay.isDestroyed()) return;
   const lv = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
-  if (lv > 0) { overlay.showInactive(); clearTimeout(overlayTimer); }
+  if (lv > 0) { fitOverlay(); overlay.showInactive(); clearTimeout(overlayTimer); }
   else armOverlayHide(2500); // quiet: overlay must not stay up forever
   overlay.webContents.send('speaking', lv);
 });

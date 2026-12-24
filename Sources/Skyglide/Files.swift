@@ -15,6 +15,13 @@ enum Files {
 
     static func list(_ path: String) throws -> String {
         let dir = url(path)
+        var dirIsDir: ObjCBool = false
+        guard fm.fileExists(atPath: dir.path, isDirectory: &dirIsDir) else {
+            throw ActionError("no such folder \(dir.path)")
+        }
+        guard dirIsDir.boolValue else {
+            throw ActionError("\(dir.path) is a file, not a folder — read_file it")
+        }
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
         let iso = ISO8601DateFormatter() // one formatter, not one per row
         let rows = items.map { item -> (dir: Bool, line: String) in
@@ -59,7 +66,8 @@ enum Files {
                 if hits.count >= 50 { break }
             }
         }
-        let note = capped ? "\n(search stopped after 20000 entries — narrow the folder)" : ""
+        let note = capped ? "\n(search stopped after 20000 entries — narrow the folder)"
+            : hits.count >= 50 ? "\n(first 50 matches — narrow the name or folder)" : ""
         return (hits.isEmpty ? "Nothing matching \"\(name)\" under \(path)"
                              : hits.joined(separator: "\n")) + note
     }
@@ -75,6 +83,14 @@ enum Files {
             throw ActionError("refusing to move your home folder or the filesystem root")
         }
         var dest = url(to)
+        let parent = dest.deletingLastPathComponent()
+        var parentIsDir: ObjCBool = false
+        guard fm.fileExists(atPath: parent.path, isDirectory: &parentIsDir) else {
+            throw ActionError("destination folder does not exist: \(parent.path)")
+        }
+        guard parentIsDir.boolValue else {
+            throw ActionError("destination folder is a file: \(parent.path)")
+        }
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: dest.path, isDirectory: &isDir), isDir.boolValue {
             dest = dest.appendingPathComponent(url(from).lastPathComponent)
@@ -133,7 +149,9 @@ enum Files {
         if data.count >= 2, (data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF) {
             let enc: String.Encoding = data[0] == 0xFF ? .utf16LittleEndian : .utf16BigEndian
             if let text = String(data: data.dropFirst(2), encoding: enc) {
-                return String(text.drop(while: { $0 == "\u{FEFF}" }).prefix(8000))
+                let clean = String(text.drop(while: { $0 == "\u{FEFF}" }))
+                return clean.count > 8000
+                    ? String(clean.prefix(8000)) + "\n[truncated, first 8000 characters]" : clean
             }
         }
         guard !data.contains(0) else {
@@ -149,6 +167,8 @@ enum Files {
         guard let text else {
             throw ActionError("\(url(path).path) looks binary, not text")
         }
-        return String(text.drop(while: { $0 == "\u{FEFF}" }).prefix(8000))
+        let clean = String(text.drop(while: { $0 == "\u{FEFF}" }))
+        return clean.count > 8000
+            ? String(clean.prefix(8000)) + "\n[truncated, first 8000 characters]" : clean
     }
 }
