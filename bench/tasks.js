@@ -278,6 +278,15 @@ async function cdpBench() {
     'between steps only; Windows type one PS call', '');
   row('settle after failed file/browser tool', '80ms before observe picture',
     perf.settleMs('read_file', 'balanced') + 'ms', '');
+  row('missed scroll/triple/drag observe', 'unchanged, no picture (drifted lists)',
+    perf.missedClick('scroll') && perf.missedClick('drag_and_drop')
+      ? 'picture forced, one shared list' : 'BROKEN', '');
+  row('missed-click picture capture', 'second desktopCapturer round-trip',
+    'reuses captured frame, JPEG only', '');
+  row('schedule daily 9am / in 30 minutes', 'rejected, turn burned teaching 24h',
+    'parses (all platforms)', '');
+  row('history list clock', 'UTC slice (5.5h behind in IST)', 'local time', '');
+  row('tray quit with held key', 'key stayed stuck down', 'released before quit', '');
 }
 
 function guiBenches() {

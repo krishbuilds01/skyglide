@@ -699,7 +699,9 @@ async function screenshot(force) {
     small, grid.cols, grid.rows);
   lastThumb = { key: thumbKey, bmp: small };
   // Unchanged: skip the JPEG encode + upload + model picture entirely.
-  if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true };
+  // Keep the captured frame: a missed click forces the picture, and
+  // re-capturing the same screen cost a second desktopCapturer round-trip.
+  if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true, thumb };
   let note = '', shot = thumb;
   if (diff.crop) {
     const { x0, y0, x1, y1 } = diff.crop;
@@ -764,8 +766,7 @@ async function observe(opts = {}) {
   const [pic, atspi] = await Promise.all([
     screenshot(!!opts.force || !!opts.shot), atspiElements()]);
   if (pic?.unchanged) {
-    const clickish = ['click','double_click','right_click','click_named',
-      'press_key','hotkey','type','scroll'].includes(opts.acted);
+    const clickish = perf.missedClick(opts.acted);
     // Fresh AT-SPI controls are still exact even when pixels did not move:
     // discarding them left click_named resolving against a stale cache.
     const named = perf.cleanControls(atspi, 80);
@@ -779,8 +780,7 @@ async function observe(opts = {}) {
       return { shot: null, text: 'Screen unchanged since the last picture.' + list };
     // A click that changed nothing forces the picture, like Mac: a hint
     // alone left the model retrying blind against the same screen.
-    const forced = await screenshot(true).catch(() => null);
-    return { shot: forced?.shot || null,
+    return { shot: pic.thumb ? pic.thumb.toJPEG(55).toString('base64') : null,
       text: perf.retryHint(opts.acted, 'unchanged') + list };
   }
   let text = pic?.note || '';
@@ -1033,4 +1033,13 @@ ipcMain.on('speaking', (_, level) => {
   overlay.webContents.send('speaking', lv);
 });
 app.on('window-all-closed', () => {});
-app.on('before-quit', () => stopWake()); // detector must not keep the mic after quit
+// Tray/menu quit bypassed the panel Quit button's releaseHeld: a held
+// key/mouse stayed stuck down after the app was gone.
+let quitReleased = false;
+app.on('before-quit', (e) => {
+  stopWake(); // detector must not keep the mic after quit
+  if (!quitReleased && (heldKeys.size || heldMouse)) {
+    e.preventDefault();
+    releaseHeld().finally(() => { quitReleased = true; app.quit(); });
+  }
+});

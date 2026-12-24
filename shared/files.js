@@ -41,7 +41,9 @@ function list(dir) {
   return rows.slice(0, 100).map((r) => {
     try {
       const st = fs.statSync(path.join(root, r.name));
-      return `${r.name} (${r.dir ? 'folder' : st.size + ' bytes'}, ${st.mtime.toISOString().slice(0, 10)})`;
+      const p2 = (n) => String(n).padStart(2, '0');
+      const date = `${st.mtime.getFullYear()}-${p2(st.mtime.getMonth() + 1)}-${p2(st.mtime.getDate())}`;
+      return `${r.name} (${r.dir ? 'folder' : st.size + ' bytes'}, ${date})`; // local date, not UTC
     } catch { return r.name; }
   }).join('\n') + more;
 }
@@ -56,7 +58,7 @@ function find(name, dir) {
       return 'error: ' + root + ' is a file, not a folder — read_file it';
   } catch { return 'error: no such folder ' + root; }
   const hits = [];
-  let seen = 0, capped = false;
+  let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
   const walk = (current, depth) => {
     try {
@@ -65,7 +67,8 @@ function find(name, dir) {
       visited.add(real);
     } catch { return; }
     // A whole-home scan with no visit cap froze the app (sync walk).
-    if (hits.length >= 50 || depth > 8) return;
+    if (depth > 8) { deep = true; return; } // silent cap said "nothing matching"
+    if (hits.length >= 50) return;
     if (seen > 20000) { capped = true; return; }
     let entries;
     try { entries = fs.readdirSync(current, { withFileTypes: true }); }
@@ -87,7 +90,8 @@ function find(name, dir) {
   };
   walk(root, 0);
   const note = capped ? '\n(search stopped after 20000 entries — narrow the folder)'
-    : hits.length >= 50 ? '\n(first 50 matches — narrow the name or folder)' : '';
+    : hits.length >= 50 ? '\n(first 50 matches — narrow the name or folder)'
+    : deep ? '\n(folders deeper than 8 levels were not searched)' : '';
   return (hits.length ? hits.join('\n')
     : `Nothing matching "${name}" under ${root}`) + note;
 }

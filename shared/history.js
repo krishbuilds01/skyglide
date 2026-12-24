@@ -110,8 +110,16 @@ function createHistory(file) {
       const count = Math.min(100, Math.max(1, Math.round(Number(n)) || 20));
       const rows = entries.slice(-count).reverse();
       if (!rows.length) return 'No actions yet this session';
-      return rows.map((e) =>
-        `${e.at.slice(11, 19)} ${e.summary}${e.undo ? ' (undoable)' : ''}`).join('\n');
+      // Local time: at is ISO/UTC, slicing it showed IST users a clock
+      // 5.5 hours behind the one on their wall.
+      const p2 = (n) => String(n).padStart(2, '0');
+      return rows.map((e) => {
+        const d = new Date(e.at);
+        const when = Number.isFinite(d.getTime())
+          ? `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
+          : e.at.slice(11, 19);
+        return `${when} ${e.summary}${e.undo ? ' (undoable)' : ''}`;
+      }).join('\n');
     },
     // Undo the most recent undoable action. `exec(descriptor)` performs it
     // and returns a result string; on error the entry stays for a retry.

@@ -126,3 +126,13 @@ test('summarize is one line; undo empty result keeps the entry', async () => {
     /undo failed/);
   assert.equal(h.entries.length, 1);
 });
+
+test('list shows local time, not UTC', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ entries: [
+    { at: '2026-12-24T15:59:00.000Z', summary: 'clicked Save', undo: null }] }));
+  const d = new Date('2026-12-24T15:59:00.000Z');
+  const p2 = (n) => String(n).padStart(2, '0');
+  const want = `${p2(d.getHours())}:${p2(d.getMinutes())}:00 clicked Save`;
+  assert.equal(createHistory(file).list(5), want);
+});

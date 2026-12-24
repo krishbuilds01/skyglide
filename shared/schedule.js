@@ -13,28 +13,44 @@ const DAYS = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2,
   tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4,
   fri: 5, friday: 5, sat: 6, saturday: 6 };
 
+// "9am" / "9:30 pm" / "12:00am" -> [hour24, minute], or null. People say
+// am/pm, and the model copies them into the spec: rejecting "daily 9am"
+// burned a turn teaching it 24h instead of just running the routine.
+function parseTime(h, min, ampm) {
+  if (min == null && !ampm) return null; // bare "daily 9" is am or pm?
+  h = +h; min = +(min || 0);
+  if (min > 59) return null;
+  if (ampm) {
+    if (h < 1 || h > 12) return null;
+    if (ampm === 'pm' && h !== 12) h += 12;
+    if (ampm === 'am' && h === 12) h = 0;
+  } else if (h > 23) return null;
+  return [h, min];
+}
+
 // Parse a spec into {kind, ...} or null. Honest null beats a wrong guess.
 function parseSpec(spec) {
-  const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim();
   let m;
-  if ((m = s.match(/^(?:daily|every day) (\d{1,2}):(\d{1,2})$/)))
-    m = [m[0], 'daily', m[1], m[2]];
-  else if ((m = s.match(/^weekdays? (\d{1,2}):(\d{1,2})$/)))
-    m = [m[0], 'weekdays', m[1], m[2]];
-  else if ((m = s.match(/^weekends? (\d{1,2}):(\d{1,2})$/)))
-    m = [m[0], 'weekends', m[1], m[2]];
+  if ((m = s.match(/^(?:daily|every day) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)))
+    m = [m[0], 'daily', m[1], m[2], m[3]];
+  else if ((m = s.match(/^weekdays? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)))
+    m = [m[0], 'weekdays', m[1], m[2], m[3]];
+  else if ((m = s.match(/^weekends? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)))
+    m = [m[0], 'weekends', m[1], m[2], m[3]];
   if (m) {
-    const [h, min] = [+m[2], +m[3]];
-    if (h > 23 || min > 59) return null;
-    return { kind: m[1], h, min };
+    const t = parseTime(m[2], m[3], m[4]);
+    if (!t) return null;
+    return { kind: m[1], h: t[0], min: t[1] };
   }
-  if ((m = s.match(/^weekly ([a-z]+) (\d{1,2}):(\d{1,2})$/)) && DAYS[m[1]] != null) {
-    const [h, min] = [+m[2], +m[3]];
-    if (h > 23 || min > 59) return null;
-    return { kind: 'weekly', day: DAYS[m[1]], h, min };
+  if ((m = s.match(/^weekly ([a-z]+) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) && DAYS[m[1]] != null) {
+    const t = parseTime(m[2], m[3], m[4]);
+    if (!t) return null;
+    return { kind: 'weekly', day: DAYS[m[1]], h: t[0], min: t[1] };
   }
-  if ((m = s.match(/^(every|in) (\d{1,4})(m|h|d)$/))) {
-    const ms = +m[2] * (m[3] === 'd' ? 86400000 : m[3] === 'h' ? 3600000 : 60000);
+  if ((m = s.match(/^(every|in) (\d{1,4})\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/))) {
+    const ms = +m[2] * (m[3][0] === 'd' ? 86400000 : m[3][0] === 'h' ? 3600000 : 60000);
     if (ms < 60000 || ms > 7 * 24 * 3600000) return null;
     return { kind: m[1] === 'in' ? 'once' : 'every', ms };
   }

@@ -828,7 +828,10 @@ final class Agent: ObservableObject {
             responses.append(ToolResponse(id: call.id, name: call.name, body: body))
         }
 
-        if !Task.isCancelled, !isStopped, !hangUpAfterReply, let lastTried, let last = calls.last, !Toolbox.changesNothing.contains(last.name) {
+        // A failed step always earns the picture (JS parity): gating on the
+        // last tool alone meant [click fails, write] observed nothing.
+        if !Task.isCancelled, !isStopped, !hangUpAfterReply, let lastTried, let last = calls.last,
+           hasFailed || !Toolbox.changesNothing.contains(last.name) {
             do {
                 let (frame, facts, needsPicture) = try await toolbox.observe(after: lastTried)
                 lastFrameAt = Date()

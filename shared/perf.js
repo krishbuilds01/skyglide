@@ -76,7 +76,9 @@ function cleanControls(list, cap = 80) {
   // comment box / footer actions on rich pages, which are often the target.
   if (out.length > cap) {
     const tail = Math.min(20, Math.floor(cap / 3));
-    return [...out.slice(0, cap - tail), ...out.slice(-tail)];
+    // tail 0 (cap < 3): slice(-0) is slice(0), the whole list again.
+    return tail ? [...out.slice(0, cap - tail), ...out.slice(-tail)]
+      : out.slice(0, cap);
   }
   return out;
 }
@@ -205,6 +207,15 @@ function observeAfter(names, failedName) {
   const last = (names || [])[names.length - 1];
   return last && !NO_SHOT.includes(last) ? last : null;
 }
+// Acting tools whose unchanged screen means the action missed: observe
+// forces the picture + retry hint instead of "unchanged". One list for
+// Linux/Windows (Mac mirrors): the per-platform copies drifted (Windows
+// missed scroll, Linux missed triple/middle/drag, Mac missed type/scroll).
+const MISSED_CLICK = ['click', 'double_click', 'triple_click', 'right_click',
+  'middle_click', 'click_named', 'press_key', 'hotkey', 'type', 'scroll',
+  'drag_and_drop'];
+const missedClick = (name) => MISSED_CLICK.includes(name);
+
 // Pause BETWEEN batch steps, only where the next step would race a
 // context change (app/window/page still arriving). Mac settles per tool;
 // panels settled only after the batch, so [open_app, click] clicked the
@@ -282,12 +293,15 @@ function webUrl(text) {
   // only a colon not followed by a port number starts a scheme.
   const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t);
   if (hasScheme && !/^https?:\/\//i.test(t)) return null; // https:example.com is not a URL to open
+  // Bare IPv6 loopback has colons but no scheme: "::1" / "::1:3000" is a
+  // local dev server, not a scheme to reject.
+  if (/^::1(:\d+)?([/?#].*)?$/.test(t)) return webUrl('[::1]' + t.slice(3));
   const bare = t.replace(/^\/\//, ''); // //example.com means https://example.com
   // A local dev server is http, not https: "localhost:3000" opened as
   // https://localhost:3000 just fails TLS against the dev server.
   // LAN addresses and mDNS names are plain http too (router/NAS/dev box):
   // https://192.168.1.1 just fails TLS like localhost did.
-  const local = /^(localhost|127\.\d+\.\d+\.\d+|127\.\d+|0x7f[0-9a-f]*|0177\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[(::1|0:0:0:0:0:0:0:1)\]|[a-z0-9-]+\.local)([:\/?#]|$)/i.test(bare);
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|127\.\d+|0x7f[0-9a-f]*|0177\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[(::1|0:0:0:0:0:0:0:1)\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost\.?|localhost\.?|[a-z0-9-]+\.local\.?)([:\/?#]|$)/i.test(bare);
   const full = hasScheme ? t : (local ? 'http://' : 'https://') + bare;
   try {
     const u = new URL(full);
@@ -613,4 +627,4 @@ const browserReadJs = (limit = 3000) => (limit = Math.min(20000, Math.max(0, lim
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
   fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
-  retryHint, NO_SHOT, observeAfter, stepSettleMs, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
+  retryHint, NO_SHOT, observeAfter, missedClick, stepSettleMs, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };

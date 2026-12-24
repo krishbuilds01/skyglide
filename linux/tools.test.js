@@ -150,3 +150,9 @@ test('atspiControls zero bounds yields no NaN control; ydRepeatArgs one argv', (
   assert.equal(ydRepeatArgs('banana', 3), null);
   assert.deepEqual(clickArgs(1, 2, 1, NaN), ['mousemove', '1', '2', 'click', '1']);
 });
+
+test('ydotool rejects a+b and duplicate modifiers like xdotool', () => {
+  assert.equal(ydKeyArgs('a+b'), null);
+  assert.equal(ydKeyArgs('ctrl+ctrl+c'), null);
+  assert.deepEqual(ydKeyArgs('ctrl+c'), ['key', '29:1', '46:1', '46:0', '29:0']);
+});

@@ -147,8 +147,14 @@ enum History {
     static func list(count: Int = 20) -> String {
         let rows = load().suffix(max(1, count)).reversed()
         if rows.isEmpty { return "No actions yet this session" }
+        // Local time: at is ISO/UTC, slicing it showed IST users a clock
+        // 5.5 hours behind the one on their wall (history.js parity).
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
         return rows.map { entry in
-            let time = entry.at.count >= 19 ? String(entry.at.dropFirst(11).prefix(8)) : entry.at
+            let time = ISO8601DateFormatter().date(from: entry.at)
+                .map { formatter.string(from: $0) }
+                ?? (entry.at.count >= 19 ? String(entry.at.dropFirst(11).prefix(8)) : entry.at)
             return "\(time) \(entry.summary)" + (entry.undoKind != nil ? " (undoable)" : "")
         }.joined(separator: "\n")
     }

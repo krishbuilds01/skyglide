@@ -115,3 +115,13 @@ test('routine name key shape matches save_routine (flatten, cap, lower)', () => 
   assert.match(s.cancel('morning  setup'), /cancelled/);
   fs.rmSync(file, { force: true });
 });
+
+test('am/pm, at, and long units parse like people say them', () => {
+  assert.deepEqual(parseSpec('daily 9am'), { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('daily at 9:30 pm'), { kind: 'daily', h: 21, min: 30 });
+  assert.deepEqual(parseSpec('weekly mon 6pm'), { kind: 'weekly', day: 1, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('daily 12am'), { kind: 'daily', h: 0, min: 0 });
+  assert.equal(parseSpec('daily 13pm'), null);
+  assert.deepEqual(parseSpec('in 30 minutes'), { kind: 'once', ms: 1800000 });
+  assert.deepEqual(parseSpec('every 2 hours'), { kind: 'every', ms: 7200000 });
+});

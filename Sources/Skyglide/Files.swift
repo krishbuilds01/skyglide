@@ -23,13 +23,12 @@ enum Files {
             throw ActionError("\(dir.path) is a file, not a folder — read_file it")
         }
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
-        let iso = ISO8601DateFormatter() // one formatter, not one per row
+        let iso = DateFormatter() // one formatter, not one per row; local date, not UTC
+        iso.dateFormat = "yyyy-MM-dd"
         let rows = items.map { item -> (dir: Bool, line: String) in
             let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let kind = v?.isDirectory == true ? "folder" : "\(v?.fileSize ?? 0) bytes"
-            let date = v?.contentModificationDate.map {
-                String(iso.string(from: $0).prefix(10))
-            } ?? ""
+            let date = v?.contentModificationDate.map { iso.string(from: $0) } ?? ""
             return (v?.isDirectory == true,
                     "\(item.lastPathComponent) (\(kind), \(date))")
         }.sorted { ($0.dir ? 0 : 1, $0.line) < ($1.dir ? 0 : 1, $1.line) }
@@ -52,8 +51,12 @@ enum Files {
         guard rootIsDir.boolValue else {
             return "error: \(root.path) is a file, not a folder — read_file it"
         }
+        // Searching ".env" must see hidden files (JS find parity); other
+        // searches skip them so home scans stay fast and clean.
+        let hidden: FileManager.DirectoryEnumerationOptions =
+            name.trimmingCharacters(in: .whitespaces).hasPrefix(".") ? [] : [.skipsHiddenFiles]
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
-                                       options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return "Cannot read \(path)" }
+                                       options: hidden.union([.skipsPackageDescendants])) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).

@@ -421,8 +421,9 @@ async function main() {
       cap2.shot ? 'shot' : (cap2.text || '').slice(0, 60));
     // Missed click: observe must force the picture (or exact controls),
     // never a hint alone that leaves the model retrying blind.
-    const cap3 = await ev("require('electron').ipcRenderer.invoke('observe',{acted:'click'})");
-    check('missed-click observe forces picture or controls',
+    // scroll is in the shared missedClick set too (Windows/Mac drifted).
+    const cap3 = await ev("require('electron').ipcRenderer.invoke('observe',{acted:'scroll'})");
+    check('missed-scroll observe forces picture or controls',
       !!cap3.shot || /Controls/.test(cap3.text || ''),
       cap3.shot ? 'shot' : (cap3.text || '').slice(0, 60));
 

@@ -172,6 +172,10 @@ function ydKeyArgs(keys) {
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !EVDEV[k])) return null;
   const codes = names.map((k) => EVDEV[k]);
+  // "a+b" / "ctrl+ctrl+c" are typos, not combos (keyCombo/Windows reject).
+  const mods = [29, 42, 56, 125];
+  if (codes.filter((c) => !mods.includes(c)).length > 1) return null;
+  if (new Set(codes).size !== codes.length) return null;
   return ['key', ...codes.map((c) => c + ':1'),
     ...codes.reverse().map((c) => c + ':0')];
 }

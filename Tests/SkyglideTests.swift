@@ -627,3 +627,16 @@ import Testing
         #expect(Routines.key("MORNING") == "morning")
     }
 }
+
+@Suite struct ScheduleAmPmTests {
+    @Test func amPmAndLongUnits() {
+        // schedule.js parity: people say am/pm, rejecting it burned a turn.
+        #expect(Schedules.parse("daily 9am") != nil)
+        #expect(Schedules.parse("daily at 9:30 pm") != nil)
+        #expect(Schedules.parse("weekly mon 6pm") != nil)
+        #expect(Schedules.parse("daily 13pm") == nil)
+        #expect(Schedules.parse("in 30 minutes") != nil)
+        #expect(Browser.webURL("sub.localhost:3000") == "http://sub.localhost:3000")
+        #expect(Browser.webURL("::1:3000/x") == "http://[::1]:3000/x")
+    }
+}

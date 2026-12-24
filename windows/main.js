@@ -807,7 +807,9 @@ async function screenshot(force) {
   const diff = perf.diffBitmap(lastThumb?.key === thumbKey ? lastThumb.bmp : null,
     small, grid.cols, grid.rows);
   lastThumb = { key: thumbKey, bmp: small };
-  if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true };
+  // Keep the captured frame: a missed click forces the picture, and
+  // re-capturing the same screen cost a second desktopCapturer round-trip.
+  if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true, thumb };
   let note = '', shot = thumb;
   if (diff.crop) {
     const { x0, y0, x1, y1 } = diff.crop;
@@ -881,7 +883,7 @@ async function observe(forceShot, actedName, needShot) {
   const fingerprint = perf.fingerprint(controls);
   const changed = fingerprint !== lastFingerprint;
   if (controls.length) lastFingerprint = fingerprint;
-  const clickish = ['click', 'double_click', 'right_click', 'click_named', 'press_key', 'hotkey', 'type'].includes(actedName);
+  const clickish = perf.missedClick(actedName);
   if (!needShot && controls.length >= 6 && !(clickish && !changed)) {
     return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
       controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
@@ -896,8 +898,7 @@ async function observe(forceShot, actedName, needShot) {
       return { shot: null, text: 'Screen unchanged since the last picture.' + list };
     // A click that changed nothing forces the picture, like Mac/Linux:
     // a hint alone left the model retrying blind against the same screen.
-    const forced = await screenshot(true).catch(() => null);
-    return { shot: forced?.shot || null,
+    return { shot: pic.thumb ? pic.thumb.toJPEG(55).toString('base64') : null,
       text: (text || perf.retryHint(actedName, 'unchanged')) + list };
   }
   if (controls.length < 8) {
@@ -1112,4 +1113,13 @@ ipcMain.on('speaking', (_, level) => {
   overlay.webContents.send('speaking', lv);
 });
 app.on('window-all-closed', () => {});
-app.on('before-quit', () => { stopWake(); ps.close(); });
+// Tray/menu quit bypassed the panel Quit button's releaseHeld: a held
+// key/mouse stayed stuck down after the app was gone.
+let quitReleased = false;
+app.on('before-quit', (e) => {
+  stopWake();
+  if (!quitReleased && (heldKeys.size || heldMouse)) {
+    e.preventDefault();
+    releaseHeld().finally(() => { quitReleased = true; ps.close(); app.quit(); });
+  } else ps.close();
+});

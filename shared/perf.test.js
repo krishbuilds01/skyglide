@@ -336,3 +336,15 @@ test('cdpTargetCache invalidate during fetch serves fresh list', async () => {
   assert.equal(await cache.get(), 2);
   assert.equal(await a, 1);
 });
+
+test('small cap, localhost forms, missed-click set', () => {
+  // slice(-0) returned the whole list plus duplicates for cap < 3.
+  assert.equal(p.cleanControls(
+    [{ label: 'A', x: 1, y: 1 }, { label: 'B', x: 2, y: 900 }], 1).length, 1);
+  assert.equal(p.webUrl('localhost.'), 'http://localhost./');
+  assert.equal(p.webUrl('sub.localhost:3000'), 'http://sub.localhost:3000/');
+  assert.equal(p.webUrl('::1:3000/x'), 'http://[::1]:3000/x');
+  for (const n of ['scroll', 'triple_click', 'middle_click', 'drag_and_drop', 'type'])
+    assert.equal(p.missedClick(n), true, n);
+  assert.equal(p.missedClick('write'), false);
+});

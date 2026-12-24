@@ -124,6 +124,11 @@ enum Browser {
            trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
             return nil
         }
+        // Bare IPv6 loopback: "::1" / "::1:3000" is a local dev server.
+        if trimmed.range(of: "^::1(:[0-9]+)?([/?#].*)?$",
+                         options: .regularExpression) != nil {
+            return webURL("[::1]" + String(trimmed.dropFirst(3)))
+        }
         let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
         // A local dev server is http: https://localhost:3000 fails TLS.
         // LAN/mDNS hosts too (router/NAS), shared/perf.js parity.
@@ -133,7 +138,8 @@ enum Browser {
             ? trimmed : (local ? "http://" : "https://") + bare
         // Embedded credentials would land in history summaries and logs.
         guard let url = URL(string: full), let host = url.host, !host.isEmpty,
-              url.user == nil, url.password == nil else { return nil }
+              url.user == nil, url.password == nil,
+              url.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
         return full
     }
 

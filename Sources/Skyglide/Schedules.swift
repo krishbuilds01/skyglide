@@ -59,13 +59,31 @@ enum Schedules {
     }
 
     static func parse(_ text: String) -> Spec? {
-        let parts = text.lowercased()
-            .split(separator: " ").map(String.init)
+        // "daily at 9am" / "9:30 pm" / "in 30 minutes" (schedule.js parity):
+        // people say am/pm, rejecting it burned a turn teaching 24h.
+        var parts = text.lowercased()
+            .split(separator: " ").map(String.init).filter { $0 != "at" }
+        if let last = parts.last, last == "am" || last == "pm", parts.count > 1 {
+            parts[parts.count - 2] += last
+            parts.removeLast()
+        }
         func time(_ value: String) -> (Int, Int)? {
+            var value = value, ampm: String? = nil
+            if value.hasSuffix("am") || value.hasSuffix("pm") {
+                ampm = String(value.suffix(2)); value = String(value.dropLast(2))
+            }
             let bits = value.split(separator: ":").map(String.init)
-            guard bits.count == 2, let hour = Int(bits[0]),
-                  let minute = Int(bits[1]), (0...23).contains(hour), (0...59).contains(minute)
-            else { return nil }
+            guard bits.count == 1 || bits.count == 2, var hour = Int(bits[0]),
+                  let minute = bits.count == 2 ? Int(bits[1]) : 0,
+                  (0...59).contains(minute) else { return nil }
+            if let ampm {
+                guard (1...12).contains(hour) else { return nil }
+                if ampm == "pm", hour != 12 { hour += 12 }
+                if ampm == "am", hour == 12 { hour = 0 }
+            } else {
+                // Bare "daily 9" is am or pm? Require minutes or am/pm.
+                guard bits.count == 2, (0...23).contains(hour) else { return nil }
+            }
             return (hour, minute)
         }
         switch parts.count {
@@ -88,12 +106,22 @@ enum Schedules {
             guard let day = days[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .weekly(day: day, hour: hour, minute: minute)
-        case 2 where parts[0] == "every" || parts[0] == "in":
-            let value = parts[1]
+        case 2...3 where parts[0] == "every" || parts[0] == "in":
+            // "in 30m" and "in 30 minutes" both parse (schedule.js parity).
+            let value = parts.count == 3 ? parts[1] + parts[2] : parts[1]
+            let units = ["minutes": "m", "minute": "m", "mins": "m", "min": "m",
+                         "hours": "h", "hour": "h", "hrs": "h", "hr": "h",
+                         "days": "d", "day": "d"]
+            var digits = value, unit: Character? = nil
+            for (word, short) in units where value.hasSuffix(word) {
+                digits = String(value.dropLast(word.count)); unit = Character(short); break
+            }
+            if unit == nil, let last = value.last, last == "m" || last == "h" || last == "d" {
+                digits = String(value.dropLast()); unit = last
+            }
             // Cap before multiplying: a huge amount overflowed Int and
             // trapped the app instead of returning nil (JS caps digits).
-            guard let unit = value.last, unit == "m" || unit == "h" || unit == "d",
-                  let amount = Int(value.dropLast()), amount > 0, amount <= 10080
+            guard let unit, let amount = Int(digits), amount > 0, amount <= 10080
             else { return nil }
             let seconds = TimeInterval(amount * (unit == "d" ? 86400 : unit == "h" ? 3600 : 60))
             guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
