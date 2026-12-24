@@ -42,18 +42,38 @@ final class VoicePreview: ObservableObject {
         if cached.contains(voice) || cache[voice] != nil { return true }
         // Existence alone marked a truncated/huge file cached; the
         // fetch path then refetched while the panel showed ready.
+        // Size plus the first bytes: a same-size corrupt file
+        // showed ready and never played.
         let file = folder.appendingPathComponent("\(voice.rawValue).wav")
         let size = (try? FileManager.default.attributesOfItem(
             atPath: file.path))?[.size] as? Int ?? 0
-        let exists = size > 44 && size <= 3_000_000
-        if exists { cached.insert(voice) }
-        return exists
+        guard size > 44, size <= 3_000_000,
+              let handle = try? FileHandle(forReadingFrom: file),
+              let head = try? handle.read(upToCount: 12),
+              Self.isPlayable(head) else { return false }
+        try? handle.close()
+        cached.insert(voice)
+        return true
+    }
+
+    /// WAV, ID3 MP3, or a bare MP3 frame sync. The frame-sync case
+    /// was cached to disk, then failed the RIFF/ID3 check on every
+    /// later launch and refetched forever.
+    nonisolated static func isPlayable(_ data: Data) -> Bool {
+        (data.count >= 12
+            && data.prefix(4) == Data("RIFF".utf8)
+            && data[8..<12] == Data("WAVE".utf8))
+            || data.prefix(3) == Data("ID3".utf8)
+            || (data.count >= 2 && data[0] == 0xFF
+                && [0xFB, 0xF3, 0xF2].contains(data[1]))
     }
 
     static func play(_ voice: Voice) async {
         // Rapid picks: the slower fetch used to play last, over the
         // voice the user actually settled on.
         shared.playGeneration += 1
+        // The old voice kept talking over the new pick's fetch.
+        shared.player?.stop()
         let generation = shared.playGeneration
         if let wav = await shared.fetch(voice),
            generation == shared.playGeneration {
@@ -96,8 +116,7 @@ final class VoicePreview: ObservableObject {
             atPath: file.path))?[.size] as? Int ?? 0
         if size > 44, size <= 3_000_000,
            let saved = try? Data(contentsOf: file), saved.count > 44,
-           saved.prefix(4) == Data("RIFF".utf8)
-               || saved.prefix(3) == Data("ID3".utf8) {
+           Self.isPlayable(saved) {
             cache[voice] = saved
             cached.insert(voice)
             return (saved, true)
@@ -118,10 +137,17 @@ final class VoicePreview: ObservableObject {
             ],
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              data.count <= 4_000_000 else { return (nil, true) }
+        guard let (data, response) = try? await URLSession.shared.data(for: request)
+        else { return (nil, true) }
+        // A giant body retried three times is three giant bodies.
+        guard data.count <= 4_000_000 else { return (nil, false) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { return (nil, ![400, 401, 403].contains(status)) }
+        // Only timeouts, rate limits and server errors heal on a
+        // retry; a 404 model or 400 request fails identically.
+        guard status == 200 else {
+            return (nil, status == 408 || status == 429
+                || (500...599).contains(status))
+        }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let candidates = json["candidates"] as? [[String: Any]],
               let content = candidates.first?["content"] as? [String: Any],
@@ -137,7 +163,8 @@ final class VoicePreview: ObservableObject {
         cache[voice] = wav
         cached.insert(voice)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? wav.write(to: file)
+        // Atomic: a quit mid-write left a truncated cache file.
+        try? wav.write(to: file, options: .atomic)
         return (wav, true)
     }
 
@@ -152,20 +179,36 @@ final class VoicePreview: ObservableObject {
     /// wrapped as PCM played as noise; base64 with line breaks
     /// failed the strict decoder outright.
     nonisolated static func audioData(base64: String, mime: String?) -> Data? {
-        guard let raw = Data(base64Encoded: base64,
-                             options: .ignoreUnknownCharacters),
+        // Whitespace breaks are fine; anything else outside the
+        // alphabet means the field was not audio. The lenient
+        // decoder silently dropped garbage and played the rest.
+        let cleaned = base64.filter { !$0.isWhitespace }
+        var padding = 0
+        for character in cleaned {
+            if character == "=" {
+                padding += 1
+                guard padding <= 2 else { return nil }
+            } else {
+                guard padding == 0, character.isASCII,
+                      character.isLetter || character.isNumber
+                        || character == "+" || character == "/"
+                else { return nil }
+            }
+        }
+        // Missing padding is a truncation some encoders make;
+        // Foundation's decoder rejects it outright.
+        var padded = cleaned
+        if padding == 0 {
+            while padded.count % 4 != 0 { padded += "=" }
+        }
+        guard cleaned.count >= 4, cleaned.count % 4 != 1,
+              let raw = Data(base64Encoded: padded),
               raw.count > 1, raw.count <= 2_400_000 else { return nil }
         // Magic beats mime: a WAV reply with a PCM mime was wrapped
         // again and played as noise, and PCM with a wav mime was
         // handed to the player headerless. A 1-byte "PCM" cached
         // as a 44-byte silent WAV forever.
-        let isWav = raw.count >= 12
-            && raw.prefix(4) == Data("RIFF".utf8)
-            && raw[8..<12] == Data("WAVE".utf8)
-        let isMp3 = raw.prefix(3) == Data("ID3".utf8)
-            || (raw.count >= 2 && raw[0] == 0xFF
-                && [0xFB, 0xF3, 0xF2].contains(raw[1]))
-        if isWav || isMp3 { return raw }
+        if isPlayable(raw) { return raw }
         _ = mime // a lying mime no longer decides the container
         return wavData(pcm: raw)
     }

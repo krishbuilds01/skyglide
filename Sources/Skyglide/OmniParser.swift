@@ -34,8 +34,18 @@ enum OmniParser {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               data.count <= 2_000_000,
               (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let items = json["elements"] as? [[String: Any]]
+              let json = try? JSONSerialization.jsonObject(with: data),
+              // Servers in the wild answer a bare array, or key the
+              // list items/results/parsed_content_list; only
+              // "elements" read as a dead server and paid the 60 s
+              // failure backoff on every screen.
+              let items = (json as? [[String: Any]])
+                ?? (json as? [String: Any]).flatMap { dict in
+                    ["elements", "items", "results",
+                     "parsed_content_list"]
+                        .compactMap { dict[$0] as? [[String: Any]] }
+                        .first
+                }
         else {
             lastFailure = ProcessInfo.processInfo.systemUptime
             return []
@@ -52,11 +62,14 @@ enum OmniParser {
         // Lowercased once per kept element: the dedupe below
         // re-lowercased every kept label for every candidate.
         var outLower: [String] = []
-        for item in items.prefix(500) {
+        // 2000 scanned, 60 kept: a screen whose first 500 entries
+        // were garbage lost every real icon after them.
+        for item in items.prefix(2000) {
             if out.count >= 60 { break }
             let rawLabel = (item["label"] as? String)
                 ?? (item["content"] as? String)
                 ?? (item["text"] as? String)
+                ?? (item["caption"] as? String)
                 ?? (item["name"] as? String) ?? ""
             // One line, capped: a newline in a label forged extra
             // element lines in the list the model reads.
@@ -70,10 +83,27 @@ enum OmniParser {
             // JSON true bridges to NSNumber 1: a boolean coord
             // clicked the corner as if it were 999,999.
             func number(_ value: Any?) -> Double? {
-                guard let number = value as? NSNumber,
-                      CFGetTypeID(number) != CFBooleanGetTypeID()
-                else { return nil }
-                return number.doubleValue
+                if let number = value as? NSNumber,
+                   CFGetTypeID(number) != CFBooleanGetTypeID() {
+                    return number.doubleValue
+                }
+                // Some servers stringify every number; "0.21" read
+                // as no coordinate and the icon vanished.
+                if let text = value as? String {
+                    return Double(text.trimmingCharacters(
+                        in: .whitespaces))
+                }
+                return nil
+            }
+            // A low-confidence guess is a wrong click with a badge
+            // on it. Percent scores (85) and fractions (0.85) both
+            // occur; an out-of-range score is garbage, drop it.
+            if let confidence = number(item["confidence"])
+                ?? number(item["score"]) {
+                let fraction = confidence > 1
+                    ? confidence / 100 : confidence
+                guard confidence.isFinite, fraction >= 0.25,
+                      fraction <= 1 else { continue }
             }
             var rawX = number(item["x"])
             var rawY = number(item["y"])
@@ -81,7 +111,8 @@ enum OmniParser {
                 // Both coords from one source: x from the item mixed
                 // with the bbox centre's y clicked a point neither
                 // source named.
-                if let bbox = item["bbox"] as? [Any], bbox.count == 4,
+                // >= 4: some servers append confidence as a fifth.
+                if let bbox = item["bbox"] as? [Any], bbox.count >= 4,
                    let x1 = number(bbox[0]), let y1 = number(bbox[1]),
                    let x2 = number(bbox[2]), let y2 = number(bbox[3]),
                    x2 >= x1, y2 >= y1 {

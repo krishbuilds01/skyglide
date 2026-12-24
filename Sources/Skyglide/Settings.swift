@@ -72,14 +72,27 @@ enum Settings {
     /// A saved choice, forgiving case and paste spaces: "Fast",
     /// "charon" and " LOCAL " all read as missing and silently
     /// reset the user's pick to the default.
+    /// Trim, then cap — never cap first: 64 leading spaces used to
+    /// push "fast" past the cap and silently reset the saved choice,
+    /// and a pasted local URL behind spaces lost its tail the same
+    /// way. The leading scan itself is capped, so a corrupt
+    /// book-length defaults string is still never trimmed whole.
+    static func trimmed(_ raw: String, cap: Int) -> String {
+        var index = raw.startIndex
+        var scanned = 0
+        while index < raw.endIndex, raw[index].isWhitespace,
+              scanned < 100_000 {
+            index = raw.index(after: index)
+            scanned += 1
+        }
+        return String(raw[index...].prefix(cap))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func choice<T: CaseIterable & RawRepresentable>(
         _ type: T.Type, _ raw: String?) -> T? where T.RawValue == String {
         guard let raw else { return nil }
-        // Cap first: speedMode reads this per capture, and a corrupt
-        // book-length defaults string was trimmed+lowercased whole.
-        let wanted = String(raw.prefix(64))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
+        let wanted = trimmed(raw, cap: 64).lowercased()
         guard !wanted.isEmpty else { return nil }
         return T.allCases.first { $0.rawValue.lowercased() == wanted }
     }
@@ -168,19 +181,15 @@ enum Settings {
     static var localURL: String {
         // Pasted with spaces, the endpoint failed to parse and the
         // local brain looked dead; trim at the gate, both ways.
-        get { String((defaults.string(forKey: "localURL")
-            ?? "http://127.0.0.1:11434").prefix(500))
-            .trimmingCharacters(in: .whitespacesAndNewlines) }
-        set { defaults.set(String(newValue.prefix(500))
-                .trimmingCharacters(in: .whitespacesAndNewlines),
+        get { trimmed(defaults.string(forKey: "localURL")
+            ?? "http://127.0.0.1:11434", cap: 500) }
+        set { defaults.set(trimmed(newValue, cap: 500),
                            forKey: "localURL") }
     }
     static var localModel: String {
-        get { String((defaults.string(forKey: "localModel")
-            ?? "qwen2.5vl").prefix(200))
-            .trimmingCharacters(in: .whitespacesAndNewlines) }
-        set { defaults.set(String(newValue.prefix(200))
-                .trimmingCharacters(in: .whitespacesAndNewlines),
+        get { trimmed(defaults.string(forKey: "localModel")
+            ?? "qwen2.5vl", cap: 200) }
+        set { defaults.set(trimmed(newValue, cap: 200),
                            forKey: "localModel") }
     }
 
@@ -204,8 +213,8 @@ enum Settings {
     /// The type-to-Skyglide shortcut. Carbon modifier mask + virtual key code + label.
     static var hotKey: (code: Int, modifiers: Int, label: String) {
         get {
-            let cleaned = String((defaults.string(forKey: "hotKeyLabel")
-                ?? "").prefix(80))
+            let cleaned = trimmed(defaults.string(forKey: "hotKeyLabel")
+                ?? "", cap: 80)
                 .split(whereSeparator: { $0.isWhitespace })
                 .joined(separator: " ")
             // An empty saved label left the shortcut unnamed in UI.
@@ -235,7 +244,7 @@ enum Settings {
                          forKey: "hotKeyCode")
             defaults.set(min(0xFFFF, max(0, newValue.modifiers)),
                          forKey: "hotKeyModifiers")
-            defaults.set(String(newValue.label.prefix(80)),
+            defaults.set(trimmed(newValue.label, cap: 80),
                          forKey: "hotKeyLabel")
             NotificationCenter.default.post(name: .hotKeyChanged, object: nil)
         }

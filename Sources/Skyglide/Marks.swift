@@ -130,9 +130,21 @@ enum SnapshotDiff {
             let key = entry.element.role + "\u{1}" + entry.element.label
             for index in buckets[key] ?? [] where !used.contains(index) {
                 let candidate = old[index]
-                let distance = abs(candidate.element.x - entry.element.x)
-                    + abs(candidate.element.y - entry.element.y)
-                if distance < bestDistance { (best, bestDistance) = (index, distance) }
+                // Clamped axes: a wild centre overflowed the
+                // subtraction and trapped the observe.
+                func axis(_ a: Int, _ b: Int) -> Int {
+                    abs(min(max(a, -2000), 2000)
+                        - min(max(b, -2000), 2000))
+                }
+                let distance = axis(candidate.element.x, entry.element.x)
+                    + axis(candidate.element.y, entry.element.y)
+                if distance < bestDistance {
+                    (best, bestDistance) = (index, distance)
+                    // Exact match cannot be beaten; scanning the
+                    // rest of a 40-deep bucket was pure cost
+                    // (bench/cont27-mac.js).
+                    if distance == 0 { break }
+                }
             }
             guard let best else {
                 emit("+ \(entry.element.line)")

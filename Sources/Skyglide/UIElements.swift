@@ -28,17 +28,26 @@ struct ScreenElement: Sendable, Equatable, Hashable {
         // flattened; this is the one gate every source passes.
         // Tab/bidi/control forge lines too, not just quote/newline.
         func forger(_ character: Character) -> Bool {
-            character == "\"" || character.unicodeScalars.first.map {
+            // Every scalar, not just the first: a bidi mark riding
+            // a letter as a combining scalar slipped the first-only
+            // check. Zero-width marks forge spacing the same way.
+            character == "\"" || character.unicodeScalars.contains {
                 $0.value < 0x20 || $0.value == 0x7F
+                    || (0x200B...0x200F).contains($0.value)
                     || (0x2028...0x202E).contains($0.value)
                     || (0x2066...0x2069).contains($0.value)
-            } ?? false
+                    || $0.value == 0xFEFF
+            }
         }
-        let safe = label.contains(where: forger)
-            ? String(label.map {
+        // Cap first: a 10k label from some source was scanned and
+        // mapped whole, then sent whole, in a list meant to be
+        // compact (bench/cont27-mac.js).
+        let capped = String(label.prefix(120))
+        let safe = capped.contains(where: forger)
+            ? String(capped.map {
                 $0 == "\"" ? Character("'") : forger($0) ? Character(" ") : $0
               })
-            : label
+            : capped
         return "\(role) \"\(safe)\"\(enabled ? "" : " (disabled)") @\(x),\(y)"
     }
 }
@@ -128,17 +137,21 @@ enum UIElements {
         enableTree(app, pid: pid)
         let focused: AXUIElement? = attribute(kAXFocusedWindowAttribute, of: app)
 
-        let deadline = Date().addingTimeInterval(timeBudget)
+        // Monotonic: a wall-clock setback stretched the 0.7 s walk
+        // budget by the size of the setback.
+        let deadline = ProcessInfo.processInfo.systemUptime + timeBudget
         // Each with the part of the screen it can show up in.
         var queue = [(element: app, area: bounds)]
         var next = 0
         var found: [ElementRef] = []
         var centresByLabel: [String: [(x: Int, y: Int)]] = [:]
         var menuBarItems = 0
-        // Clock check every 32 nodes, not per node: Date() in the
-        // loop condition was a syscall per element on huge trees.
+        // Clock check every 8 nodes, not per node — but each node
+        // can block 80 ms on AX, so every 32 overshot the budget
+        // by up to 2.5 s on a hung app.
         while next < queue.count, found.count < maxElements {
-            if next % 32 == 0, Date() >= deadline { break }
+            if next % 8 == 0,
+               ProcessInfo.processInfo.systemUptime >= deadline { break }
             var (element, area) = queue[next]
             next += 1
             let node = Node(element)
@@ -269,7 +282,7 @@ enum UIElements {
     static func unminimizeIfNeeded(pid: pid_t) {
         let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: application(pid)) ?? []
         var minimized: [AXUIElement] = []
-        for window in windows {
+        for window in windows.prefix(64) {
             if attribute(kAXMinimizedAttribute, of: window) == true {
                 minimized.append(window)
             } else { return } // one visible window is enough
@@ -326,16 +339,33 @@ enum UIElements {
 
         func contains(_ text: String) -> Bool? {
             guard !isSecure, let value else { return nil }
-            // One filter pass, not components+joined copies of what
-            // can be a whole document in a text area.
+            return Self.contains(value: value, text: text)
+        }
+
+        static func contains(value: String, text: String) -> Bool {
+            // Whitespace-only text verified true against any field
+            // holding a space: the verbatim search found the space
+            // before the plain() empty check below ever ran.
+            guard text.contains(where: { !$0.isWhitespace })
+            else { return false }
+            // Typed text sits at the start or cursor (end); head
+            // and tail substrings share storage, so capping the
+            // verbatim scan too costs no copy. The uncapped scan
+            // walked a whole document on every verify miss.
+            let huge = value.utf8.count > 65536
+            let head = huge ? value.prefix(32768) : value[...]
+            let tail = huge ? value.suffix(32768) : value[...]
             // Verbatim first (the usual case): stripping whitespace
             // and lowercasing a whole document to find typed text
             // was the verify cost on text areas (bench/cont8-mac.js).
             // Autocorrect turns typed cafe into café in the field;
             // case-only matching called that a failed type.
-            if value.range(of: text,
-                           options: [.caseInsensitive,
-                                     .diacriticInsensitive]) != nil {
+            let needle = String(text.prefix(4096))
+            let options: String.CompareOptions = [.caseInsensitive,
+                                                  .diacriticInsensitive]
+            if head.range(of: needle, options: options) != nil
+                || (huge && tail.range(of: needle,
+                                       options: options) != nil) {
                 return true
             }
             func plain(_ s: String) -> String {
@@ -343,16 +373,11 @@ enum UIElements {
                     .folding(options: [.diacriticInsensitive,
                                        .caseInsensitive], locale: nil)
             }
-            let wanted = plain(String(text.prefix(4096)))
-            // Whitespace-only text plain()s to "", and contains("")
-            // is always true: verify passed on an empty field.
+            let wanted = plain(needle)
             guard !wanted.isEmpty else { return false }
             // plain() copied a whole document to verify one typed
-            // line; typed text sits at the start or cursor (end).
-            // Head+tail only (bench/cont17-mac.js: 2.6x on 180k).
-            let capped = value.count > 65536
-                ? String(value.prefix(32768)) + String(value.suffix(32768))
-                : value
+            // line. Head+tail only (bench/cont17-mac.js: 2.6x).
+            let capped = huge ? String(head) + String(tail) : value
             return plain(capped).contains(wanted)
         }
 
@@ -368,10 +393,15 @@ enum UIElements {
             // Checkboxes/sliders report NSNumber values; the signature
             // hashes it, so a toggle still registers as a change.
             value = values[5] as? String ?? (values[5] as? NSNumber)?.stringValue
-            children = (values[8] as? [AnyObject] ?? []).filter { CFGetTypeID($0) == AXUIElementGetTypeID() }.map { $0 as! AXUIElement }
+            // Cap before filter/map: one node with 100k children
+            // built a 100k array to queue at most 4000 of them.
+            children = (values[8] as? [AnyObject] ?? []).prefix(4000)
+                .filter { CFGetTypeID($0) == AXUIElementGetTypeID() }
+                .map { $0 as! AXUIElement }
 
             label = Self.makeLabel(role: role, isSecure: isSecure, value: value,
-                                   texts: [values[2], values[3], values[4]])
+                                   texts: [values[2], values[3], values[4]]
+                                       .compactMap { $0 as? String })
 
             var origin = CGPoint.zero, size = CGSize.zero
             if CFGetTypeID(values[6]) == AXValueGetTypeID(), CFGetTypeID(values[7]) == AXValueGetTypeID(),
@@ -381,38 +411,44 @@ enum UIElements {
         }
 
         static func makeLabel(role: String, isSecure: Bool, value: String?,
-                              texts raw: [AnyObject]) -> String? {
-            // Cap before trimming: trimming a 20k-char title copied
-            // it whole to keep 80 characters.
-            var texts = raw.compactMap { ($0 as? String).map { String($0.prefix(1000)) } }
-            // Field contents can be private; only plain on-screen text is read back.
-            // Cap like the others: trimming copied a whole document
-            // to keep an 80-char label.
+                              texts raw: [String]) -> String? {
+            // Field contents can be private; only plain on-screen
+            // text is read back, and it wins over title/description.
+            var texts = raw
             if role == "AXStaticText", let value {
-                texts.insert(String(value.prefix(1000)), at: 0)
+                texts.insert(value, at: 0)
             }
-            if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-                .first(where: { !$0.isEmpty }) {
-                // Newlines in a label forge extra element lines for the
-                // model. One pass, stop at 80: components+filter+joined
-                // built three copies of a paragraph to keep 80 chars.
-                var out = ""
-                var space = true
-                for character in text.prefix(1000) {
-                    if character.isWhitespace {
-                        if !space { out.append(" "); space = true }
-                    } else {
-                        out.append(character); space = false
-                        if out.count >= 80 { break }
-                    }
-                }
-                while out.hasSuffix(" ") { out.removeLast() }
-                return out
+            for text in texts {
+                if let label = flatten(text) { return label }
             }
             if role.hasPrefix("AXText") || role == "AXComboBox" {
                 return isSecure ? "password field" : "unlabeled field"
             }
             return nil
+        }
+
+        /// One lazy pass, stop at 80: cap-then-trim copied a title
+        /// whole to keep 80 chars, and a title that was 1000 spaces
+        /// then "Save" read as no label at all (bench/cont27-mac.js).
+        /// Newlines flatten: they forge extra element lines.
+        private static func flatten(_ text: String) -> String? {
+            var out = ""
+            var space = true
+            var scanned = 0
+            for character in text {
+                scanned += 1
+                // A whitespace flood is not a label; stop scanning
+                // it, but never mid-label.
+                if scanned > 100_000, out.isEmpty { break }
+                if character.isWhitespace {
+                    if !space { out.append(" "); space = true }
+                } else {
+                    out.append(character); space = false
+                    if out.count >= 80 { break }
+                }
+            }
+            while out.hasSuffix(" ") { out.removeLast() }
+            return out.isEmpty ? nil : out
         }
 
         /// Label/value/state only, for focus and signature polls.
@@ -426,7 +462,19 @@ enum UIElements {
             isSecure = (values[1] as? String) == "AXSecureTextField"
             value = values[5] as? String ?? (values[5] as? NSNumber)?.stringValue
             label = Self.makeLabel(role: role, isSecure: isSecure, value: value,
-                                   texts: [values[2], values[3], values[4]])
+                                   texts: [values[2], values[3], values[4]]
+                                       .compactMap { $0 as? String })
         }
+    }
+
+    /// Pure label/contains builders, split out for tests.
+    static func makeLabel(role: String, value: String?,
+                          texts: [String]) -> String? {
+        Node.makeLabel(role: role, isSecure: false, value: value,
+                       texts: texts)
+    }
+
+    static func fieldContains(value: String, text: String) -> Bool {
+        Node.contains(value: value, text: text)
     }
 }

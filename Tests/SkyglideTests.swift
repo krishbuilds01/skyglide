@@ -1768,9 +1768,11 @@ import Testing
             ["label": "  ", "x": 0.1, "y": 0.1],
         ]
         let elements = OmniParser.elements(from: items)
-        #expect(elements.map(\.label) == ["Like now", "Box"])
+        // Reversed bbox drops (cont15): this expectation still
+        // claimed it clicked the centre, and swift test || true
+        // in CI never flagged the contradiction.
+        #expect(elements.map(\.label) == ["Like now"])
         #expect(elements[0].x == 500 || elements[0].x == 499)
-        #expect(elements[1].x == 500 || elements[1].x == 499)
     }
 
     @Test func filesUrlQuotesAndFileScheme() {
@@ -2715,5 +2717,111 @@ import Testing
         let marks = Marks.select([el("A", 100, 100), el("B", 106, 106),
                                   el("C", 107, 100), el("D", 500, 500)])
         #expect(marks.map(\.element.label) == ["A", "C", "D"])
+    }
+}
+
+@Suite struct Cont27Tests {
+    @Test func capAfterTrimNotBefore() {
+        // Leading spaces pushed the value past the cap.
+        #expect(Settings.choice(SpeedMode.self,
+            String(repeating: " ", count: 64) + "fast") == .fast)
+        #expect(Settings.trimmed(
+            String(repeating: " ", count: 600)
+                + "http://127.0.0.1:11434", cap: 500)
+            == "http://127.0.0.1:11434")
+        #expect(Settings.trimmed("  qwen2.5vl  ", cap: 200)
+            == "qwen2.5vl")
+        #expect(Settings.trimmed("   ", cap: 10).isEmpty)
+    }
+
+    @Test func axLabelAndContains() {
+        // 1000 spaces then the label: cap-then-trim read no label.
+        #expect(UIElements.makeLabel(role: "AXButton", value: nil,
+            texts: [String(repeating: " ", count: 1000) + "Save"])
+            == "Save")
+        #expect(UIElements.makeLabel(role: "AXButton", value: nil,
+            texts: ["  Save   now\nplease "]) == "Save now please")
+        #expect(UIElements.makeLabel(role: "AXStaticText",
+            value: "Hello", texts: ["Title"]) == "Hello")
+        #expect(UIElements.makeLabel(role: "AXTextField", value: nil,
+            texts: ["  "]) == "unlabeled field")
+        // Whitespace-only typed text never verifies.
+        #expect(!UIElements.fieldContains(value: "a b", text: " "))
+        #expect(!UIElements.fieldContains(value: "a b", text: ""))
+        #expect(UIElements.fieldContains(value: "Café menu",
+                                         text: "cafe"))
+        #expect(UIElements.fieldContains(value: "hello world",
+                                         text: "o   w"))
+        #expect(!UIElements.fieldContains(value: "hello",
+                                          text: "zebra"))
+    }
+
+    @Test func elementLineCapsAndForgers() {
+        let big = ScreenElement(role: "Button",
+            label: String(repeating: "x", count: 5000), x: 1, y: 2)
+        #expect(big.line.count < 140)
+        // Bidi mark as a combining scalar still forges spacing.
+        let sneaky = ScreenElement(role: "Button",
+            label: "a\u{202E}b", x: 1, y: 2)
+        #expect(!sneaky.line.contains("\u{202E}"))
+        let zw = ScreenElement(role: "Button",
+            label: "a\u{200B}b", x: 1, y: 2)
+        #expect(!zw.line.contains("\u{200B}"))
+    }
+
+    @Test func omniStringCoordsConfidenceCaption() {
+        let out = OmniParser.elements(from: [
+            ["caption": "Play", "x": "0.25", "y": " 0.5 "],
+            ["label": "Box", "bbox": ["0.1", "0.1", "0.3", "0.3", "0.9"]],
+            ["label": "Guess", "x": 0.5, "y": 0.5, "confidence": 0.1],
+            ["label": "Sure", "x": 0.6, "y": 0.5, "score": 85],
+            ["label": "Wild", "x": 0.7, "y": 0.5, "confidence": 900],
+        ])
+        #expect(out.map(\.label) == ["Play", "Box", "Sure"])
+        #expect(out[0].x == 250)
+        #expect(out[1].x == 200)
+    }
+
+    @Test func voicePlayableAndStrictBase64() {
+        #expect(VoicePreview.isPlayable(Data([0xFF, 0xFB, 1, 2])))
+        #expect(VoicePreview.isPlayable(Data("ID3xxxx".utf8)))
+        #expect(VoicePreview.isPlayable(
+            Data("RIFF....WAVEfmt ".utf8)))
+        #expect(!VoicePreview.isPlayable(
+            Data("RIFF....AVI ".utf8)))
+        #expect(!VoicePreview.isPlayable(Data([1, 2, 3])))
+        // Garbage around real base64 is not audio.
+        #expect(VoicePreview.audioData(base64: "!!!aGVsbG8=",
+                                       mime: nil) == nil)
+        #expect(VoicePreview.audioData(base64: "aGVsbG8",
+                                       mime: nil) != nil)
+        #expect(VoicePreview.audioData(base64: "a===", mime: nil)
+            == nil)
+    }
+
+    @Test func nearestDisplayEdges() {
+        let bounds = [CGRect(x: 0, y: 0, width: 1000, height: 800),
+                      CGRect(x: 1000, y: 0, width: 1000, height: 800)]
+        // On the second display's right/bottom edge: contains()
+        // said neither, and the main display won by fallback.
+        #expect(Screen.nearestDisplayIndex(
+            point: CGPoint(x: 2000, y: 800), bounds: bounds) == 1)
+        #expect(Screen.nearestDisplayIndex(
+            point: CGPoint(x: 500, y: 400), bounds: bounds) == 0)
+        #expect(Screen.nearestDisplayIndex(
+            point: CGPoint(x: .nan, y: 0), bounds: bounds) == nil)
+        #expect(Screen.nearestDisplayIndex(
+            point: .zero, bounds: []) == nil)
+    }
+
+    @Test func diffWildCentresDoNotTrap() {
+        func entry(_ x: Int) -> SnapshotDiff.Entry {
+            SnapshotDiff.Entry(element: ScreenElement(
+                role: "Button", label: "Save", x: x, y: 100),
+                signature: "s")
+        }
+        let lines = SnapshotDiff.lines(old: [entry(Int.max)],
+                                       new: [entry(100)])
+        #expect(lines.count == 1)
     }
 }

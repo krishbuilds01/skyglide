@@ -88,15 +88,28 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
         return (moved >= 4, rect.width * rect.height < 0.6 ? rect : nil)
     }
 
+    /// Normalized region to pixels, clamped to the picture: a
+    /// region hanging off an edge cropped to nothing instead of
+    /// to the part that exists, and a sub-pixel region (a tiny
+    /// look_region zoom) cropped to nothing at all. At least
+    /// one pixel, always inside.
+    private func pixelRect(_ rect: CGRect) -> CGRect? {
+        let rect = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard rect.width > 0, rect.height > 0,
+              image.width > 0, image.height > 0 else { return nil }
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        let x = min(max(rect.minX * width, 0), width - 1)
+        let y = min(max(rect.minY * height, 0), height - 1)
+        return CGRect(x: x, y: y,
+                      width: min(max(1, rect.width * width), width - x),
+                      height: min(max(1, rect.height * height),
+                                  height - y))
+    }
+
     /// This frame cropped to a normalized region, as JPEG.
     func jpeg(crop rect: CGRect) -> Data? {
-        // Clamp to the picture: a region hanging off an edge cropped
-        // to nothing instead of to the part that exists.
-        let rect = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        guard rect.width > 0, rect.height > 0 else { return nil }
-        let pixels = CGRect(x: rect.minX * CGFloat(image.width), y: rect.minY * CGFloat(image.height),
-                            width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
-        guard let cropped = image.cropping(to: pixels) else { return nil }
+        guard let pixels = pixelRect(rect),
+              let cropped = image.cropping(to: pixels) else { return nil }
         return NSBitmapImageRep(cgImage: cropped).representation(using: .jpeg, properties: [.compressionFactor: 0.6])
     }
 
@@ -104,15 +117,14 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
     /// match, so observe can hand the model the zoom it asked for
     /// instead of the whole screen again.
     func cropped(to rect: CGRect) -> Frame? {
-        let rect = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        guard rect.width > 0, rect.height > 0 else { return nil }
-        let pixels = CGRect(x: rect.minX * CGFloat(image.width), y: rect.minY * CGFloat(image.height),
-                            width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
-        guard let cut = image.cropping(to: pixels) else { return nil }
-        return Frame(bounds: CGRect(x: bounds.minX + rect.minX * bounds.width,
-                                    y: bounds.minY + rect.minY * bounds.height,
-                                    width: rect.width * bounds.width,
-                                    height: rect.height * bounds.height),
+        guard let pixels = pixelRect(rect),
+              let cut = image.cropping(to: pixels) else { return nil }
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        return Frame(bounds: CGRect(
+                        x: bounds.minX + pixels.minX / width * bounds.width,
+                        y: bounds.minY + pixels.minY / height * bounds.height,
+                        width: pixels.width / width * bounds.width,
+                        height: pixels.height / height * bounds.height),
                      image: cut)
     }
 
@@ -127,10 +139,18 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
         // Cap after skipping empty results: prefix(80) first dropped
         // every line past 80 even when half of those had no candidate.
         var found: [ScreenElement] = []
-        for result in request.results ?? [] {
+        for result in (request.results ?? []).prefix(500) {
             if found.count >= 80 { break }
-            guard let text = result.topCandidates(1).first?.string,
-                  text.prefix(200).contains(where: { !$0.isWhitespace }) else { continue }
+            guard let candidate = result.topCandidates(1).first,
+                  // A low-confidence read is a wrong label at a
+                  // real spot; the model clicks it by name.
+                  candidate.confidence >= 0.3 else { continue }
+            // One line, capped before splitting, like OmniParser:
+            // a newline in OCR text forged extra element lines.
+            let label = String(candidate.string.prefix(200)
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ").prefix(60))
+            guard !label.isEmpty else { continue }
             let box = result.boundingBox // 0...1, from the bottom left
             guard box.midX.isFinite, box.midY.isFinite else { continue }
             // Vision boxes can hang off the edge; unclamped centres
@@ -138,8 +158,15 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
             func axis(_ v: CGFloat) -> Int {
                 Int(min(Screen.normalizedMax, max(0, v * Screen.normalizedMax)).rounded())
             }
-            found.append(ScreenElement(role: "Text", label: String(text.prefix(60)),
-                                 x: axis(box.midX), y: axis(1 - box.midY)))
+            let element = ScreenElement(role: "Text", label: label,
+                                        x: axis(box.midX),
+                                        y: axis(1 - box.midY))
+            // The same line read twice at one spot is one label.
+            if found.contains(where: {
+                $0.label == label && abs($0.x - element.x) <= 6
+                    && abs($0.y - element.y) <= 6
+            }) { continue }
+            found.append(element)
         }
         return found
     }
@@ -205,9 +232,35 @@ enum Screen {
         return list
     }
 
+    /// Nearest display to a point, by edge distance. CGRect
+    /// .contains excludes the max edges, so a pointer parked on a
+    /// second display's right or bottom edge fell back to the
+    /// main display and every capture/click mapped there instead.
+    static func nearestDisplayIndex(point: CGPoint,
+                                    bounds: [CGRect]) -> Int? {
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        var best: Int?
+        var bestDistance = Double.infinity
+        for (index, rect) in bounds.enumerated()
+        where rect.width > 0 && rect.height > 0
+            && rect.minX.isFinite && rect.minY.isFinite {
+            let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+            let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+            let distance = Double(dx * dx + dy * dy)
+            if distance < bestDistance {
+                (best, bestDistance) = (index, distance)
+            }
+        }
+        return best
+    }
+
     @MainActor static func displayUnderPointer() -> CGDirectDisplayID {
-        let point = pointer
-        return displays().first { CGDisplayBounds($0).contains(point) } ?? CGMainDisplayID()
+        let ids = displays()
+        if let index = nearestDisplayIndex(
+            point: pointer, bounds: ids.map { CGDisplayBounds($0) }) {
+            return ids[index]
+        }
+        return CGMainDisplayID()
     }
 
     /// A display without Skyglide's own windows. No warm SCStream: a
