@@ -145,7 +145,18 @@ async function tool(name, a) {
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
       if (name === 'save_routine') { all[a.name.toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
-      return all[a.name.toLowerCase()] || 'No routine named ' + a.name;
+      if (all[a.name.toLowerCase()]) return all[a.name.toLowerCase()];
+      // Smart memory: find by meaning (word overlap), not exact name.
+      const q = new Set(String(a.name).toLowerCase().split(/[^a-z]+/).filter(Boolean));
+      let best = null, bestScore = 0;
+      for (const [key, value] of Object.entries(all)) {
+        const words = new Set((key + ' ' + value).toLowerCase().split(/[^a-z]+/).filter(Boolean));
+        const score = [...q].filter((w) => words.has(w)).length / Math.max(1, q.size);
+        if (score > bestScore) { bestScore = score; best = [key, value]; }
+      }
+      return best && bestScore > 0.35
+        ? `Closest saved routine '${best[0]}': ${best[1]}`
+        : 'No routine named ' + a.name + '. Saved: ' + Object.keys(all).join(', ');
     }
     case 'wait': await new Promise((r) => setTimeout(r, Math.min(10, Math.max(0.5, a.seconds || 1)) * 1000)); return 'waited';
     default: return 'error: unknown tool ' + name;
@@ -377,6 +388,7 @@ if ($h -ne [IntPtr]::Zero) {
   $script:found -join "\`n"
 }`;
 let controlCache = new Map(), lastFingerprint = '';
+let lastThumb = null;
 async function screenshot() {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
@@ -385,7 +397,55 @@ async function screenshot() {
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
   });
   const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
-  return source ? source.thumbnail.toJPEG(55).toString('base64') : null;
+  if (!source) return null;
+  const thumb = source.thumbnail, size = thumb.getSize();
+  // Diff frames: if only part of the screen moved, send just that crop.
+  const small = thumb.resize({ width: 48, height: 30 }).toBitmap();
+  let note = '', shot = thumb;
+  if (lastThumb && lastThumb.length === small.length) {
+    let minX = 48, minY = 30, maxX = -1, maxY = -1;
+    for (let y = 0; y < 30; y++) for (let x = 0; x < 48; x++) {
+      const i = (y * 48 + x) * 4;
+      if (Math.abs(small[i] - lastThumb[i]) > 24) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+    }
+    if (maxX >= 0) {
+      const x0 = Math.max(0, minX - 3) / 48, y0 = Math.max(0, minY - 3) / 30;
+      const x1 = Math.min(47, maxX + 3) / 48, y1 = Math.min(29, maxY + 3) / 30;
+      if ((x1 - x0) * (y1 - y0) < 0.6) {
+        shot = thumb.crop({ x: Math.round(x0 * size.width), y: Math.round(y0 * size.height),
+          width: Math.max(1, Math.round((x1 - x0) * size.width)),
+          height: Math.max(1, Math.round((y1 - y0) * size.height)) });
+        note = `[Screen update crop: region x ${Math.round(x0 * 999)}...${Math.round(x1 * 999)}, ` +
+          `y ${Math.round(y0 * 999)}...${Math.round(y1 * 999)} of the full screen; coordinates still 0-999.]`;
+      }
+    }
+  }
+  lastThumb = small;
+  return { shot: shot.toJPEG(55).toString('base64'), note };
+}
+let omniFailedAt = 0;
+async function omniElements(shotBase64) {
+  // Optional local OmniParser server: names icons UIA cannot. Silent if absent.
+  if (Date.now() - omniFailedAt < 60000 || !shotBase64) return [];
+  try {
+    const r = await fetch('http://127.0.0.1:8000/parse', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: shotBase64 }),
+      signal: AbortSignal.timeout(1500),
+    });
+    const j = await r.json();
+    return (j.elements || []).slice(0, 60).flatMap((e) => {
+      const label = e.label || e.content;
+      if (!label || e.x == null || e.y == null) return [];
+      const x = e.x <= 1 ? e.x * 999 : e.x, y = e.y <= 1 ? e.y * 999 : e.y;
+      return [{ label: String(label).slice(0, 60),
+        x: Math.round(Math.min(999, Math.max(0, x))),
+        y: Math.round(Math.min(999, Math.max(0, y))) }];
+    });
+  } catch { omniFailedAt = Date.now(); return []; }
 }
 async function observe(forceShot, actedName) {
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
@@ -415,13 +475,23 @@ async function observe(forceShot, actedName) {
     return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
       controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
   }
-  const text = clickish && controls.length >= 6 && !changed
+  const pic = await screenshot();
+  let text = clickish && controls.length >= 6 && !changed
     ? 'That action changed nothing on screen. Look at the picture and retry a different way.' : '';
-  return { text, shot: await screenshot() };
+  if (controls.length < 8) {
+    const icons = await omniElements(pic?.shot);
+    if (icons.length) {
+      for (const c of icons) controlCache.set(c.label.toLowerCase(), { ...c, at: Date.now() });
+      text += (text ? '\n' : '') + 'Icons on screen (click_named by label):\n' +
+        icons.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n');
+    }
+  }
+  if (pic?.note) text += (text ? '\n' : '') + pic.note;
+  return { text, shot: pic?.shot || null };
 }
 ipcMain.handle('observe', async (_, opts) => {
   try { return await observe(!!opts?.force, opts?.acted || ''); }
-  catch { return { text: '', shot: await screenshot().catch(() => null) }; }
+  catch { const p = await screenshot().catch(() => null); return { text: p?.note || '', shot: p?.shot || null }; }
 });
 
 // One tool, no screenshot: the panel observes once after the whole batch,
@@ -430,7 +500,7 @@ ipcMain.handle('tool', async (_, name, args) => {
   try { return await tool(name, args || {}); }
   catch (e) { return 'error: ' + e.message; }
 });
-ipcMain.handle('shot', () => screenshot());
+ipcMain.handle('shot', async () => (await screenshot())?.shot || null);
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
 

@@ -299,6 +299,11 @@ final class Toolbox {
         }.value
         let frame = try await picture
         if elements.filter({ $0.role != "MenuBarItem" }).count < 4 { elements += await Task.detached { frame.readText() }.value }
+        // Icon grounding: when controls are thin, a local OmniParser server
+        // (if the user runs one) names the icons accessibility cannot.
+        if elements.filter({ $0.role != "MenuBarItem" }).count < 8 {
+            elements += await OmniParser.elements(in: frame)
+        }
 
         if let typing {
             typed = focus.containsText == true ? focus.element.map { (typing, $0) } : nil

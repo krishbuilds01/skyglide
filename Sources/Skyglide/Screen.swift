@@ -36,6 +36,34 @@ struct Frame {
         return zip(a, b).filter { abs(Int($0) - Int($1)) > 10 }.count >= 4
     }
 
+    /// The changed region between two fingerprints, normalized 0...1, padded.
+    /// Nil when most of the screen changed (send the whole frame then).
+    static func changedRegion(_ a: [UInt8], _ b: [UInt8]) -> CGRect? {
+        guard a.count == b.count, a.count == 48 * 30 else { return nil }
+        var minX = 48, minY = 30, maxX = -1, maxY = -1
+        for y in 0..<30 { for x in 0..<48 {
+            if abs(Int(a[y * 48 + x]) - Int(b[y * 48 + x])) > 10 {
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        } }
+        guard maxX >= 0 else { return nil }
+        let pad = 3
+        let x0 = max(0, minX - pad), y0 = max(0, minY - pad)
+        let x1 = min(47, maxX + pad), y1 = min(29, maxY + pad)
+        let rect = CGRect(x: Double(x0) / 48, y: Double(y0) / 30,
+                          width: Double(x1 - x0 + 1) / 48, height: Double(y1 - y0 + 1) / 30)
+        return rect.width * rect.height < 0.6 ? rect : nil
+    }
+
+    /// This frame cropped to a normalized region, as JPEG.
+    func jpeg(crop rect: CGRect) -> Data? {
+        let pixels = CGRect(x: rect.minX * CGFloat(image.width), y: rect.minY * CGFloat(image.height),
+                            width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
+        guard let cropped = image.cropping(to: pixels) else { return nil }
+        return NSBitmapImageRep(cgImage: cropped).representation(using: .jpeg, properties: [.compressionFactor: 0.6])
+    }
+
     /// Text on screen with its position, read on this Mac. For apps that expose no controls.
     func readText() -> [ScreenElement] {
         let request = VNRecognizeTextRequest()

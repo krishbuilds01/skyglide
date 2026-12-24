@@ -40,6 +40,12 @@ hands-free voice control of your computer, completely free and open source.
   see them written on screen Skydive-style, both, or neither
 - **Canvas annotations** — it writes and labels anywhere on screen, many
   boards at once, in colour; guide mode teaches without touching your mouse
+- **Stop button, speed modes, quota meter** — floating Stop pill,
+  Deliberate/Balanced/Fast, and a blue/yellow/red free-quota bar
+- **Diff frames** — only the changed part of the screen is sent, so the
+  model's view stays fresh for fewer tokens
+- **Smart memory** — routines are found by meaning, not exact name
+  ("that morning thing" finds your morning routine)
 - **Split screen** — "split Chrome into 4" tiles windows into quadrants
 - **Safe** — Esc or grabbing the mouse stops it instantly; a hard
   Approve/Cancel review blocks sending, paying or deleting until you tap,
@@ -117,6 +123,17 @@ long tasks are slower. In exchange, it costs nothing.
 **"Exceeded your current quota"?** Update to the latest release first — early
 builds hit a free-tier quirk that is now fixed. If it persists, check your
 project's limits in [AI Studio](https://aistudio.google.com).
+
+## Optional: OmniParser icon grounding
+
+Skyglide clicks named controls exactly. For icon-only buttons with no name
+(a video Like button), it can use Microsoft's free
+[OmniParser](https://github.com/microsoft/OmniParser) running locally.
+Nothing is bundled or downloaded by Skyglide. If you run a small server on
+`http://127.0.0.1:8000/parse` that accepts `{"image": "<base64 jpeg>"}`
+and returns `{"elements": [{"label": "Like", "x": 0.21, "y": 0.83}]}`,
+Skyglide picks it up automatically on Mac and Windows. Without it,
+everything else works as before.
 
 ## Development
 

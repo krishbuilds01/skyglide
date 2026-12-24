@@ -590,8 +590,16 @@ final class Agent: ObservableObject {
         // The same picture again would only add tokens that every later turn pays for.
         let fingerprint = frame.fingerprint
         guard Frame.changed(fingerprint, sentFingerprint) else { return }
+        let region = Frame.changedRegion(fingerprint, sentFingerprint)
         sentFingerprint = fingerprint
-        if let jpeg = try? frame.jpeg() { client?.sendFrame(jpeg) }
+        // Diff frames: when only part of the screen moved, send just that
+        // crop (labelled with where it sits) instead of the whole picture.
+        if let region, let jpeg = frame.jpeg(crop: region) {
+            client?.sendText("[Screen update: only the region x \(Int(region.minX * 999))...\(Int(region.maxX * 999)), y \(Int(region.minY * 999))...\(Int(region.maxY * 999)) changed; the next image is that crop, coordinates still 0-999 on the full screen.]")
+            client?.sendFrame(jpeg)
+        } else if let jpeg = try? frame.jpeg() {
+            client?.sendFrame(jpeg)
+        }
     }
 
     // MARK: Tool calls

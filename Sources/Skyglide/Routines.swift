@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Saved routines and preferences, on-device only. Skydive forgets; Skyglide remembers.
 enum Routines {
@@ -15,7 +16,39 @@ enum Routines {
         return "saved: \(name)"
     }
     static func get(_ name: String) -> String {
-        load()[name.lowercased()] ?? "No routine named \(name). Saved: \(load().keys.sorted().joined(separator: ", "))"
+        let all = load()
+        if let exact = all[name.lowercased()] { return exact }
+        // Smart memory: find the routine by meaning, not exact name, using
+        // Apple's on-device sentence embeddings. "that morning thing I
+        // taught you" finds "morning setup" without the exact words.
+        if let best = nearest(name, in: all) {
+            return "Closest saved routine '\(best.key)': \(best.value)"
+        }
+        return "No routine named \(name). Saved: \(all.keys.sorted().joined(separator: ", "))"
+    }
+
+    private static func nearest(_ query: String, in all: [String: String]) -> (key: String, value: String)? {
+        guard !all.isEmpty else { return nil }
+        // Word overlap first (works everywhere, no model needed).
+        let queryWords = Set(query.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        var scored: [(String, String, Double)] = all.map { key, value in
+            let words = Set((key + " " + value).lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+            let overlap = Double(queryWords.intersection(words).count)
+            return (key, value, overlap / Double(max(1, queryWords.count)))
+        }
+        // Sentence embeddings when available: meaning, not just shared words.
+        if let embedding = NLEmbedding.sentenceEmbedding(for: .english),
+           let queryVector = embedding.vector(for: query) {
+            scored = scored.map { key, value, wordScore in
+                guard let vector = embedding.vector(for: key + ". " + value) else { return (key, value, wordScore) }
+                let dot = zip(queryVector, vector).map(*).reduce(0, +)
+                let norm = sqrt(queryVector.map { $0 * $0 }.reduce(0, +) * vector.map { $0 * $0 }.reduce(0, +))
+                let cosine = norm > 0 ? dot / norm : 0
+                return (key, value, max(wordScore, cosine))
+            }
+        }
+        guard let best = scored.max(by: { $0.2 < $1.2 }), best.2 > 0.35 else { return nil }
+        return (best.0, best.1)
     }
     static func list() -> String {
         let all = load()
