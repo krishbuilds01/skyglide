@@ -116,16 +116,18 @@ final class WakeListener {
         "namaste", "um", "uh", "erm", "okayy", "hallo", "eh", "aey", "bhai",
         "heya", "hiya", "acha", "accha", "namaskar", "helloo",
         "heyyy", "hiii",
-        "salaam", "adaab", "ram"]
+        "salaam", "adaab", "ram",
+        "sun", "sunn", "bro", "dost"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
-        "skyglydes", "skygliding", "skylights"]
+        "skyglydes", "skygliding", "skylights",
+        "skyglade", "skiglide"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
         // "suno na skyglide" / "hey yaar skyglide".
-        "na", "toh", "yaar"]
+        "na", "toh", "yaar", "dost", "bro", "bhai"]
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {

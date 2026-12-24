@@ -203,6 +203,34 @@ enum Schedules {
                           ["roz", "din"].contains(parts[index + 1]) {
                     mapped.append("daily"); index += 1
                 } else if part == "har", index + 1 < parts.count,
+                          parts[index + 1] == "rozana" {
+                    mapped.append("daily"); index += 1
+                } else if part == "har", index + 1 < parts.count,
+                          ["weekend", "weekends"]
+                            .contains(parts[index + 1]) {
+                    // "har weekend subah 10" is weekends at 10.
+                    mapped.append("weekends"); index += 1
+                } else if part == "har", index + 1 < parts.count,
+                          ["weekday", "weekdays"]
+                            .contains(parts[index + 1]) {
+                    mapped.append("weekdays"); index += 1
+                } else if part == "har", index + 2 < parts.count,
+                          Int(parts[index + 1]) != nil
+                            || Self.wordNums[parts[index + 1]] != nil,
+                          ["ghante", "ghanta", "din", "hafte",
+                           "hafta", "mahine", "mahina"]
+                            .contains(parts[index + 2]) {
+                    // "har do ghante" / "har do din subah 9":
+                    // every N units, the parser knows the rest.
+                    mapped.append("every")
+                    mapped.append(parts[index + 1])
+                    let unit = parts[index + 2]
+                    mapped.append(unit.hasPrefix("ghant") ? "hours"
+                        : unit == "din" ? "days"
+                        : unit.hasPrefix("haft") ? "weeks"
+                        : "months")
+                    index += 2
+                } else if part == "har", index + 1 < parts.count,
                           Self.hinglishDayparts[parts[index + 1]] != nil
                             || Self.daypartTime[parts[index + 1]] != nil {
                     // "har subah 9 baje" / "har shaam 6 baje":
@@ -264,6 +292,15 @@ enum Schedules {
                 } else if part == "har", index + 1 < parts.count,
                           ["mahine", "mahina"].contains(parts[index + 1]) {
                     mapped.append("monthly"); index += 1
+                } else if ["agle", "agli", "agla"].contains(part),
+                          index + 1 < parts.count,
+                          parts[index + 1] == "din"
+                            || Self.hinglishDayparts[parts[index + 1]]
+                                != nil {
+                    // "agle din subah 9" / "agli subah 9" is
+                    // tomorrow, not a next with no day after it.
+                    mapped.append("tomorrow")
+                    if parts[index + 1] == "din" { index += 1 }
                 } else if ["agle", "agli", "agla"].contains(part) {
                     mapped.append("next")
                 } else if ["ghante", "ghanta"].contains(part) {
@@ -295,6 +332,10 @@ enum Schedules {
         // "30 minute baad" / "ek ghante baad": after, said last.
         if parts.count >= 2, parts.last == "baad" {
             parts = ["in"] + Array(parts.dropLast())
+        }
+        // "subah 9 baje roz" is daily said last.
+        if parts.count >= 3, parts.last == "daily" {
+            parts = ["daily"] + Array(parts.dropLast())
         }
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
         if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {

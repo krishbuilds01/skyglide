@@ -3373,4 +3373,64 @@ import Testing
         #expect(Schedules.parse("is somvaar subah 9 baje") != nil)
         #expect(Schedules.parse("mahine ki 1 tareekh 9am") != nil)
     }
+
+    @Test func cont36NaVerbKarHarCount() throws {
+        // Na after the verb, not only at the end.
+        #expect(Instant.parseIntents("kholo na youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open karo na youtube")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("search karo na cats")
+            .first?.label == "cats")
+        #expect(Instant.parseIntents("play karo na arijit")
+            .first?.label == "arijit")
+        // Kar said short for karo, and the new exact commands.
+        #expect(Instant.parseIntents("volume kam kar")
+            .first?.args["key"] == "volume_down")
+        #expect(Instant.parseIntents("mute kar")
+            .first?.args["key"] == "mute")
+        #expect(Instant.parseIntents("tab khol")
+            .first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("scroll kar neeche")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("bada karo")
+            .first?.args["keys"] == "cmd+=")
+        #expect(Instant.parseIntents("tab change karo")
+            .first?.args["keys"] == "ctrl+tab")
+        #expect(Instant.parseIntents("agla wala tab")
+            .first?.args["keys"] == "ctrl+tab")
+        // Targets that were not in the table.
+        #expect(Instant.parseIntents("open snapchat")
+            .first?.args["url"] == "https://www.snapchat.com")
+        #expect(Instant.parseIntents("open threads")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open youtube music")
+            .first?.args["url"] == "https://music.youtube.com")
+        #expect(Instant.parseIntents("open google mail")
+            .first?.tool == "browser_open")
+        #expect(Instant.clickCandidate("click kar settings")
+            == "settings")
+        #expect(Instant.clickCandidate("settings click kar")
+            == "settings")
+        // Wake sun/bro/dost and the glade mishear.
+        #expect(WakeListener.wordsAfterCall(
+            in: "sun skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey bro skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey dost skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglade open chrome") == ["open", "chrome"])
+        // Schedules: har count unit, har weekend, agle din, roz last.
+        #expect(Schedules.parse("har do ghante") != nil)
+        #expect(Schedules.parse("har 2 ghante") != nil)
+        #expect(Schedules.parse("har do din subah 9 baje") != nil)
+        #expect(Schedules.parse("har do hafte subah 9 baje") != nil)
+        #expect(Schedules.parse("har weekend subah 10 baje") != nil)
+        #expect(Schedules.parse("har weekday subah 9 baje") != nil)
+        #expect(Schedules.parse("har rozana subah 9 baje") != nil)
+        #expect(Schedules.parse("agle din subah 9 baje") != nil)
+        #expect(Schedules.parse("agli subah 9 baje") != nil)
+        #expect(Schedules.parse("subah 9 baje roz") != nil)
+    }
 }

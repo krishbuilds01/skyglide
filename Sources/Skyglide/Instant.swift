@@ -122,6 +122,9 @@ enum Instant {
         "wordpress": "https://wordpress.com",
         "webflow": "https://webflow.com",
         "framer": "https://www.framer.com",
+        // Said plainly, were not in the table at all.
+        "snapchat": "https://www.snapchat.com",
+        "threads": "https://www.threads.net",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -157,6 +160,11 @@ enum Instant {
         "face book": "https://www.facebook.com",
         "insta gram": "https://www.instagram.com",
         "snap chat": "https://www.snapchat.com",
+        "youtube music": "https://music.youtube.com",
+        "google mail": "https://mail.google.com",
+        "telegram web": "https://web.telegram.org",
+        "discord web": "https://discord.com/app",
+        "spotify web": "https://open.spotify.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -184,7 +192,7 @@ enum Instant {
         "microsoft outlook", "microsoft onedrive", "onedrive",
         "dropbox", "google drive app", "adobe photoshop", "photoshop",
         "illustrator", "premiere pro", "after effects", "lightroom",
-        "whats app",
+        "whats app", "power point",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -422,6 +430,23 @@ enum Instant {
         "pichla song": ("system_key", ["key": "previous_track"]),
         "gaana change karo": ("system_key", ["key": "next_track"]),
         "song change karo": ("system_key", ["key": "next_track"]),
+        // Bada/chota, tab-change and wala-tab, said plainly.
+        "bada karo": ("hotkey", ["keys": "cmd+="]),
+        "chota karo": ("hotkey", ["keys": "cmd+-"]),
+        "screen bada karo": ("hotkey", ["keys": "cmd+="]),
+        "screen chota karo": ("hotkey", ["keys": "cmd+-"]),
+        "font bada karo": ("hotkey", ["keys": "cmd+="]),
+        "font chota karo": ("hotkey", ["keys": "cmd+-"]),
+        "tab change karo": ("hotkey", ["keys": "ctrl+tab"]),
+        "window change karo": ("hotkey", ["keys": "cmd+`"]),
+        "app change karo": ("hotkey", ["keys": "cmd+tab"]),
+        "agla wala tab": ("hotkey", ["keys": "ctrl+tab"]),
+        "pichla wala tab": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "peeche wala tab": ("hotkey", ["keys": "ctrl+shift+tab"]),
+        "tab khol": ("hotkey", ["keys": "cmd+t"]),
+        "scroll kar neeche": ("scroll", ["direction": "down"]),
+        "scroll kar upar": ("scroll", ["direction": "up"]),
+        "find kar": ("hotkey", ["keys": "cmd+f"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -485,6 +510,7 @@ enum Instant {
                                         " par click kar do",
                                         " pe click karo", " par click karo",
                                         " click kar do", " click karo",
+                                        " click kar",
                                         " dabao", " dabado"]
     private static let labelPrefixes = ["the ", "on the ", "on "]
     private static let mergeVerbs = ["search ", "google ", "look up ", "play ",
@@ -748,6 +774,15 @@ enum Instant {
                               key: "cmd:\(tool):\(mark)", label: seg)
             }
         }
+        // "volume kam kar" / "mute kar": kar is karo said short.
+        if seg.hasSuffix(" kar"),
+           let (tool, args) = commands[seg + "o"] {
+            let mark = (args["keys"] ?? args["key"]
+                ?? args["direction"] ?? "")
+                + ":" + (args["times"] ?? args["amount"] ?? "")
+            return Intent(tool: tool, args: args,
+                          key: "cmd:\(tool):\(mark)", label: seg)
+        }
         if let counted = countedIntent(seg) { return counted }
         if let tab = tabIntent(seg) { return tab }
         // "youtube kholo" / "chrome khol do": verb last, same targets.
@@ -757,16 +792,22 @@ enum Instant {
         }
         // Verb-first Hinglish: "kholo youtube", "khol do chrome"
         // is the same open with the verb up front.
-        for prefix in ["kholo ", "khol do ", "khol ",
-                       // "open karo youtube" is the same open.
-                       "open karo ", "launch karo ", "start karo "]
+        for prefix in ["kholo na ", "khol do na ", "kholo ",
+                       "khol do ", "khol ",
+                       // "open karo youtube" is the same open,
+                       // "open karo na youtube" too.
+                       "open karo na ", "open karo ",
+                       "launch karo ", "start karo "]
         where seg.hasPrefix(prefix) {
             return segmentIntent(cleaned: "open " + String(seg.dropFirst(prefix.count)),
                                  complete: complete, opened: opened)
         }
         // "search karo cats" / "google karo cats": verb first.
-        for (prefix, site) in [("search kar do ", opened),
+        for (prefix, site) in [("search kar do na ", opened),
+                               ("search karo na ", opened),
+                               ("search kar do ", opened),
                                ("search karo ", opened),
+                               ("google karo na ", "google"),
                                ("google kar do ", "google"),
                                ("google karo ", "google")]
         where seg.hasPrefix(prefix) {
@@ -956,8 +997,9 @@ enum Instant {
 
         // "play karo arijit" / "chalao arijit": verb first, the
         // same YouTube search "arijit chalao" already fires.
-        for prefix in ["play karo ", "play kar do ", "chalao ",
-                       "lagao "]
+        for prefix in ["play karo na ", "play karo ",
+                       "play kar do ", "chalao na ", "chalao ",
+                       "lagao na ", "lagao "]
         where seg.hasPrefix(prefix) {
             let query = String(seg.dropFirst(prefix.count))
             if !query.isEmpty,
@@ -1127,7 +1169,8 @@ enum Instant {
         }
         // "click karo settings": verb first, Hinglish.
         for prefix in ["click kar do ", "click karo na ",
-                       "click karo ", "tap karo ",
+                       "click karo ", "click kar ",
+                       "click na ", "tap karo ", "tap kar ",
                        "dabao na ", "dabao ", "dabado "]
         where seg.hasPrefix(prefix) {
             return cleanLabel(String(seg.dropFirst(prefix.count)))
