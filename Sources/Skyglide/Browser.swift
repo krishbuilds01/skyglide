@@ -117,6 +117,12 @@ enum Browser {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed.contains(where: { $0.isWhitespace }) ||
             trimmed.contains("\\") { return nil }
+        // "/path" / "https:///path" has no host: URL() invents host
+        // "path" and opens a site nobody named (webUrl parity).
+        let lowered = trimmed.lowercased()
+        if (trimmed.hasPrefix("/") && !trimmed.hasPrefix("//")) ||
+            lowered.hasPrefix("http:///") || lowered.hasPrefix("https:///") ||
+            trimmed.hasPrefix("///") { return nil }
         // "localhost:3000" is host:port, not a scheme (shared/perf.js webUrl).
         let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])",
                                       options: .regularExpression) != nil

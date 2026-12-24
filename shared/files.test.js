@@ -244,3 +244,26 @@ test('find does not re-walk a symlink to an already-walked folder', () => {
   assert.equal(out.split('\n').filter((l) => l.includes('report.pdf')).length, 1, out);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('find wildcards, cp1252 read, ~user expand', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'report.pdf'), 'x');
+  fs.writeFileSync(path.join(dir, 'report-final.pdf'), 'x');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  assert.match(files.find('*.pdf', dir), /report\.pdf/);
+  assert.doesNotMatch(files.find('*.pdf', dir), /notes/);
+  assert.match(files.find('report*final*', dir), /report-final/);
+  assert.doesNotMatch(files.find('final*report', dir), /report-final/);
+  assert.match(files.find('*', dir), /error: find needs a name/);
+  // Windows-1252 accents/smart quotes decode, not U+FFFD garble.
+  fs.writeFileSync(path.join(dir, 'latin.txt'),
+    Buffer.from('caf\xe9 \x93hi\x94 \xa3100', 'latin1'));
+  assert.equal(files.read(path.join(dir, 'latin.txt')), 'café “hi” £100');
+  // Control-byte soup is still binary.
+  fs.writeFileSync(path.join(dir, 'bin.dat'),
+    Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 17, 0xe9, 0xe9]));
+  assert.match(files.read(path.join(dir, 'bin.dat')), /looks binary/);
+  assert.equal(files.expand('~nosuchuser42/x'),
+    path.join(path.dirname(os.homedir()), 'nosuchuser42', 'x'));
+  fs.rmSync(dir, { recursive: true });
+});

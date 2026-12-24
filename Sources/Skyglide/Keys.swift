@@ -17,6 +17,12 @@ enum Keys {
         "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109,
         "f11": 103, "f12": 111, "f13": 105, "f14": 107, "f15": 113, "f16": 106,
         "f17": 64, "f18": 79, "f19": 80, "f20": 90,
+        // Numpad (Linux/Windows numpad0-9 parity) + Help = Insert.
+        "numpad0": 82, "numpad1": 83, "numpad2": 84, "numpad3": 85,
+        "numpad4": 86, "numpad5": 87, "numpad6": 88, "numpad7": 89,
+        "numpad8": 91, "numpad9": 92, "numpaddecimal": 65,
+        "numpadenter": 76, "numpadplus": 69, "numpadminus": 78,
+        "numpadmultiply": 67, "numpaddivide": 75, "insert": 114,
     ]
 
     /// Other names for the same keys. Every key has one name from here on, so that "command"
@@ -31,6 +37,9 @@ enum Keys {
         "del": "forwarddelete", "pgup": "pageup", "pgdn": "pagedown",
         "printscreen": "f13", "print_screen": "f13", "numlock": "clear",
         "num_lock": "clear", "clear": "clear",
+        "kp0": "numpad0", "kp1": "numpad1", "kp2": "numpad2", "kp3": "numpad3",
+        "kp4": "numpad4", "kp5": "numpad5", "kp6": "numpad6", "kp7": "numpad7",
+        "kp8": "numpad8", "kp9": "numpad9", "ins": "insert",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but

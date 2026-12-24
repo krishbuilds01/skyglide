@@ -73,6 +73,13 @@ enum Schedules {
            ["a", "an"].contains(parts[1]), parts[2] == "hour" {
             parts = [parts[0], "1h"]
         }
+        // "in a minute" / "in a day" / "every minute" (schedule.js parity).
+        if parts.count == 3, ["every", "in"].contains(parts[0]),
+           ["a", "an"].contains(parts[1]),
+           ["minute", "day", "week"].contains(parts[2]) {
+            parts = [parts[0], "1" + String(parts[2].prefix(1))]
+        }
+        if parts == ["every", "minute"] { parts = ["every", "1m"] }
         if parts.count == 4, ["every", "in"].contains(parts[0]),
            parts[1] == "half", ["a", "an"].contains(parts[2]), parts[3] == "hour" {
             parts = [parts[0], "30m"]
@@ -159,25 +166,27 @@ enum Schedules {
                 ("hrs", 3600), ("hr", 3600), ("days", 86400), ("day", 86400),
                 ("weeks", 604800), ("week", 604800),
                 ("s", 1), ("m", 60), ("h", 3600), ("d", 86400), ("w", 604800)]
-            var seconds = 0, chunks = 0
+            var seconds = 0.0, chunks = 0
             while !rest.isEmpty {
-                let digits = rest.prefix(while: { $0.isNumber })
-                // Cap before multiplying: a huge amount overflowed Int
-                // and trapped the app instead of returning nil.
-                guard !digits.isEmpty, digits.count <= 5,
-                      let amount = Int(digits), amount >= 0, // "0h30m" like JS
+                // "in 1.5h" / "every 0.5 hours" like JS. Cap the digits
+                // before multiplying: a huge amount overflowed and
+                // trapped the app instead of returning nil.
+                let digits = rest.prefix(while: { $0.isNumber || $0 == "." })
+                guard !digits.isEmpty, digits.count <= 8,
+                      digits.filter({ $0 == "." }).count <= 1,
+                      let amount = Double(digits), amount >= 0, // "0h30m" like JS
                       chunks < 3 else { return nil }
                 rest = String(rest.dropFirst(digits.count))
                 guard let (word, mult) = units.first(where: { rest.hasPrefix($0.0) })
                 else { return nil }
-                seconds += amount * mult
+                seconds += (amount * Double(mult)).rounded()
                 chunks += 1
                 rest = String(rest.dropFirst(word.count))
             }
             guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
             return parts[0] == "in"
-                ? .once(seconds: TimeInterval(seconds))
-                : .every(seconds: TimeInterval(seconds))
+                ? .once(seconds: seconds)
+                : .every(seconds: seconds)
         default:
             return nil
         }

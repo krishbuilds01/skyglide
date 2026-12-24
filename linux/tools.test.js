@@ -203,3 +203,17 @@ test('printscreen/numlock/menu/F13+ keys exist on xdotool and ydotool', () => {
   assert.deepEqual(ydKeyArgs('f13'), ['key', '183:1', '183:0']);
   assert.deepEqual(ydKeyArgs('menu'), ['key', '139:1', '139:0']);
 });
+
+test('numpad, break and media-alias keys on xdotool and ydotool', () => {
+  assert.equal(keyCombo('numpad1'), 'KP_1');
+  assert.equal(keyCombo('ctrl+numpad_plus'), 'ctrl+KP_Add');
+  assert.equal(keyCombo('kp_0'), 'KP_0');
+  assert.equal(keyCombo('break'), 'Pause');
+  assert.equal(keyCombo('volumeup'), 'XF86AudioRaiseVolume');
+  assert.equal(keyCombo('play'), 'XF86AudioPlay');
+  assert.deepEqual(ydKeyArgs('numpad1'), ['key', '79:1', '79:0']);
+  assert.deepEqual(ydKeyArgs('numpad_enter'), ['key', '96:1', '96:0']);
+  assert.deepEqual(ydKeyArgs('play'), ['key', '164:1', '164:0']);
+  assert.deepEqual(regions('topleft', { x: 0, y: 0, width: 100, height: 80 }),
+    [[0, 0, 50, 40]]);
+});

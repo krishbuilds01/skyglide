@@ -17,6 +17,16 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   mute: 'XF86AudioMute', play_pause: 'XF86AudioPlay', next_track: 'XF86AudioNext',
   previous_track: 'XF86AudioPrev', brightness_up: 'XF86MonBrightnessUp',
   brightness_down: 'XF86MonBrightnessDown',
+  // Same spellings system_key accepts, via press_key/hotkey too.
+  volumeup: 'XF86AudioRaiseVolume', vol_up: 'XF86AudioRaiseVolume',
+  volumedown: 'XF86AudioLowerVolume', vol_down: 'XF86AudioLowerVolume',
+  playpause: 'XF86AudioPlay', play: 'XF86AudioPlay',
+  nexttrack: 'XF86AudioNext', prev_track: 'XF86AudioPrev',
+  previoustrack: 'XF86AudioPrev', brightnessup: 'XF86MonBrightnessUp',
+  brightnessdown: 'XF86MonBrightnessDown', break: 'Pause',
+  numpad_decimal: 'KP_Decimal', numpad_enter: 'KP_Enter',
+  numpad_plus: 'KP_Add', numpad_minus: 'KP_Subtract',
+  numpad_multiply: 'KP_Multiply', numpad_divide: 'KP_Divide',
   minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
   apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
@@ -29,6 +39,7 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 24; i++) KEY['f' + i] = 'F' + i; // F13+ are real keys (macro pads)
+for (let i = 0; i <= 9; i++) KEY['numpad' + i] = KEY['kp_' + i] = 'KP_' + i;
 // Shifted symbols are shift+base on a US layout (Mac Keys.shifted parity):
 // xdotool key 'ctrl+!' silently ignores the '!' and presses ctrl alone.
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
@@ -86,7 +97,13 @@ function scrollArgs(x, y, direction, amount) {
 function regions(layout, wa) {
   layout = String(layout || '').toLowerCase().replace(/[\s-]+/g, '_');
   layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
-    split: 'halves', maximize: 'full', fullscreen: 'full' }[layout] || layout;
+    split: 'halves', maximize: 'full', maximise: 'full', maximized: 'full',
+    fullscreen: 'full', full_screen: 'full',
+    topleft: 'top_left', topright: 'top_right',
+    bottomleft: 'bottom_left', bottomright: 'bottom_right',
+    left_half: 'left', half_left: 'left', right_half: 'right',
+    half_right: 'right', top_half: 'top', half_top: 'top',
+    bottom_half: 'bottom', half_bottom: 'bottom' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
@@ -189,12 +206,19 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   volume_up: 115, volume_down: 114,
   mute: 113, play_pause: 164, next_track: 163, previous_track: 165,
   brightness_up: 225, brightness_down: 224,
+  volumeup: 115, vol_up: 115, volumedown: 114, vol_down: 114,
+  playpause: 164, play: 164, nexttrack: 163, prev_track: 165,
+  previoustrack: 165, brightnessup: 225, brightnessdown: 224, break: 119,
+  numpad_decimal: 83, numpad_enter: 96, numpad_plus: 78,
+  numpad_minus: 74, numpad_multiply: 55, numpad_divide: 98,
   printscreen: 99, print_screen: 99, sysrq: 99, numlock: 69, num_lock: 69,
   scrolllock: 70, scroll_lock: 70, pause: 119, menu: 139 };
 '1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });
 for (const [row, start] of [['qwertyuiop', 16], ['asdfghjkl', 30], ['zxcvbnm', 44]])
   row.split('').forEach((c, i) => { EVDEV[c] = start + i; });
 for (let i = 1; i <= 24; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : i <= 12 ? 76 + i : 170 + i; // F13=183
+[82, 79, 80, 81, 75, 76, 77, 71, 72, 73].forEach((c, i) => {
+  EVDEV['numpad' + i] = EVDEV['kp_' + i] = c; });
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();

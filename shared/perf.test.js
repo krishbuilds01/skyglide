@@ -447,3 +447,21 @@ test('matchControl single pass keeps exact/ambiguous/stale semantics', () => {
   assert.match(p.matchControl(list, 'Old', { now: at }).error, /no control/);
   assert.equal(p.matchControl(list, 'Save', { now: at }).error.includes('100,500'), true);
 });
+
+test('webUrl refuses hostless slash urls; tiling spoken aliases', () => {
+  assert.equal(p.webUrl('https:///path'), null);
+  assert.equal(p.webUrl('/path'), null);
+  assert.equal(p.webUrl('///example.com'), null);
+  assert.equal(p.webUrl('//example.com'), 'https://example.com/');
+  const wa = { x: 0, y: 0, width: 100, height: 80 };
+  assert.deepEqual(p.regions('topleft', wa), [[0, 0, 50, 40]]);
+  assert.deepEqual(p.regions('left half', wa), [[0, 0, 50, 80]]);
+  assert.deepEqual(p.regions('bottom-right', wa), [[50, 40, 50, 40]]);
+  assert.deepEqual(p.regions('maximise', wa), [[0, 0, 100, 80]]);
+  assert.equal(p.toolFailed('Error: boom'), true);
+  assert.equal(p.toolFailed('cancelled schedule "morning"'), false);
+  // Multiword match still finds the all-words control.
+  assert.equal(p.matchControl(
+    [{ label: 'Button settings panel', x: 1, y: 1 },
+     { label: 'Settings', x: 2, y: 2 }], 'settings panel').control.x, 1);
+});

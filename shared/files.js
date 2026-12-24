@@ -12,6 +12,15 @@ function expand(p) {
   if (s === '~') return os.homedir();
   if (s.startsWith('~/') || s.startsWith('~\\'))
     return path.join(os.homedir(), s.slice(2));
+  // "~root/x" is root's home, not a folder literally named ~root in
+  // ours (Mac expandingTildeInPath parity; sibling-of-home layout).
+  const tildeUser = s.match(/^~([A-Za-z0-9._-]+)(?:[/\\](.*))?$/);
+  if (tildeUser) {
+    let me = ''; try { me = os.userInfo().username; } catch {}
+    const base = tildeUser[1] === me ? os.homedir()
+      : path.join(path.dirname(os.homedir()), tildeUser[1]);
+    return tildeUser[2] ? path.join(base, tildeUser[2]) : base;
+  }
   // "$HOME/Downloads" / "%USERPROFILE%\\Downloads" is how shells and the
   // model write home; as a literal folder name it never exists.
   const homeVar = s.match(/^(?:\$HOME|\$\{HOME\}|%USERPROFILE%|%HOME%)(?:[/\\](.*))?$/i);
@@ -72,7 +81,21 @@ function find(name, dir) {
   // "/sub/report" and "sub/" mean the same fragment as "sub/report":
   // the leading slash never appears in a relative path, so it missed.
   const frag = needle.replace(/[/\\]+/g, '/').replace(/^\/+|\/+$/g, '');
-  if (!frag) return 'error: find needs a name'; // "/" alone matched everything
+  if (!frag || frag === '*') return 'error: find needs a name'; // "/" alone matched everything
+  // "*.pdf" / "report*" is how people ask; literal matching found
+  // nothing. Glob-lite: * parts in order, anchored unless *-edged.
+  const glob = frag.includes('*') ? frag.split('*') : null;
+  const globHit = (text) => {
+    let at = 0;
+    for (let i = 0; i < glob.length; i++) {
+      const part = glob[i];
+      if (!part) continue;
+      const found = text.indexOf(part, at);
+      if (found < 0 || (i === 0 && found !== 0)) return false;
+      at = found + part.length;
+    }
+    return !glob[glob.length - 1] || text.endsWith(glob[glob.length - 1]);
+  };
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
   // Track each folder's real path as we go: a symlink to a sibling
@@ -96,15 +119,18 @@ function find(name, dir) {
       // Cap inside the loop too: one flat folder with 100k entries
       // never recursed, so the walk-entry check never fired.
       if (++seen > 20000) { capped = true; return; }
-      if (entry.name.startsWith('.') && !needle.startsWith('.')) continue;
+      if (entry.name.startsWith('.') && !needle.startsWith('.') &&
+          !needle.startsWith('*.')) continue;
       const full = path.join(current, entry.name);
       // Path-fragment match only when the needle has a separator:
       // a plain "Downloads" must return the folder, not its contents.
       // relPath built only then (or for recursion), not per file.
       const relPath = frag.includes('/') || entry.isDirectory()
         ? (rel ? rel + '/' + entry.name : entry.name) : '';
-      if (entry.name.toLowerCase().includes(frag) ||
-          (frag.includes('/') && relPath.toLowerCase().includes(frag)))
+      if ((glob ? globHit(entry.name.toLowerCase())
+            : entry.name.toLowerCase().includes(frag)) ||
+          (frag.includes('/') && (glob ? globHit(relPath.toLowerCase())
+            : relPath.toLowerCase().includes(frag))))
         hits.push(full);
       const linkDir = entry.isSymbolicLink() && (() => {
         try { return fs.statSync(full).isDirectory(); } catch { return false; }
@@ -281,7 +307,28 @@ function read(file) {
       }
       return 'error: ' + target + ' looks binary, not text';
     }
-    return trunc(head.toString('utf8').replace(/^\uFEFF/, '')) || '(empty file)';
+    // Latin-1 / Windows-1252 text (old Notepad, exported CSVs): UTF-8
+    // decoding garbled every accent into U+FFFD. Fatal-decode first;
+    // a split codepoint at the 32k cut is the only innocent failure.
+    let utf8 = null;
+    try { utf8 = new TextDecoder('utf-8', { fatal: true }).decode(head); }
+    catch {
+      if (st.size > head.length) {
+        for (let cut = 1; cut <= 3 && utf8 == null; cut++) {
+          try { utf8 = new TextDecoder('utf-8', { fatal: true })
+            .decode(head.subarray(0, head.length - cut)); } catch {}
+        }
+        if (utf8 != null) utf8 = head.toString('utf8');
+      }
+    }
+    if (utf8 != null) return trunc(utf8.replace(/^\uFEFF/, '')) || '(empty file)';
+    // Control-byte soup is binary, not cp1252 text.
+    let controls = 0;
+    for (const b of head)
+      if (b < 32 && b !== 9 && b !== 10 && b !== 13 && b !== 12) controls++;
+    if (controls > head.length / 50)
+      return 'error: ' + target + ' looks binary, not text';
+    return trunc(new TextDecoder('windows-1252').decode(head)) || '(empty file)';
   } catch (e) { return 'error: cannot read ' + target + ' (' + (e.code || e.message) + ')'; }
 }
 

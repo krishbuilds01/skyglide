@@ -65,8 +65,9 @@ enum Files {
         }
         // Searching ".env" must see hidden files (JS find parity); other
         // searches skip them so home scans stay fast and clean.
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
         let hidden: FileManager.DirectoryEnumerationOptions =
-            name.trimmingCharacters(in: .whitespaces).hasPrefix(".") ? [] : [.skipsHiddenFiles]
+            trimmedName.hasPrefix(".") || trimmedName.hasPrefix("*.") ? [] : [.skipsHiddenFiles]
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: hidden.union([.skipsPackageDescendants])) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
@@ -76,7 +77,24 @@ enum Files {
         let needle = name.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\\", with: "/")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if needle.isEmpty { return "error: find needs a name" }
+        if needle.isEmpty || needle == "*" { return "error: find needs a name" }
+        // "*.pdf" / "report*" is how people ask; literal matching found
+        // nothing (JS find parity). Glob-lite: * parts in order,
+        // anchored unless *-edged.
+        let globParts = needle.contains("*")
+            ? needle.lowercased().split(separator: "*", omittingEmptySubsequences: false).map(String.init)
+            : nil
+        func globHit(_ text: String) -> Bool {
+            guard let globParts else { return false }
+            let text = text.lowercased()
+            var at = text.startIndex
+            for (i, part) in globParts.enumerated() where !part.isEmpty {
+                guard let found = text.range(of: part, range: at..<text.endIndex),
+                      i > 0 || found.lowerBound == text.startIndex else { return false }
+                at = found.upperBound
+            }
+            return globParts.last?.isEmpty != false || text.hasSuffix(globParts.last!)
+        }
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).
             seen += 1
@@ -93,9 +111,11 @@ enum Files {
             let rel = item.path.hasPrefix(root.path + "/")
                 ? String(item.path.dropFirst(root.path.count + 1))
                 : item.lastPathComponent
-            if item.lastPathComponent.localizedCaseInsensitiveContains(needle) ||
+            if (globParts != nil ? globHit(item.lastPathComponent)
+                : item.lastPathComponent.localizedCaseInsensitiveContains(needle)) ||
                 (needle.contains("/") &&
-                 rel.localizedCaseInsensitiveContains(needle)) {
+                 (globParts != nil ? globHit(rel)
+                  : rel.localizedCaseInsensitiveContains(needle))) {
                 hits.append(item.path)
                 if hits.count >= 50 { break }
             }
@@ -233,7 +253,16 @@ enum Files {
             data.removeLast()
             text = String(data: data, encoding: .utf8)
         }
-        guard let text else {
+        // Latin-1 / Windows-1252 text (old Notepad, exported CSVs) is
+        // not binary; control-byte soup is (shared/files.js parity).
+        let decoded = text ?? {
+            let controls = data.filter {
+                $0 < 32 && ![9, 10, 13, 12].contains($0)
+            }.count
+            return controls <= data.count / 50
+                ? String(data: data, encoding: .windowsCP1252) : nil
+        }()
+        guard let text = decoded else {
             throw ActionError("\(url(path).path) looks binary, not text")
         }
         let clean = String(text.drop(while: { $0 == "\u{FEFF}" }))

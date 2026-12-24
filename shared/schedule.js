@@ -40,6 +40,10 @@ function parseSpec(spec) {
     .replace(/^(?:every hour|hourly)$/, 'every 1h')
     // "in an hour" / "every half hour" is how people say 1h / 30m.
     .replace(/^(every|in) an? hour$/, '$1 1h')
+    // "in a minute" / "in a day" / "every minute" likewise.
+    .replace(/^(every|in) an? (minute|day|week)$/,
+      (m, k, u) => k + ' 1' + u[0])
+    .replace(/^every minute$/, 'every 1m')
     .replace(/^(every|in) half (?:an? )?hour$/, '$1 30m')
     .replace(/^every (weekdays?|weekends?) /, '$1 ')
     .replace(/^every ([a-z]+) /, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
@@ -72,11 +76,12 @@ function parseSpec(spec) {
   if ((m = s.match(/^(every|in) (.+)$/))) {
     const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 };
     let rest = m[2].replace(/\s+/g, ''), ms = 0, parts = 0;
-    const re = /^(\d{1,5})(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)/;
+    // "in 1.5h" / "every 0.5 hours" is how people say 90m / 30m.
+    const re = /^(\d{1,5}(?:\.\d+)?|\.\d+)(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)/;
     while (rest) {
       const u = rest.match(re);
       if (!u || ++parts > 3) { ms = 0; break; }
-      ms += +u[1] * unit[u[2][0]];
+      ms += Math.round(+u[1] * unit[u[2][0]]);
       rest = rest.slice(u[0].length);
     }
     if (ms >= 60000 && ms <= 7 * 24 * 3600000)

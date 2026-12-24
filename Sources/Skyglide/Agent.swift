@@ -809,14 +809,19 @@ final class Agent: ObservableObject {
                 body = try await toolbox.run(call)
                 // Cancelled confirm / not found / ambiguous: the next
                 // step (send/pay/delete) must not run anyway.
-                if let result = body["result"] as? String,
-                   result == "cancelled" || result.hasPrefix("error:") ||
-                   result.hasPrefix("not found") || result.hasPrefix("ambiguous") ||
-                   result.hasPrefix("no field") || result.hasPrefix("partial:") ||
-                   result.hasPrefix("No fresh") || result.hasPrefix("Nothing matching") ||
-                   result.hasPrefix("No routine named") ||
-                   result.hasPrefix("Cannot read") {
-                    hasFailed = true
+                // Case-insensitive like shared/perf.js toolFailed:
+                // "Error:" from a helper is still a failure (but
+                // "cancelled schedule ..." is a success, exact only).
+                if let raw = body["result"] as? String {
+                    let result = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if result == "cancelled" || result.hasPrefix("error:") ||
+                       result.hasPrefix("not found") || result.hasPrefix("ambiguous") ||
+                       result.hasPrefix("no field") || result.hasPrefix("partial:") ||
+                       result.hasPrefix("no fresh") || result.hasPrefix("nothing matching") ||
+                       result.hasPrefix("no routine named") ||
+                       result.hasPrefix("cannot read") || result.hasPrefix("overlay gone") {
+                        hasFailed = true
+                    }
                 }
             } catch is CancellationError {
                 toolbox.computer.releaseAll()

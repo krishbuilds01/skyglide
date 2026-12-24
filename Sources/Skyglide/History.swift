@@ -94,13 +94,14 @@ enum History {
                        clipboard: String?, routineSteps: String?,
                        movedTo: String?, fieldText: String? = nil) {
         // Failed/cancelled steps are not history (shared/history.js parity).
-        guard !skip.contains(name), result != "cancelled",
-              !result.hasPrefix("error:"), !result.hasPrefix("not found"),
-              !result.hasPrefix("ambiguous"), !result.hasPrefix("no field"),
-              !result.hasPrefix("partial:"), !result.hasPrefix("No fresh"),
-              !result.hasPrefix("Nothing matching"),
-              !result.hasPrefix("No routine named"),
-              !result.hasPrefix("Cannot read") else { return }
+        let r = result.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !skip.contains(name), r != "cancelled",
+              !r.hasPrefix("error:"), !r.hasPrefix("not found"),
+              !r.hasPrefix("ambiguous"), !r.hasPrefix("no field"),
+              !r.hasPrefix("partial:"), !r.hasPrefix("no fresh"),
+              !r.hasPrefix("nothing matching"),
+              !r.hasPrefix("no routine named"),
+              !r.hasPrefix("cannot read") else { return }
         var entry = Entry(at: ISO8601DateFormatter().string(from: Date()),
                           tool: name, summary: summarize(name, args))
         switch name {

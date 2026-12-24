@@ -70,15 +70,16 @@ enum Tiling {
         case "quadrants", "quarters", "grid", "2x2": return [tl, tr, bl, br]
         case "halves", "split": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height),
                                         CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
-        case "left": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height)]
-        case "right": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
-        case "top": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
-        case "bottom": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
-        case "top_left": return [tl]
-        case "top_right": return [tr]
-        case "bottom_left": return [bl]
-        case "bottom_right": return [br]
-        case "full", "maximize", "fullscreen": return [area]
+        // "topleft" / "left half" like Linux/Windows tile_windows.
+        case "left", "left_half", "half_left": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height)]
+        case "right", "right_half", "half_right": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
+        case "top", "top_half", "half_top": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
+        case "bottom", "bottom_half", "half_bottom": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
+        case "top_left", "topleft": return [tl]
+        case "top_right", "topright": return [tr]
+        case "bottom_left", "bottomleft": return [bl]
+        case "bottom_right", "bottomright": return [br]
+        case "full", "maximize", "maximise", "maximized", "fullscreen", "full_screen": return [area]
         default: return []
         }
     }

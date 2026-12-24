@@ -48,7 +48,7 @@ const wordHit = (c, q) => {
 function scoreLabel(candidate, query) {
   return scoreNormed(norm(candidate), norm(query));
 }
-function scoreNormed(c, q) {
+function scoreNormed(c, q, words) {
   if (!c || !q) return 0;
   if (c === q) return 100;
   // Spaceless compare only when a space exists: two replaces per control
@@ -58,8 +58,11 @@ function scoreNormed(c, q) {
   const pen = Math.min(9, (c.length - q.length) / 12);
   if (c.startsWith(q) && bound(c, q.length)) return 84 - pen;
   if (wordHit(c, q)) return 72 - pen;
-  const words = q.split(' ');
-  if (words.length > 1 && words.every((w) => wordHit(c, w))) return 42;
+  // Longest word first: it fails fastest, so most controls die on one
+  // wordHit instead of scanning for "button" then "settings" in order.
+  words = words || (q.includes(' ')
+    ? q.split(' ').sort((a, b) => b.length - a.length) : null);
+  if (words && words.length > 1 && words.every((w) => wordHit(c, w))) return 42;
   return 0;
 }
 
@@ -67,6 +70,8 @@ function scoreNormed(c, q) {
 // stale entries are honest errors with candidates, not a guessed click.
 function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
   const q = norm(label); // norm the query once, not once per control
+  const qWords = q.includes(' ')
+    ? q.split(' ').sort((a, b) => b.length - a.length) : null;
   const raw = String(label).trim().toLowerCase();
   // Single pass, no filter/map/sort arrays: this runs on every
   // click_named over the whole controls list. Stable order kept by
@@ -77,11 +82,13 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
     // click a corner or error downstream instead of saying not found.
     if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) ||
         !(c.at == null || (now - c.at <= maxAge && c.at - now <= 5000))) continue;
-    const s = scoreNormed(norm(c.label), q);
+    const s = scoreNormed(norm(c.label), q, qWords);
     if (s < 42) continue;
     const x = { c, s };
     // "Settings" vs "Settings…" both norm to the query; raw exact wins.
-    if (String(c.label).trim().toLowerCase() === raw) { exact = x; exactCount++; }
+    // Raw-exact implies norm-exact (score 100); trimming/lowering every
+    // label to check was pure overhead on the other 399 controls.
+    if (s === 100 && String(c.label).trim().toLowerCase() === raw) { exact = x; exactCount++; }
     if (!top || s > top.s) { second = top; top = x; }
     else if (!second || s > second.s) second = x;
   }
@@ -104,7 +111,13 @@ function cleanControls(list, cap = 80) {
   for (const c of list || []) {
     // A label with newlines forged extra lines in the controls list the
     // model reads (fake "- \"Delete\" (1,1)"); flatten whitespace.
-    const label = String(c?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    // Fast path: most labels are already clean; replace/trim/slice on
+    // all 4000 was ~half the clean time.
+    const rawLabel = c?.label;
+    const label = typeof rawLabel === 'string' && rawLabel.length <= 80 &&
+        rawLabel.trim() === rawLabel && !/[\t\n\r\f\v]|  /.test(rawLabel)
+      ? rawLabel
+      : String(rawLabel ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const x = Math.round(c?.x), y = Math.round(c?.y);
     if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
     const key = norm(label), bucket = byLabel.get(key) || [];
@@ -113,7 +126,11 @@ function cleanControls(list, cap = 80) {
       ...(c.at ? { at: c.at } : {}) };
     bucket.push(entry); byLabel.set(key, bucket); out.push(entry);
   }
-  out.sort((a, b) => (Math.round(a.y / 24) - Math.round(b.y / 24)) || a.x - b.x);
+  // Decorate with the row once: Math.round(y/24) per comparison was
+  // recomputed ~n log n times.
+  const dec = out.map((e) => [Math.round(e.y / 24), e]);
+  dec.sort((a, b) => a[0] - b[0] || a[1].x - b[1].x);
+  for (let i = 0; i < dec.length; i++) out[i] = dec[i][1];
   // Over cap, keep the top and the bottom: a plain slice(0, cap) drops the
   // comment box / footer actions on rich pages, which are often the target.
   if (out.length > cap) {
@@ -199,7 +216,15 @@ function regions(layout, wa) {
   // layout vocabulary on every platform, not a rejected guess.
   layout = String(layout || '').toLowerCase().replace(/[\s-]+/g, '_');
   layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
-    split: 'halves', maximize: 'full', fullscreen: 'full' }[layout] || layout;
+    split: 'halves', maximize: 'full', maximise: 'full', maximized: 'full',
+    fullscreen: 'full', full_screen: 'full',
+    // "topleft" / "left half" is how people say it; rejecting it burned
+    // a turn teaching top_left (all platforms, same aliases).
+    topleft: 'top_left', topright: 'top_right',
+    bottomleft: 'bottom_left', bottomright: 'bottom_right',
+    left_half: 'left', half_left: 'left', right_half: 'right',
+    half_right: 'right', top_half: 'top', half_top: 'top',
+    bottom_half: 'bottom', half_bottom: 'bottom' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const rw = wa.width - hw, rh = wa.height - hh;
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
@@ -326,8 +351,10 @@ function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
 // run anyway. Mac mirrors this list in Agent.swift.
 function toolFailed(result) {
   const r = String(result ?? '').trim(); // 'cancelled\n' still stops the batch
+  // Case-insensitive: "Error:" from a platform helper is still a failure
+  // (but "cancelled schedule ..." is a success — exact match only).
   return r === 'cancelled' ||
-    /^(error:|not found|ambiguous|no field|partial:|No routine named|Nothing matching|No fresh|Cannot read|overlay gone)/.test(r);
+    /^(error:|not found|ambiguous|no field|partial:|no routine named|nothing matching|no fresh|cannot read|overlay gone)/i.test(r);
 }
 
 // Only http/https, parsed for real: the old regex accepted
@@ -336,6 +363,10 @@ function toolFailed(result) {
 function webUrl(text) {
   const t = String(text ?? '').trim();
   if (!t || /[\s\\]/.test(t)) return null;
+  // "/path" / "https:///path" has no host: URL() invents host "path"
+  // and the browser opens a site nobody named.
+  if (/^\/(?!\/)/.test(t) || /^https?:\/\/\//i.test(t) || /^\/\/\//.test(t))
+    return null;
   // "localhost:3000" / "example.com:8080" is host:port, not a scheme:
   // only a colon not followed by a port number starts a scheme.
   const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t);
@@ -471,12 +502,13 @@ function browserClickJs(label) {
     if(e.closest('[aria-hidden="true"],[inert]'))return false;
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
+  const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
     if(wh(c,w))return 72-p;
-    const ws=w.split(' ');return ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
+    return ws&&ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
   // Names: aria-label, aria-labelledby, associated <label> (checkbox/radio/
   // select have no text of their own), visible text, value, title. textContent
   // not innerText: innerText forces layout per element (~150ms on rich pages).

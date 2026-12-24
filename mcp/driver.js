@@ -39,6 +39,18 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   caps_lock: 'Caps_Lock', capslock: 'Caps_Lock',
   printscreen: 'Print', print_screen: 'Print', numlock: 'Num_Lock',
   num_lock: 'Num_Lock', scrolllock: 'Scroll_Lock', pause: 'Pause', menu: 'Menu',
+  volume_up: 'XF86AudioRaiseVolume', volumeup: 'XF86AudioRaiseVolume',
+  vol_up: 'XF86AudioRaiseVolume', volume_down: 'XF86AudioLowerVolume',
+  volumedown: 'XF86AudioLowerVolume', vol_down: 'XF86AudioLowerVolume',
+  mute: 'XF86AudioMute', play_pause: 'XF86AudioPlay', playpause: 'XF86AudioPlay',
+  play: 'XF86AudioPlay', next_track: 'XF86AudioNext', nexttrack: 'XF86AudioNext',
+  previous_track: 'XF86AudioPrev', prev_track: 'XF86AudioPrev',
+  previoustrack: 'XF86AudioPrev', brightness_up: 'XF86MonBrightnessUp',
+  brightnessup: 'XF86MonBrightnessUp', brightness_down: 'XF86MonBrightnessDown',
+  brightnessdown: 'XF86MonBrightnessDown', break: 'Pause',
+  numpad_decimal: 'KP_Decimal', numpad_enter: 'KP_Enter',
+  numpad_plus: 'KP_Add', numpad_minus: 'KP_Subtract',
+  numpad_multiply: 'KP_Multiply', numpad_divide: 'KP_Divide',
   arrow_up: 'Up', arrow_down: 'Down',
   arrow_left: 'Left', arrow_right: 'Right', minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
@@ -48,6 +60,7 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 24; i++) KEY['f' + i] = 'F' + i;
+for (let i = 0; i <= 9; i++) KEY['numpad' + i] = KEY['kp_' + i] = 'KP_' + i;
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
   '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
   '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
@@ -268,9 +281,14 @@ function macDriver() {
         del: 117, forwarddelete: 117, forward_delete: 117, pgdn: 121, pgup: 116,
         spacebar: 49, space_bar: 49, capslock: 57, caps_lock: 57,
         printscreen: 105, print_screen: 105, numlock: 71, num_lock: 71,
+        insert: 114, ins: 114, numpad_decimal: 65, numpad_enter: 76,
+        numpad_plus: 69, numpad_minus: 78, numpad_multiply: 67,
+        numpad_divide: 75,
         '-': 27, '=': 24, ',': 43, '.': 47, '/': 44, ';': 41, "'": 39,
         '`': 50, '\\': 42, '[': 33, ']': 30 };
       for (let i = 1; i <= 20; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90][i - 1];
+      [82, 83, 84, 85, 86, 87, 88, 89, 91, 92].forEach((c, i) => {
+        codes['numpad' + i] = codes['kp_' + i] = c; });
       // plus is shift+equal (code 24 alone types '='); duplicate
       // modifiers (ctrl+control) made System Events refuse the combo.
       if (names.includes('plus') && !names.includes('shift')) names.push('shift');
@@ -383,7 +401,9 @@ function windowsDriver() {
         capslock: '{CAPSLOCK}', caps_lock: '{CAPSLOCK}',
         printscreen: '{PRTSC}', print_screen: '{PRTSC}',
         numlock: '{NUMLOCK}', num_lock: '{NUMLOCK}',
-        scrolllock: '{SCROLLLOCK}', pause: '{BREAK}',
+        scrolllock: '{SCROLLLOCK}', pause: '{BREAK}', break: '{BREAK}',
+        numpad_decimal: '.', numpad_enter: '{ENTER}', numpad_plus: '{+}',
+        numpad_minus: '-', numpad_multiply: '*', numpad_divide: '/',
         arrow_up: '{UP}', arrow_down: '{DOWN}',
         arrow_left: '{LEFT}', arrow_right: '{RIGHT}',
         minus: '-', equal: '=', equals: '=', comma: ',', period: '.',
@@ -392,6 +412,8 @@ function windowsDriver() {
         '-': '-', '=': '=', ',': ',', '.': '.', '/': '/', ';': ';',
         "'": "'", '`': '`', '\\': '\\', '[': '{[}', ']': '{]}' };
       for (let i = 1; i <= 16; i++) special['f' + i] = '{F' + i + '}'; // SendKeys stops at F16
+      // SendKeys has no numpad codes; the digit is the same keystroke.
+      for (let i = 0; i <= 9; i++) special['numpad' + i] = special['kp_' + i] = '' + i;
       let prefix = '', key = null;
       for (const n of names) {
         if (mods[n]) { if (!prefix.includes(mods[n])) prefix += mods[n]; } // ^^ is not ctrl

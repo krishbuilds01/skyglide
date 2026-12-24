@@ -112,9 +112,17 @@ const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32,
   '-': 189, '=': 187, ',': 188, '.': 190, '/': 191, ';': 186, "'": 222,
   '`': 192, '\\': 220, '[': 219, ']': 221,
   printscreen: 44, print_screen: 44, sysrq: 44, numlock: 144, num_lock: 144,
-  scrolllock: 145, scroll_lock: 145, pause: 19, menu: 93,
+  scrolllock: 145, scroll_lock: 145, pause: 19, break: 19, menu: 93,
+  // Media spellings system_key accepts, via press_key/hotkey too.
+  volume_up: 175, volumeup: 175, vol_up: 175, volume_down: 174,
+  volumedown: 174, vol_down: 174, mute: 173, play_pause: 179,
+  playpause: 179, play: 179, next_track: 176, nexttrack: 176,
+  previous_track: 177, prev_track: 177, previoustrack: 177,
+  numpad_decimal: 110, numpad_enter: 13, numpad_plus: 107,
+  numpad_minus: 109, numpad_multiply: 106, numpad_divide: 111,
   f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
 for (let i = 13; i <= 24; i++) VK['f' + i] = 111 + i; // VK_F13=124, macro pads
+for (let i = 0; i <= 9; i++) VK['numpad' + i] = VK['kp_' + i] = 96 + i;
 const esc = (s) => String(s).replace(/'/g, "''");
 // A PowerShell error comes back as "error: ..." and is shown to the model as-is,
 // so it retries a different way instead of believing a click that never happened.
@@ -592,9 +600,15 @@ $regions = switch ($layout) {
   'right' { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   'top' { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
   'bottom' { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
-  'top_left' { @($tl) } 'top_right' { @($tr) }
-  'bottom_left' { @($bl) } 'bottom_right' { @($br) }
-  { $_ -in 'full','maximize','fullscreen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
+  { $_ -in 'top_left','topleft' } { @($tl) }
+  { $_ -in 'top_right','topright' } { @($tr) }
+  { $_ -in 'bottom_left','bottomleft' } { @($bl) }
+  { $_ -in 'bottom_right','bottomright' } { @($br) }
+  { $_ -in 'left_half','half_left' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
+  { $_ -in 'right_half','half_right' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
+  { $_ -in 'top_half','half_top' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
+  { $_ -in 'bottom_half','half_bottom' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
+  { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }
 if ($regions.Count -eq 0) { Write-Output "error: unknown layout $layout"; return }

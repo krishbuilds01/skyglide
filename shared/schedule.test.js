@@ -176,3 +176,12 @@ test('an hour / half hour / week specs parse', () => {
   assert.deepEqual(parseSpec('every 1w'), { kind: 'every', ms: 604800000 });
   assert.equal(parseSpec('in 2 weeks'), null); // over the 7d cap
 });
+
+test('decimal and a-minute/day durations parse', () => {
+  assert.deepEqual(parseSpec('in 1.5h'), { kind: 'once', ms: 5400000 });
+  assert.deepEqual(parseSpec('every 0.5 hours'), { kind: 'every', ms: 1800000 });
+  assert.deepEqual(parseSpec('in a minute'), { kind: 'once', ms: 60000 });
+  assert.deepEqual(parseSpec('in a day'), { kind: 'once', ms: 86400000 });
+  assert.deepEqual(parseSpec('every minute'), { kind: 'every', ms: 60000 });
+  assert.equal(parseSpec('in 1.5'), null); // no unit is not a duration
+});
