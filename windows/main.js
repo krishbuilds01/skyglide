@@ -569,6 +569,15 @@ function stopWake() { if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc
 ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); else stopWake(); });
 ipcMain.on('state', (_, isConnected) => {
   connected = !!isConnected;
+  // Esc stops from anywhere while Skyglide is active, like Mac; released
+  // the moment it stops so Esc is never stolen while disconnected.
+  try {
+    if (connected && !globalShortcut.isRegistered('Escape'))
+      globalShortcut.register('Escape', () => {
+        if (panel && !panel.isDestroyed()) panel.webContents.send('stop');
+      });
+    if (!connected) globalShortcut.unregister('Escape');
+  } catch {}
   if (connected) stopWake(); else startWake();
   if (overlay && !overlay.isDestroyed()) {
     if (connected) overlay.showInactive();
@@ -583,6 +592,8 @@ ipcMain.on('overlay-clickable', (_, on) => {
 ipcMain.on('stop', () => {
   if (panel && !panel.isDestroyed()) panel.webContents.send('stop');
 });
+ipcMain.on('quit', () => { app.quitting = true; app.quit(); });
+ipcMain.on('type-box', () => toggleBar());
 
 // --- Controls first, picture second, like Mac ---
 // The foreground window's real buttons/fields via UI Automation: exact names
@@ -818,11 +829,11 @@ process.on('uncaughtException', (e) => {
 app.whenReady().then(() => {
   const d = screen.getPrimaryDisplay().workArea;
   const panelH = Math.min(740, d.height);
-  panel = new BrowserWindow({ width: 340, height: panelH, frame: false, transparent: true, resizable: false, show: false,
+  panel = new BrowserWindow({ width: 360, height: panelH, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   panel.loadFile(path.join(__dirname, 'panel.html'));
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
-  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - panelH - 20));
+  panel.setPosition(Math.max(d.x, d.x + d.width - 380), Math.max(d.y, d.y + d.height - panelH - 20));
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
@@ -887,11 +898,11 @@ ipcMain.on('panel-fit', (_, h) => {
   if (!panel || panel.isDestroyed()) return;
   const wa = screen.getPrimaryDisplay().workArea;
   const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
-  panel.setSize(340, height);
-  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 360), Math.max(wa.y, wa.y + wa.height - height - 20));
+  panel.setSize(360, height);
+  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 380), Math.max(wa.y, wa.y + wa.height - height - 20));
 });
 ipcMain.on('speed', (_, mode) => {
-  speedSide = mode === 'fast' ? 896 : 1024;
+  speedSide = mode === 'fast' ? 896 : 1024; // deliberate migrated to balanced
 });
 ipcMain.on('cursor-color', (_, name) => {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));

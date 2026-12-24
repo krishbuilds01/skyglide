@@ -691,6 +691,15 @@ function startWake() {
 ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); else stopWake(); });
 ipcMain.on('state', (_, isConnected) => {
   connected = !!isConnected;
+  // Esc stops from anywhere while Skyglide is active, like Mac; released
+  // the moment it stops so Esc is never stolen while disconnected.
+  try {
+    if (connected && !globalShortcut.isRegistered('Escape'))
+      globalShortcut.register('Escape', () => {
+        if (panel && !panel.isDestroyed()) panel.webContents.send('stop');
+      });
+    if (!connected) globalShortcut.unregister('Escape');
+  } catch {}
   if (connected) stopWake(); else startWake(); // mic is Gemini's while connected
   if (overlay && !overlay.isDestroyed()) {
     if (connected) overlay.showInactive();
@@ -702,6 +711,8 @@ ipcMain.on('overlay-clickable', (_, on) => {
   if (overlay && !overlay.isDestroyed()) overlay.setIgnoreMouseEvents(!on, { forward: true });
 });
 ipcMain.on('stop', () => { if (panel && !panel.isDestroyed()) panel.webContents.send('stop'); });
+ipcMain.on('quit', () => { app.quitting = true; app.quit(); });
+ipcMain.on('type-box', () => toggleBar());
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (panel && !panel.isDestroyed()) panel.show(); });
@@ -710,12 +721,12 @@ process.on('uncaughtException', (e) => {
   try { dialog.showErrorBox('Skyglide hit a problem', String(e.message || e)); } catch {}
 });
 app.whenReady().then(() => {
-  panel = new BrowserWindow({ width: 340, height: 740, frame: false, transparent: true, resizable: false, show: false,
+  panel = new BrowserWindow({ width: 360, height: 740, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   panel.loadFile(path.join(__dirname, 'panel.html'));
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
   const d = screen.getPrimaryDisplay().workArea;
-  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - 760));
+  panel.setPosition(Math.max(d.x, d.x + d.width - 380), Math.max(d.y, d.y + d.height - 760));
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
@@ -779,8 +790,8 @@ ipcMain.on('panel-fit', (_, h) => {
   if (!panel || panel.isDestroyed()) return;
   const wa = screen.getPrimaryDisplay().workArea;
   const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
-  panel.setSize(340, height);
-  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 360), Math.max(wa.y, wa.y + wa.height - height - 20));
+  panel.setSize(360, height);
+  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 380), Math.max(wa.y, wa.y + wa.height - height - 20));
 });
 ipcMain.on('speed', (_, mode) => {
   speedSide = mode === 'fast' ? 896 : 1024;
