@@ -38,7 +38,7 @@ jobs:
           tag="v$version"
           notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac. Talk. It clicks. Free.
 
-          **Faster in $tag (Mac):** starts acting while you are still talking, local speech partials race the server, the cursor pre-moves toward the thing you named and clicks on arrival, AX-first observe skips the screenshot when the accessibility tree is enough, and typing, app-open and connect are quicker.
+          **New in $tag (Mac):** continuous listening while connected, so you can barge in mid-reply and nothing you say is lost across a reconnect; numbered Set-of-Mark labels and smarter, smaller screen reads pick the right control faster; and it still starts acting while you are still talking, with the cursor pre-moving toward the thing you named.
 
           **Which download?**
           - **Mac, Apple Silicon (M1–M4):** \`Skyglide-$version-macOS-Apple-Silicon.dmg\`
