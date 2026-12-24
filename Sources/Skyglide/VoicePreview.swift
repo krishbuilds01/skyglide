@@ -154,10 +154,19 @@ final class VoicePreview: ObservableObject {
     nonisolated static func audioData(base64: String, mime: String?) -> Data? {
         guard let raw = Data(base64Encoded: base64,
                              options: .ignoreUnknownCharacters),
-              !raw.isEmpty, raw.count <= 2_400_000 else { return nil }
-        let kind = (mime ?? "").lowercased()
-        if kind.contains("wav") || kind.contains("mpeg")
-            || kind.contains("mp3") { return raw }
+              raw.count > 1, raw.count <= 2_400_000 else { return nil }
+        // Magic beats mime: a WAV reply with a PCM mime was wrapped
+        // again and played as noise, and PCM with a wav mime was
+        // handed to the player headerless. A 1-byte "PCM" cached
+        // as a 44-byte silent WAV forever.
+        let isWav = raw.count >= 12
+            && raw.prefix(4) == Data("RIFF".utf8)
+            && raw[8..<12] == Data("WAVE".utf8)
+        let isMp3 = raw.prefix(3) == Data("ID3".utf8)
+            || (raw.count >= 2 && raw[0] == 0xFF
+                && [0xFB, 0xF3, 0xF2].contains(raw[1]))
+        if isWav || isMp3 { return raw }
+        _ = mime // a lying mime no longer decides the container
         return wavData(pcm: raw)
     }
 

@@ -18,9 +18,29 @@ enum Files {
     /// One line for model-facing lists: a filename with a newline
     /// forged extra rows the model then acted on.
     static func flat(_ text: String) -> String {
-        String(text.prefix(500))
-            .replacingOccurrences(of: "\n", with: "␤")
-            .replacingOccurrences(of: "\r", with: "␤")
+        // One pass, every row forger: tab, other controls, line/
+        // paragraph separators and bidi overrides also broke the
+        // one-line list (two replacingOccurrences scans before).
+        let head = String(text.prefix(500))
+        func forger(_ value: UInt32) -> Bool {
+            value < 0x20 || value == 0x7F
+                || (0x2028...0x202E).contains(value)
+                || (0x2066...0x2069).contains(value)
+        }
+        // Clean names (nearly all) return as-is: no rebuild.
+        if head.unicodeScalars.allSatisfy({ !forger($0.value) }) {
+            return head
+        }
+        var out = ""
+        out.reserveCapacity(head.count)
+        for scalar in head.unicodeScalars {
+            if forger(scalar.value) {
+                out.append("␤")
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
     }
 
     static func url(_ pathIn: String) -> URL {
@@ -91,7 +111,7 @@ enum Files {
         let name = String(nameIn.prefix(500))
         let path = String(pathIn.prefix(4096))
         // Empty name contains-matches every file (JS find guards this).
-        if name.trimmingCharacters(in: .whitespaces).isEmpty {
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "error: find needs a name"
         }
         var hits: [String] = []
@@ -108,16 +128,22 @@ enum Files {
         // A plain "*.pdf" must not descend ~/.cache: that walk doubled
         // the scan and junk-capped the hits. Hidden files still match
         // ("*.env" finds ".env"); hidden folders need asking (".config/").
-        let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        let wantHidden = trimmedName.replacingOccurrences(of: "\\", with: "/")
-            .split(separator: "/").contains { $0.hasPrefix(".") }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only a hidden DIRECTORY component asks to descend hidden
+        // folders: ".env" (a file) and "./*.pdf" used to walk
+        // ~/.cache and junk-cap the hits.
+        let components = trimmedName.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/")
+        let wantHidden = components.dropLast().contains {
+            $0.hasPrefix(".") && $0.count > 1 && $0 != ".."
+        }
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: [.skipsPackageDescendants]) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
         // "sub\\report" / "/sub/report" / "sub/" are the same fragment
         // as "sub/report" (JS find parity); a leading slash never
         // appears in a relative path, so it matched nothing.
-        var needle = name.trimmingCharacters(in: .whitespaces)
+        var needle = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\\", with: "/")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         // "**/*.pdf" is find-anywhere; ** never appears in a relative
@@ -152,7 +178,13 @@ enum Files {
                 range: NSRange(folded.startIndex..., in: folded)) != nil
         }
         let needleHasSlash = needle.contains("/")
-        let rootInLibrary = root.path.contains("/Library")
+        // Only ~/Library itself is the huge one: a project's own
+        // Library folder under Documents was skipped too, and the
+        // contains() scanned every walked path whole.
+        let libraryPath = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library").path
+        let rootInLibrary = root.path == libraryPath
+            || root.path.hasPrefix(libraryPath + "/")
         // Hoisted: root.path + "/" was interpolated per walked file,
         // and item.path / lastPathComponent recomputed up to 5 times.
         let rootPrefix = root.path + "/"
@@ -168,7 +200,10 @@ enum Files {
                 var isDir: ObjCBool = false
                 if fm.fileExists(atPath: itemPath, isDirectory: &isDir),
                    isDir.boolValue {
-                    walk.skipDescendants(); continue
+                    walk.skipDescendants()
+                    // The folder itself can still be the exact hit
+                    // (find ".config"); only its contents are skipped.
+                    if fold(itemName) != needle { continue }
                 }
             }
             // "sub/report" is a path fragment: match the path RELATIVE
@@ -182,9 +217,8 @@ enum Files {
             // "/Library/" test never matched the Library folder
             // itself, so the walk still enumerated every entry in it
             // against the 20000 cap, just skipping each child.
-            if !rootInLibrary, rel == "Library"
-                || rel.hasPrefix("Library/")
-                || rel.contains("/Library/") {
+            if !rootInLibrary, itemPath == libraryPath
+                || itemPath.hasPrefix(libraryPath + "/") {
                 walk.skipDescendants(); continue
             }
             // Folded once per item: folding is the expensive part of
@@ -249,9 +283,17 @@ enum Files {
     }
 
     // Home/root are never a move or trash target (shared/files.js parity).
+    // Neither are home's ancestors ("~/.." is /Users) or the system
+    // folders themselves; their contents stay fair game.
     private static func isProtected(_ u: URL) -> Bool {
         let p = u.standardizedFileURL.path
-        return p == "/" || p == fm.homeDirectoryForCurrentUser.path
+        let home = fm.homeDirectoryForCurrentUser.path
+        if p == "/" || p == home || home.hasPrefix(p + "/") {
+            return true
+        }
+        return ["/Applications", "/System", "/Library", "/usr",
+                "/etc", "/bin", "/sbin", "/private", "/Volumes",
+                "/Users"].contains(p)
     }
 
     static func move(_ from: String, to: String) throws -> String {

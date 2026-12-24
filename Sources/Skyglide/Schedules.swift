@@ -894,7 +894,7 @@ enum Schedules {
     }
 
     static func add(name: String, spec: String, now: Date = Date()) -> String {
-        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "error: schedule needs a routine name"
         }
         guard let parsed = parse(spec), let next = nextRun(parsed, after: now) else {

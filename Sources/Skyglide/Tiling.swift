@@ -49,9 +49,15 @@ enum Tiling {
             return "error: unknown layout \"\(Files.flat(layout))\" — use quadrants, halves, thirds, left, right, top, bottom, corners, left_third, center_third or right_third"
         }
         let count = min(windows.count, regions.count)
+        var placed = 0
         for i in 0..<count {
-            place(windows[i], in: regions[i])
+            if place(windows[i], in: regions[i]) { placed += 1 }
             AXUIElementPerformAction(windows[i], kAXRaiseAction as CFString)
+        }
+        // AX refused every move (no permission, full-screen window)
+        // and tile() still reported "tiled".
+        guard placed > 0 else {
+            return "error: could not move \(target.localizedName ?? "that app") windows — check Accessibility permission, and that the window is not full screen"
         }
         let appName = target.localizedName ?? "app"
         if count < regions.count {
@@ -60,19 +66,28 @@ enum Tiling {
         return "tiled \(count) \(appName) window(s): \(Files.flat(layout))"
     }
 
-    private static func place(_ window: AXUIElement, in rect: CGRect) {
+    @discardableResult
+    private static func place(_ window: AXUIElement, in rect: CGRect) -> Bool {
         var size = rect.size
         var origin = rect.origin
+        var moved = false
         // Size, position, size again: apps clamp size to where the window sits.
         if let value = AXValueCreate(.cgSize, &size) {
-            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value)
+            moved = AXUIElementSetAttributeValue(
+                window, kAXSizeAttribute as CFString, value) == .success
+                || moved
         }
         if let value = AXValueCreate(.cgPoint, &origin) {
-            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
+            moved = AXUIElementSetAttributeValue(
+                window, kAXPositionAttribute as CFString, value) == .success
+                || moved
         }
         if let value = AXValueCreate(.cgSize, &size) {
-            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value)
+            moved = AXUIElementSetAttributeValue(
+                window, kAXSizeAttribute as CFString, value) == .success
+                || moved
         }
+        return moved
     }
 
     static func regions(for layoutIn: String, in area: CGRect) -> [CGRect] {
@@ -87,11 +102,18 @@ enum Tiling {
         var layout = String(layoutIn.prefix(100)).lowercased()
             .split(whereSeparator: { $0.isWhitespace || $0 == "_" || $0 == "-" })
             .joined(separator: "_")
-        for tail in ["_of_the_screen", "_of_screen", "_of_the_window",
-                     "_of_window", "_screen", "_window", "_corner"]
-        where layout.hasSuffix(tail) {
-            layout = String(layout.dropLast(tail.count))
-            break
+        // Repeatedly: "top_left_corner_of_screen" carries two tails
+        // and was an unknown layout after stripping only one.
+        var stripped = true
+        while stripped {
+            stripped = false
+            for tail in ["_of_the_screen", "_of_screen", "_of_the_window",
+                         "_of_window", "_screen", "_window", "_corners", "_corner"]
+            where layout.hasSuffix(tail) && layout.count > tail.count {
+                layout = String(layout.dropLast(tail.count))
+                stripped = true
+                break
+            }
         }
         // "left 40%" / "right 60 percent" / "left 1/4" / "left quarter"
         // ultrawide split (JS parity).
@@ -139,9 +161,14 @@ enum Tiling {
                 }
             }
             if let share {
-                guard share > 0, share < 1 else { return [] }
-                let sw = (area.width * share).rounded(.down)
-                let sh = (area.height * share).rounded(.down)
+                // 100% is the whole side, not an unknown layout.
+                guard share > 0, share <= 1 else { return [] }
+                // A tiny area rounded the share to a 0-size rect AX
+                // silently ignored while tile() reported success.
+                let sw = min(area.width,
+                             max(1, (area.width * share).rounded(.down)))
+                let sh = min(area.height,
+                             max(1, (area.height * share).rounded(.down)))
                 switch side {
                 case "center", "centre", "middle":
                     return [CGRect(x: area.minX + (area.width - sw) / 2,
@@ -170,8 +197,9 @@ enum Tiling {
         let bl = CGRect(x: area.minX, y: area.minY + h, width: w, height: h)
         let br = CGRect(x: area.minX + w, y: area.minY + h, width: w, height: h)
         switch layout {
+        // "corners" is what tile()'s own error message promises.
         case "quadrants", "quarters", "grid", "2x2", "grid_2x2",
-             "four_corners": return [tl, tr, bl, br]
+             "corners", "four_corners": return [tl, tr, bl, br]
         case "halves", "split", "side_by_side", "2_columns",
              "two_columns", "vertical_halves", "vertical_split",
              "split_vertically", "left_and_right": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height),

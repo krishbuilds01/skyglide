@@ -2281,10 +2281,10 @@ import Testing
         // Dangling plus is a typo, not a press.
         #expect(throws: ActionError.self) { try Keys.parse("cmd+") }
         #expect(throws: ActionError.self) { try Keys.parse("+t") }
-        // Voice audio: mime decides wrapping, base64 breaks tolerated.
+        // Voice audio: magic decides wrapping (cont24), base64
+        // breaks tolerated. "hello" is PCM whatever the mime says.
         #expect(VoicePreview.audioData(base64: "aGVs\nbG8=",
-                                       mime: "audio/wav")
-            == Data("hello".utf8))
+                                       mime: "audio/wav")?.count == 44 + 4)
         #expect(VoicePreview.audioData(base64: "aGVsbG8=", mime: nil)?
             .prefix(4) == Data("RIFF".utf8))
         #expect(VoicePreview.audioData(base64: "!!!", mime: nil) == nil)
@@ -2533,6 +2533,62 @@ import Testing
             ToolCall(id: "1", name: "browser_open",
                      args: ["url": "https://youtube.com./feed/"]),
             fired: ["nav:https://www.youtube.com": now], now: now))
+    }
+
+    @Test func cont24UpdateTilingRoutinesWakeFilesVoice() throws {
+        // Prerelease identifiers are not core numbers.
+        #expect(!Update.isNewer("v1.8.2-beta.1", than: "1.8.2"))
+        #expect(Update.isNewer("v1.8.2", than: "1.8.2-beta.1"))
+        #expect(Update.isNewer("v1.8.2-beta.2", than: "1.8.2-beta.1"))
+        #expect(Update.isNewer("v1.8.2-beta", than: "1.8.2-alpha.9"))
+        #expect(!Update.isNewer("v1.8.2-1", than: "1.8.2-alpha"))
+        #expect(Update.isNewer("v1.8.3-beta.1", than: "1.8.2"))
+        #expect(Update.isValidTag("v1.8.2"))
+        #expect(!Update.isValidTag("v1..2"))
+        #expect(!Update.isValidTag("v1.2-"))
+        #expect(!Update.isValidTag("1.8.2"))
+        // "corners" is promised by tile()'s error; double tails strip.
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        #expect(Tiling.regions(for: "corners", in: area).count == 4)
+        #expect(Tiling.regions(for: "top_left_corner_of_screen", in: area)
+            == Tiling.regions(for: "top_left", in: area))
+        #expect(Tiling.regions(for: "left_100%", in: area) == [area])
+        #expect(Tiling.regions(for: "left_40%", in:
+            CGRect(x: 0, y: 0, width: 2, height: 800)).first?.width == 1)
+        // Newline-only routine/schedule names and steps are empty.
+        #expect(Routines.save("\n", "open mail")
+            == "error: routine needs a name")
+        #expect(Routines.save("morning", "\n\n")
+            == "error: routine needs steps")
+        #expect(Routines.get("\n") == "error: routine needs a name")
+        #expect(Schedules.add(name: "\n", spec: "daily 09:00")
+            == "error: schedule needs a routine name")
+        #expect(Routines.expand("Hi {{\nname\n}}", params: "name=Jo")
+            == "Hi Jo")
+        // Wake sentence starts survive a non-ASCII word earlier on.
+        #expect(WakeListener.wordsAfterCall(
+            in: "café done. Skyglide, open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the café skylide is a thing") == nil)
+        // flat() breaks every row forger, not just newline.
+        #expect(Files.flat("a\tb\u{202E}c") == "a␤b␤c")
+        #expect(Files.flat("plain name.txt") == "plain name.txt")
+        #expect(Files.find("\n", in: "~") == "error: find needs a name")
+        // Home ancestors and system folders are not move/trash targets.
+        #expect(throws: ActionError.self) { try Files.trash("~/..") }
+        #expect(throws: ActionError.self) {
+            try Files.move("/Applications", to: "/tmp/skyglide-nope")
+        }
+        // Voice audio magic beats a lying mime.
+        let wav = Data("RIFF....WAVEfmt ".utf8)
+        #expect(VoicePreview.audioData(
+            base64: wav.base64EncodedString(), mime: "audio/L16") == wav)
+        let pcm = Data([1, 0, 2, 0])
+        #expect(VoicePreview.audioData(
+            base64: pcm.base64EncodedString(), mime: "audio/wav")?.count
+            == 44 + pcm.count)
+        #expect(VoicePreview.audioData(
+            base64: Data([7]).base64EncodedString(), mime: nil) == nil)
     }
 
 }

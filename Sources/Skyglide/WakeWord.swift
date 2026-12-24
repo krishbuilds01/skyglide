@@ -125,8 +125,11 @@ final class WakeListener {
         // head-only cap and never heard (bench/cont18-mac.js).
         let text: String
         if textIn.utf8.count > 4000 {
+            // A seam token, not a space: head ending "hey" joined
+            // to a tail starting "skyglide" 2000 bytes later forged
+            // a greeting+name that was never said together.
             text = String(decoding: textIn.utf8.prefix(2000), as: UTF8.self)
-                + " "
+                + " zzzseam "
                 + String(decoding: textIn.utf8.suffix(2000), as: UTF8.self)
         } else { text = textIn }
         // Sets built once: this runs per transcription alternative,
@@ -167,7 +170,33 @@ final class WakeListener {
             flush()
             raw = tokens
         } else {
-            raw = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            // Same sentence-start tracking as the ASCII path: one
+            // non-ASCII word anywhere ("café done. Skyglide, open…")
+            // used to lose every sentence start in the partial.
+            var tokens: [String] = []
+            var token = ""
+            var nextIsStart = false
+            func flush() {
+                guard !token.isEmpty else { return }
+                if nextIsStart { sentenceStarts.insert(tokens.count) }
+                nextIsStart = false
+                tokens.append(token)
+                token = ""
+            }
+            for character in text.lowercased() {
+                if character.isLetter || character.isNumber {
+                    token.append(character)
+                } else {
+                    flush()
+                    if character == "." || character == "!"
+                        || character == "?" || character == "\n"
+                        || character == "।" {
+                        nextIsStart = true
+                    }
+                }
+            }
+            flush()
+            raw = tokens
         }
         var words: [String] = []
         var wordStarts: Set<Int> = []

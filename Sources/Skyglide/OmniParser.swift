@@ -49,6 +49,9 @@ enum OmniParser {
     /// icon five times) used to clamp it all into clickable marks.
     static func elements(from items: [[String: Any]]) -> [ScreenElement] {
         var out: [ScreenElement] = []
+        // Lowercased once per kept element: the dedupe below
+        // re-lowercased every kept label for every candidate.
+        var outLower: [String] = []
         for item in items.prefix(500) {
             if out.count >= 60 { break }
             let rawLabel = (item["label"] as? String)
@@ -100,13 +103,15 @@ enum OmniParser {
             let element = ScreenElement(role: "Icon", label: label,
                                         x: Int(x.rounded()),
                                         y: Int(y.rounded()))
-            if out.contains(where: {
+            let lower = label.lowercased()
+            if out.indices.contains(where: {
                 // "Like" and "like" on one spot are one icon.
-                $0.label.lowercased() == label.lowercased()
-                    && abs($0.x - element.x) <= 6
-                    && abs($0.y - element.y) <= 6
+                outLower[$0] == lower
+                    && abs(out[$0].x - element.x) <= 6
+                    && abs(out[$0].y - element.y) <= 6
             }) { continue }
             out.append(element)
+            outLower.append(lower)
         }
         return out
     }

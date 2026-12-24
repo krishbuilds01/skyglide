@@ -40,31 +40,78 @@ enum Update {
     }
 
     static func isNewer(_ tag: String, than version: String) -> Bool {
-        func parts(_ s: String) -> [Int] {
-            // Leading v only, numeric head of each part: "v1.8.2-beta"
-            // read as 1.8.0 before, so a prerelease never looked newer.
-            let trimmed = s.hasPrefix("v") || s.hasPrefix("V") ? String(s.dropFirst()) : s
+        // Core numbers, then prerelease identifiers (semver order).
+        // Splitting the whole string on "." made "1.8.2-beta.1" read
+        // as core 1.8.2.1: a beta.1 tag looked newer than the 1.8.2
+        // release, and the release was never offered over beta.1.
+        func split(_ s: String) -> (core: [Int], pre: [String]) {
+            let trimmed = s.hasPrefix("v") || s.hasPrefix("V")
+                ? String(s.dropFirst()) : s
+            let noBuild = trimmed.split(separator: "+", maxSplits: 1)
+                .first.map(String.init) ?? trimmed
+            let halves = noBuild.split(separator: "-", maxSplits: 1,
+                                       omittingEmptySubsequences: false)
             // Empty segments kept: "v1..2" read as 1.2 before.
-            return trimmed.prefix(64)
+            let core = (halves.first ?? "").prefix(64)
                 .split(separator: ".", omittingEmptySubsequences: false)
                 .prefix(8).map { part in
-                // Clamp: a huge digit run overflowed Int and read as 0.
-                min(Int(part.prefix { $0.isNumber }.prefix(6)) ?? 0, 999999)
-            }
+                    // Clamp: a huge digit run overflowed Int and read as 0.
+                    min(Int(part.prefix { $0.isNumber }.prefix(6)) ?? 0,
+                        999999)
+                }
+            let pre = halves.count > 1
+                ? halves[1].prefix(64)
+                    .split(separator: ".", omittingEmptySubsequences: false)
+                    .prefix(8).map { String($0.prefix(16)) }
+                : []
+            return (Array(core), Array(pre))
         }
-        let (a, b) = (parts(tag), parts(version))
-        for i in 0..<max(a.count, b.count) {
-            let (x, y) = (i < a.count ? a[i] : 0, i < b.count ? b[i] : 0)
+        let (a, b) = (split(tag), split(version))
+        for i in 0..<max(a.core.count, b.core.count) {
+            let (x, y) = (i < a.core.count ? a.core[i] : 0,
+                          i < b.core.count ? b.core[i] : 0)
             if x != y { return x > y }
         }
-        // Same numbers: the full release beats a running prerelease
-        // (1.8.2 over 1.8.2-beta was never offered); a prerelease
-        // tag over the same release stays not newer.
-        func prerelease(_ s: String) -> Bool {
-            let head = s.split(separator: "+", maxSplits: 1).first ?? ""
-            return head.contains("-")
+        // Same core: the full release beats a prerelease; between
+        // prereleases, identifiers compare in order (beta.2 over
+        // beta.1, beta over alpha, a longer tail over its prefix).
+        if a.pre.isEmpty || b.pre.isEmpty {
+            return a.pre.isEmpty && !b.pre.isEmpty
         }
-        return prerelease(version) && !prerelease(tag)
+        for i in 0..<max(a.pre.count, b.pre.count) {
+            if i >= a.pre.count { return false }
+            if i >= b.pre.count { return true }
+            let (x, y) = (a.pre[i], b.pre[i])
+            if x == y { continue }
+            let xNum = !x.isEmpty && x.allSatisfy({ $0.isNumber })
+            let yNum = !y.isEmpty && y.allSatisfy({ $0.isNumber })
+            if xNum, yNum {
+                // By value without Int overflow on a long digit run.
+                let (xs, ys) = (x.drop(while: { $0 == "0" }),
+                                y.drop(while: { $0 == "0" }))
+                if xs.count != ys.count { return xs.count > ys.count }
+                return xs > ys
+            }
+            // Numeric identifiers rank below alphanumeric ones.
+            if xNum { return false }
+            if yNum { return true }
+            return x > y
+        }
+        return false
+    }
+
+    /// A tag that can go into a download URL and name a real asset:
+    /// "v1..2" / "v1.2-" passed the old character check and 404ed.
+    static func isValidTag(_ tag: String) -> Bool {
+        guard tag.count <= 32, tag.hasPrefix("v"),
+              tag.dropFirst().first?.isNumber == true,
+              !tag.contains(".."), !tag.hasSuffix("."),
+              !tag.hasSuffix("-"),
+              tag.dropFirst().allSatisfy({
+                  $0.isNumber || $0 == "." || $0 == "-" || $0.isLetter
+              })
+        else { return false }
+        return true
     }
 }
 
@@ -79,13 +126,7 @@ extension Update {
         if tag == nil { tag = await newer() }
         // Tag goes into a download URL: a knownTag with "/" or
         // spaces fetched a different asset (or trapped URL(string:)!).
-        guard let tag, tag.count <= 32, tag.hasPrefix("v"),
-              tag.dropFirst().allSatisfy({
-                  $0.isNumber || $0 == "." || $0 == "-"
-                      || $0.isLetter
-              }),
-              tag.dropFirst().first?.isNumber == true
-        else { return false }
+        guard let tag, isValidTag(tag) else { return false }
         let version = String(tag.dropFirst())
         // Releases carry one DMG per chip; download the one for this Mac.
         #if arch(arm64)
@@ -149,6 +190,12 @@ extension Update {
         guard stagedInfo?["CFBundleShortVersionString"] as? String == version,
               stagedInfo?["CFBundleIdentifier"] as? String
                 == Bundle.main.infoDictionary?["CFBundleIdentifier"] as? String
+        else { return false }
+        // A tampered/corrupt bundle with the right plist swapped in
+        // unchecked; the signature must verify before the working
+        // copy is touched.
+        guard run("/usr/bin/codesign",
+                  ["--verify", "--deep", "--strict", staged.path])
         else { return false }
         // Keep the working app until the new one is fully in place: deleting
         // it first meant a failed copy left no Skyglide at all.

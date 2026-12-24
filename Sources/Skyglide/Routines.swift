@@ -52,10 +52,12 @@ enum Routines {
     static func save(_ name: String, _ steps: String) -> String {
         // Same guards as Linux/Windows: a nameless or empty routine saved
         // silently is a routine the user can never find or run.
-        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+        // .whitespaces misses newlines: a "\n" name saved under
+        // key "" and "\n" steps saved as an empty routine.
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "error: routine needs a name"
         }
-        guard !steps.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard !steps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "error: routine needs steps"
         }
         guard steps.count <= 4000 else {
@@ -84,10 +86,10 @@ enum Routines {
         func takePair(_ slice: Substring) {
             let parts = slice.split(separator: "=", maxSplits: 1)
             guard parts.count == 2 else { return }
-            let name = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
+            let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if !name.isEmpty {
                 values[String(name.prefix(80))] = String(
-                    parts[1].trimmingCharacters(in: .whitespaces)
+                    parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
                         .prefix(1000))
             }
         }
@@ -119,7 +121,7 @@ enum Routines {
               let close = rest.range(of: "}}", range: open.upperBound..<rest.endIndex) {
             out += rest[..<open.lowerBound]
             let name = rest[open.upperBound..<close.lowerBound]
-                .trimmingCharacters(in: .whitespaces).lowercased()
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if let value = values[name] {
                 out += value
             } else {
@@ -138,7 +140,7 @@ enum Routines {
     }
 
     static func get(_ name: String, params: String? = nil) -> String {
-        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return "error: routine needs a name"
         }
         let all = load()
@@ -160,9 +162,16 @@ enum Routines {
         // Numbers count: "routine 2" and "routine 3" scored the
         // same when digits were split away, and the tie broke by
         // dictionary hash order.
+        // Stopwords carry no meaning: "the" alone scored 1.0
+        // against every routine containing it, and a punctuation-
+        // only query could still embedding-match a routine.
+        let stopwords: Set<String> = ["the", "a", "an", "my", "that",
+            "this", "it", "i", "you", "me", "please", "routine",
+            "routines", "do", "run", "start"]
         let queryWords = Set(query.lowercased()
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init))
+            .map(String.init)).subtracting(stopwords)
+        guard !queryWords.isEmpty else { return nil }
         var scored: [(String, String, Double)] = all.map { key, value in
             // Hash, not the full steps: the cache key copied and
             // hashed up to 4000 chars per routine per query.
@@ -207,6 +216,13 @@ enum Routines {
 
     /// Put a routine back to earlier steps (nil deletes it), for undo.
     static func restore(_ name: String, steps: String?) {
+        // An overlong/empty restore wrote a routine load() then
+        // dropped: undo reported success and the routine vanished.
+        guard !key(name).isEmpty,
+              steps == nil || (steps!.count <= 4000
+                  && !steps!.trimmingCharacters(
+                      in: .whitespacesAndNewlines).isEmpty)
+        else { return }
         var all = load()
         if let steps { all[key(name)] = steps } else { all[key(name)] = nil }
         write(all)
