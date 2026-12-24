@@ -449,6 +449,21 @@ enum Instant {
         "grain": "https://grain.com",
         "krisp": "https://krisp.ai",
         "readai": "https://www.read.ai",
+        // Attio/Pipedrive/Mailchimp, said plainly.
+        "attio": "https://attio.com",
+        "pipedrive": "https://www.pipedrive.com",
+        "insightly": "https://www.insightly.com",
+        "nimble": "https://www.nimble.com",
+        "freshsales": "https://www.freshworks.com/crm/sales",
+        "salesloft": "https://www.salesloft.com",
+        "outreach": "https://www.outreach.io",
+        "apollo": "https://www.apollo.io",
+        "clay": "https://www.clay.com",
+        "instantly": "https://instantly.ai",
+        "smartlead": "https://www.smartlead.ai",
+        "mailchimp": "https://mailchimp.com",
+        "convertkit": "https://convertkit.com",
+        "beehiiv": "https://www.beehiiv.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -560,6 +575,12 @@ enum Instant {
         "well said": "https://wellsaidlabs.com",
         "natural readers": "https://www.naturalreaders.com",
         "read ai": "https://www.read.ai",
+        "pipe drive": "https://www.pipedrive.com",
+        "fresh sales": "https://www.freshworks.com/crm/sales",
+        "sales loft": "https://www.salesloft.com",
+        "smart lead": "https://www.smartlead.ai",
+        "mail chimp": "https://mailchimp.com",
+        "convert kit": "https://convertkit.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -647,6 +668,9 @@ enum Instant {
         "torbrowser", "anydesk", "teamviewer", "parsec",
         "moonlight", "sunshine", "unreal engine", "fl studio",
         "tor browser", "team viewer", "any desk",
+        "logic", "instruments", "screen sharing",
+        "migration assistant", "boot camp", "color sync",
+        "audio midi", "voiceover utility",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -1393,6 +1417,20 @@ enum Instant {
         "pageup dabaa dena": ("press_key", ["key": "pageup"]),
         "pagedown dabaa dena": ("press_key", ["key": "pagedown"]),
         "insert dabaa dena": ("press_key", ["key": "insert"]),
+        // Home/end/delete dabaa dijiye + dabaa dena:
+        // pageup polite forms were in, these waited.
+        "home dabaa dijiye": ("press_key", ["key": "home"]),
+        "end dabaa dijiye": ("press_key", ["key": "end"]),
+        "delete dabaa dijiye": ("press_key", ["key": "delete"]),
+        "backspace dabaa dijiye": ("press_key", ["key": "backspace"]),
+        "escape dabaa dijiye": ("press_key", ["key": "escape"]),
+        "return dabaa dijiye": ("press_key", ["key": "return"]),
+        "home dabaa dena": ("press_key", ["key": "home"]),
+        "end dabaa dena": ("press_key", ["key": "end"]),
+        "delete dabaa dena": ("press_key", ["key": "delete"]),
+        "backspace dabaa dena": ("press_key", ["key": "backspace"]),
+        "escape dabaa dena": ("press_key", ["key": "escape"]),
+        "return dabaa dena": ("press_key", ["key": "return"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -1856,7 +1894,30 @@ enum Instant {
                                     "sirji ",
                                     "aacharya ",
                                     "maulvi ",
-                                    "paadri "]
+                                    "paadri ",
+                                    // "buaaji/taaiji
+                                    // youtube kholo".
+                                    "buaaji ",
+                                    "phuphiji ",
+                                    "taaiji ",
+                                    "taayaji ",
+                                    "khalaji ",
+                                    "naati ",
+                                    "naatin ",
+                                    "ustaadji ",
+                                    "maulana ",
+                                    "imam ",
+                                    "granthi ",
+                                    "pujari ",
+                                    "babaji ",
+                                    "saalaji ",
+                                    "fufiji ",
+                                    "maulviji ",
+                                    "paadriji ",
+                                    "aacharyaji ",
+                                    "buaa ",
+                                    "taai ",
+                                    "parnaati "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -2287,7 +2348,28 @@ enum Instant {
                                     " sirji",
                                     " aacharya",
                                     " maulvi",
-                                    " paadri"]
+                                    " paadri",
+                                    " buaaji",
+                                    " phuphiji",
+                                    " taaiji",
+                                    " taayaji",
+                                    " khalaji",
+                                    " naati",
+                                    " naatin",
+                                    " ustaadji",
+                                    " maulana",
+                                    " imam",
+                                    " granthi",
+                                    " pujari",
+                                    " babaji",
+                                    " saalaji",
+                                    " fufiji",
+                                    " maulviji",
+                                    " paadriji",
+                                    " aacharyaji",
+                                    " buaa",
+                                    " taai",
+                                    " parnaati"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
