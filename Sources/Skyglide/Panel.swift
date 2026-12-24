@@ -114,6 +114,8 @@ struct PanelView: View {
     @State private var voice = Settings.voice
     @State private var showsVoices = false
     @State private var previewing: Voice?
+    @State private var loadingVoice: Voice?
+    @State private var cursorColor = Settings.cursorColor
     @State private var wakeWord = Settings.wakeWord
     @State private var update: String?
     @State private var showUpdate = false
@@ -155,6 +157,22 @@ struct PanelView: View {
                 divider
                 row("waveform", "“Hey \(WakeListener.name)”", wakeDetail, tint: Brand.deep, on: wakeWord && !wakeDenied) {
                     Toggle("Wake word", isOn: $wakeWord)
+                }
+                divider
+                row("cursorarrow.rays", "Cursor colour", cursorColor.title, tint: Brand.deep, on: true) {
+                    HStack(spacing: 7) {
+                        ForEach(CursorColor.allCases, id: \.self) { option in
+                            Button { cursorColor = option } label: {
+                                Circle().fill(option.fill)
+                                    .frame(width: 18, height: 18)
+                                    .overlay(Circle().strokeBorder(
+                                        cursorColor == option ? Color.accentColor : Color.primary.opacity(0.25),
+                                        lineWidth: cursorColor == option ? 2.5 : 1))
+                            }
+                            .buttonStyle(.plain)
+                            .help(option.title)
+                        }
+                    }
                 }
                 .geometryGroup() // moves as one piece while the drawer opens
             }
@@ -211,6 +229,7 @@ struct PanelView: View {
         .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged(); if speaks { VoicePreview.prefetchAll() } }
         .onChange(of: screenText) { Settings.screenText = screenText; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
+        .onChange(of: cursorColor) { Settings.cursorColor = cursorColor; agent.cursorColorChanged() }
         .onChange(of: wakeWord) {
             Settings.wakeWord = wakeWord
             if wakeWord, wakeDenied { Permissions.openSettings("Privacy_SpeechRecognition") }
@@ -348,12 +367,24 @@ struct PanelView: View {
                         Text(option.character).font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
                         Button {
-                            previewing = option
-                            Task { await VoicePreview.play(option); previewing = nil }
+                            if VoicePreview.isCached(option) {
+                                previewing = option
+                                Task { await VoicePreview.play(option); previewing = nil }
+                            } else {
+                                loadingVoice = option
+                                Task {
+                                    await VoicePreview.play(option)
+                                    loadingVoice = nil
+                                }
+                            }
                         } label: {
-                            Image(systemName: previewing == option ? "speaker.wave.2.fill" : "play.circle.fill")
-                                .font(.system(size: 16))
-                                .foregroundStyle(Brand.teal)
+                            if loadingVoice == option {
+                                ProgressView().controlSize(.small).frame(width: 16, height: 16)
+                            } else {
+                                Image(systemName: previewing == option ? "speaker.wave.2.fill" : "play.circle.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Brand.teal)
+                            }
                         }
                         .buttonStyle(.plain)
                         .help("Preview \(option.title)")

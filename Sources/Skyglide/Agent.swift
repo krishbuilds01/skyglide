@@ -331,6 +331,8 @@ final class Agent: ObservableObject {
     /// The voice is fixed per connection too, and a resumed one falls back to the old voice,
     /// so this starts a fresh one and hands it the history. During a call the new voice says
     /// something, so the user hears what they picked.
+    func cursorColorChanged() { overlay.refreshCursorColor() }
+
     func voiceChanged() {
         voiceIsNew = true
         guard isOnCall, output == .audio, speaks else { return }

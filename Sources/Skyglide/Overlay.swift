@@ -20,6 +20,8 @@ final class Overlay {
     private var hideHighlightTask: Task<Void, Never>?
     private var writePanels: [NSPanel] = []
 
+    func refreshCursorColor() { pointerModel.color = Settings.cursorColor }
+
     var mood: Mood {
         get { pointerModel.mood }
         set { if pointerModel.mood != newValue { pointerModel.mood = newValue } }
@@ -267,6 +269,21 @@ final class Overlay {
 private final class PointerModel: ObservableObject {
     @Published var mood: Overlay.Mood = .offline
     @Published var level: CGFloat = 0
+    @Published var color: CursorColor = Settings.cursorColor
+}
+
+extension CursorColor {
+    var fill: Color {
+        switch self {
+        case .white: return .white
+        case .black: return Color(white: 0.07)
+        case .blue: return Color(red: 0.49, green: 0.77, blue: 1)
+        case .green: return Color(red: 0.49, green: 0.89, blue: 0.66)
+        case .red: return Color(red: 1, green: 0.6, blue: 0.6)
+        case .lavender: return Color(red: 0.79, green: 0.72, blue: 1)
+        }
+    }
+    var stroke: Color { self == .black ? .white : Color(red: 0.02, green: 0.09, blue: 0.36).opacity(0.65) }
 }
 
 private struct PointerView: View {
@@ -275,8 +292,7 @@ private struct PointerView: View {
     private var colors: [Color] {
         switch model.mood {
         case .offline: return [Color(white: 0.62), Color(white: 0.42)]
-        // The logo cursor: flat navy blob, same as the app icon.
-        case .listening, .hearing, .working: return [Brand.ink, Brand.ink]
+        case .listening, .hearing, .working: return [model.color.fill, model.color.fill]
         }
     }
 
@@ -284,7 +300,7 @@ private struct PointerView: View {
         ZStack(alignment: .topLeading) {
             PointerShape()
                 .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(PointerShape().stroke(.white, style: StrokeStyle(lineWidth: 1.75, lineJoin: .round)))
+                .overlay(PointerShape().stroke(model.mood == .offline ? .white : model.color.stroke, style: StrokeStyle(lineWidth: 1.75, lineJoin: .round)))
                 .frame(width: 22, height: 22)
                 .shadow(color: .black.opacity(0.28), radius: 2.5, y: 1.5)
                 .shadow(color: colors[1].opacity(model.mood == .offline ? 0 : 0.55), radius: 7)

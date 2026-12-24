@@ -29,6 +29,11 @@ enum VoicePreview {
         }
     }
 
+    static func isCached(_ voice: Voice) -> Bool {
+        cache[voice] != nil || FileManager.default.fileExists(
+            atPath: folder.appendingPathComponent("\(voice.rawValue).wav").path)
+    }
+
     static func play(_ voice: Voice) async {
         if let wav = await fetch(voice) { playWav(wav) }
     }

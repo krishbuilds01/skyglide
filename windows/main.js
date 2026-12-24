@@ -469,6 +469,9 @@ ipcMain.on('command', (_, text) => {
   if (bar && !bar.isDestroyed()) bar.hide();
   if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
 });
+ipcMain.on('cursor-color', (_, name) => {
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));
+});
 ipcMain.on('caption', (_, text) => {
   if (!overlay || overlay.isDestroyed()) return;
   overlay.showInactive();

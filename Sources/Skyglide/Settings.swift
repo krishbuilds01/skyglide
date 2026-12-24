@@ -28,6 +28,12 @@ enum Voice: String, CaseIterable {
     }
 }
 
+/// Cursor colours: light, except black. White is the default.
+enum CursorColor: String, CaseIterable {
+    case white, black, blue, green, red, lavender
+    var title: String { rawValue.capitalized }
+}
+
 /// User preferences. The API key lives in the Keychain, everything else in UserDefaults.
 enum Settings {
     private static let defaults = UserDefaults.standard
@@ -46,6 +52,11 @@ enum Settings {
     static var screenText: Bool {
         get { defaults.bool(forKey: "screenText") }
         set { defaults.set(newValue, forKey: "screenText") }
+    }
+
+    static var cursorColor: CursorColor {
+        get { defaults.string(forKey: "cursorColor").flatMap(CursorColor.init) ?? .white }
+        set { defaults.set(newValue.rawValue, forKey: "cursorColor") }
     }
 
     static var voice: Voice {
