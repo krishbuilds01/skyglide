@@ -54,12 +54,17 @@ enum Schedules {
         "chauthe": "4", "paanchven": "5", "chhathve": "6",
         "saatven": "7", "aathve": "8", "aathva": "8",
         "aathven": "8", "nauve": "9", "nauva": "9",
-        "dasve": "10", "dasva": "10"]
+        "dasve": "10", "dasva": "10",
+        "gyarahve": "11", "gyarahva": "11",
+        "barahve": "12", "barahva": "12",
+        "terahve": "13", "chaudahve": "14",
+        "pandrahve": "15"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
         "fridays": "friday", "saturdays": "saturday"]
     private static let hinglishDayparts = ["subah": "morning",
+        "savere": "morning", "savera": "morning",
         "dopahar": "afternoon", "shaam": "evening",
         "sham": "evening", "raat": "night"]
     private static let daypartTime = ["morning": "9:00am",
@@ -294,6 +299,25 @@ enum Schedules {
                                 "morning", "afternoon", "evening",
                                 "night"].contains(last) {
                     // "somvaar ko subah 9 baje": ko is grammar.
+                } else if ["saade", "sava", "paune"].contains(part),
+                          index + 2 < parts.count,
+                          let n = Int(Self.wordNums[parts[index + 1]]
+                                      ?? parts[index + 1]),
+                          (1...12).contains(n),
+                          ["baje", "bajey"].contains(parts[index + 2]) {
+                    // "saade nau baje" 9:30, "sava nau" 9:15,
+                    // "paune das" 9:45: the spoken Hinglish clock.
+                    let hour = part == "paune"
+                        ? (n == 1 ? 12 : n - 1) : n
+                    let minute = part == "saade" ? "30"
+                        : part == "sava" ? "15" : "45"
+                    mapped.append("\(hour):\(minute)")
+                    index += 1
+                } else if ["dedh", "dhai"].contains(part),
+                          index + 1 < parts.count,
+                          ["baje", "bajey"].contains(parts[index + 1]) {
+                    // "dedh baje" is 1:30, not 1.5 of anything.
+                    mapped.append(part == "dedh" ? "1:30" : "2:30")
                 } else if part == "dedh" {
                     mapped.append("1.5") // dedh ghanta = 90 minutes
                 } else if part == "dhai" {
@@ -347,7 +371,23 @@ enum Schedules {
                                      "teesri": "3rd", "tisri": "3rd",
                                      "chauthi": "4th",
                                      "paanchvi": "5th",
-                                     "panchvi": "5th"][part],
+                                     "panchvi": "5th",
+                                     "chhathi": "6th",
+                                     "chhati": "6th",
+                                     "saatvi": "7th",
+                                     "aathvi": "8th",
+                                     "nauvi": "9th",
+                                     "dasvi": "10th",
+                                     "gyarahvi": "11th",
+                                     "barahvi": "12th",
+                                     "terahvi": "13th",
+                                     "chaudahvi": "14th",
+                                     "pandrahvi": "15th",
+                                     "solahvi": "16th",
+                                     "satrahvi": "17th",
+                                     "atharahvi": "18th",
+                                     "unneesvi": "19th",
+                                     "beesvi": "20th"][part],
                           index + 1 < parts.count,
                           ["tareekh", "tarikh"]
                             .contains(parts[index + 1]) {
@@ -380,6 +420,16 @@ enum Schedules {
                 } else if part == "har", index + 1 < parts.count,
                           ["mahine", "mahina"].contains(parts[index + 1]) {
                     mapped.append("monthly"); index += 1
+                } else if ["savere", "savera"].contains(part) {
+                    // "subah savere 9" is one morning, said twice.
+                    if mapped.last != "morning" {
+                        mapped.append("morning")
+                    }
+                } else if part == "aane", index + 1 < parts.count,
+                          ["wale", "wali", "wala"]
+                            .contains(parts[index + 1]) {
+                    // "aane wale somvaar" is next Monday.
+                    mapped.append("next"); index += 1
                 } else if ["agle", "agli", "agla"].contains(part),
                           index + 1 < parts.count,
                           parts[index + 1] == "din"
@@ -445,8 +495,8 @@ enum Schedules {
         }
         // "agle hafte somvaar subah 9": next week that weekday
         // is the next occurrence the parser below already knows.
-        if parts.count >= 3, parts[0] == "next", parts[1] == "week",
-           Self.dayNames.contains(parts[2]) {
+        if parts.count >= 3, ["next", "this"].contains(parts[0]),
+           parts[1] == "week", Self.dayNames.contains(parts[2]) {
             parts.remove(at: 1)
         }
         // "after 30 minutes" is "in 30m" (JS parity).
@@ -591,7 +641,8 @@ enum Schedules {
         if parts.count == 3, Self.dayNames.contains(parts[0]),
            daypartTime[parts[1]] != nil {
             var t = parts[2]
-            if !t.hasSuffix("am"), !t.hasSuffix("pm"), Int(t) != nil {
+            if !t.hasSuffix("am"), !t.hasSuffix("pm"),
+               Int(t) != nil || t.contains(":") {
                 t += daypartTime[parts[1]]!.hasSuffix("am") ? "am" : "pm"
             }
             parts = ["weekly", parts[0], t]
@@ -599,7 +650,8 @@ enum Schedules {
         if parts.count == 4, parts[0] == "every",
            Self.dayNames.contains(parts[1]), daypartTime[parts[2]] != nil {
             var t = parts[3]
-            if !t.hasSuffix("am"), !t.hasSuffix("pm"), Int(t) != nil {
+            if !t.hasSuffix("am"), !t.hasSuffix("pm"),
+               Int(t) != nil || t.contains(":") {
                 t += daypartTime[parts[2]]!.hasSuffix("am") ? "am" : "pm"
             }
             parts = ["weekly", parts[1], t]
@@ -613,8 +665,14 @@ enum Schedules {
         if parts.count == 3,
            ["weekday", "weekdays", "weekend", "weekends"].contains(parts[0]),
            daypartTime[parts[1]] != nil {
+            var t = parts[2]
+            if !t.hasSuffix("am"), !t.hasSuffix("pm"),
+               Int(t) != nil || t.contains(":") {
+                t += daypartTime[parts[1]]!.hasSuffix("am")
+                    ? "am" : "pm"
+            }
             parts = [(parts[0].hasSuffix("s") ? parts[0] : parts[0] + "s"),
-                     parts[2]]
+                     t]
         }
         // "in an hour and a half" / "every 2 hours and a half".
         if parts.count >= 5, ["every", "in"].contains(parts[0]),
@@ -677,7 +735,7 @@ enum Schedules {
         let daypart = Self.daypartTime
         if parts.count == 2, let when = daypart[parts[1]],
            ["tomorrow", "daily", "weekday", "weekdays",
-            "weekend", "weekends", "parso"].contains(parts[0]) {
+            "weekend", "weekends", "parso", "narso"].contains(parts[0]) {
             parts = [parts[0], when]
         }
         if parts.count == 2, parts[0] == "every",
@@ -693,7 +751,13 @@ enum Schedules {
         // already says am or pm (JS parity).
         if parts.count >= 3,
            let when = daypart[parts[parts.count - 2]],
-           let hour = Int(parts[parts.count - 1]), (1...12).contains(hour) {
+           let hour = Int(parts[parts.count - 1]
+               .split(separator: ":").first ?? ""),
+           (1...12).contains(hour),
+           !parts[parts.count - 1].hasSuffix("am"),
+           !parts[parts.count - 1].hasSuffix("pm") {
+            // "tomorrow evening 6:30" (saade chhe) too, not
+            // only the bare hour.
             parts[parts.count - 1] += when.hasSuffix("am") ? "am" : "pm"
             parts.remove(at: parts.count - 2)
             if parts == ["every", parts[1]] { parts[0] = "daily" }
@@ -798,9 +862,11 @@ enum Schedules {
             return .onceDay(day: day, hour: hour, minute: minute)
         }
         // "parso subah 9 baje": day after tomorrow, one shot.
-        if parts.count == 2, parts[0] == "parso" {
+        // "narso" is the day after that.
+        if parts.count == 2, ["parso", "narso"].contains(parts[0]) {
             guard let (hour, minute) = time(parts[1]) else { return nil }
-            return .onceIn(days: 2, months: 0, hour: hour, minute: minute)
+            return .onceIn(days: parts[0] == "narso" ? 3 : 2,
+                           months: 0, hour: hour, minute: minute)
         }
         if parts.count == 2, (parts[0] == "tomorrow" || parts[0] == "tonight") {
             guard let (hour, minute) = time(parts[1]) else { return nil }

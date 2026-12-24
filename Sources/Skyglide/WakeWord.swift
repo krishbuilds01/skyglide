@@ -120,20 +120,21 @@ final class WakeListener {
         "sun", "sunn", "bro", "dost", "bhaiya", "zara",
         "dekho", "sunna",
         // "yaar skyglide" / "chalo skyglide" is a call too.
-        "yaar", "chalo"]
+        "yaar", "chalo", "dekh", "oi", "oy"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
         "skyglydes", "skygliding", "skylights",
         "skyglade", "skiglide", "skylgide", "skyglidde",
-        "skyglite", "skylite", "skyglyd"]
+        "skyglite", "skylite", "skyglyd",
+        "skiglyd", "skyglayd", "skyglaide"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
         // "suno na skyglide" / "hey yaar skyglide".
         "na", "toh", "yaar", "dost", "bro", "bhai", "zara", "bhaiya",
         // "acha suno skyglide": the listen word is filler here.
-        "suno", "sun"]
+        "suno", "sun", "dekh", "sunna"]
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
@@ -229,7 +230,8 @@ final class WakeListener {
             if raw[index] == "sky", index + 1 < raw.count,
                ["glide", "glides", "glyde", "glydes", "light", "guide", "glided",
                 "glider", "glyder", "lights", "glidee", "glydee",
-                "glidd", "glyd", "glayd", "glaid", "lite"]
+                "glidd", "glyd", "glayd", "glaid", "lite",
+                "glite", "glyte"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
