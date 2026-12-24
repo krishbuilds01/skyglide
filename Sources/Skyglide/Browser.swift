@@ -215,8 +215,11 @@ enum Browser {
 
     static func webURL(_ text: String) -> String? {
         // No real URL is longer; the regexes ran over a pasted book.
-        guard text.utf8.count <= 4096 else { return nil }
-        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Trim first (bounded scan): leading paste spaces alone
+        // pushed a short URL past the guard and it never opened.
+        // Cap+1 so an over-long URL still refuses, not truncates.
+        var trimmed = Settings.trimmed(text, cap: 4097)
+        guard trimmed.utf8.count <= 4096 else { return nil }
         // Copied from chat/markdown: "<example.com>" / "(example.com)"
         // is the URL inside the wrapping (JS parity); a trailing
         // comma/semicolon is sentence punctuation. No '[': [::1]

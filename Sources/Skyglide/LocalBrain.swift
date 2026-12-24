@@ -33,8 +33,7 @@ enum LocalBrain {
     /// Flavour is read from the original, so a custom-port Ollama
     /// (…:1234/api) stays Ollama after its suffix is stripped.
     static func normalized(_ raw: String) -> (root: String, ollama: Bool) {
-        var url = String(raw.prefix(500))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var url = Settings.trimmed(raw, cap: 500)
         if url.isEmpty { url = "http://127.0.0.1:11434" }
         // Pasted query/fragment broke root+path (…/?x/api/chat);
         // a bare host:port has no scheme for URLSession to use.
@@ -75,7 +74,13 @@ enum LocalBrain {
     static func toolName(_ raw: String) -> String {
         var out = ""
         var lastWasSep = true // also trims leading separators
-        for ch in String(raw.prefix(64)) {
+        // Separator flood filled the 64 cap before the tool name;
+        // scan past it (bounded), stop once the name is full.
+        var scanned = 0
+        for ch in raw {
+            scanned += 1
+            if scanned > 100_000 && out.isEmpty { break }
+            if out.count >= 64 { break }
             if ch == " " || ch == "-" || ch == "." || ch == "_" || ch == "\t" {
                 if !lastWasSep { out.append("_"); lastWasSep = true }
             } else if ch.isUppercase {
@@ -163,8 +168,7 @@ enum LocalBrain {
         let sayRaw = (object["say"] as? String)
             ?? sayNumber.map { "\($0)" }
             ?? (object["say"] == nil ? "" : contentText(object["say"]))
-        let say = String(sayRaw.prefix(2000))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let say = Settings.trimmed(sayRaw, cap: 2000)
         let doneText = (object["done"] as? String)?
             .trimmingCharacters(in: .whitespaces).lowercased()
         return Reply(say: String(say.prefix(1000)), tools: tools,
@@ -269,10 +273,8 @@ enum LocalBrain {
     /// "qwen2.5vl:latest" installed satisfies want "qwen2.5vl", and
     /// want with a tag satisfies the untagged name; case differs too.
     static func modelMatches(_ installed: String, want: String) -> Bool {
-        let a = String(installed.prefix(200))
-            .trimmingCharacters(in: .whitespaces).lowercased()
-        let b = String(want.prefix(200))
-            .trimmingCharacters(in: .whitespaces).lowercased()
+        let a = Settings.trimmed(installed, cap: 200).lowercased()
+        let b = Settings.trimmed(want, cap: 200).lowercased()
         guard !a.isEmpty, !b.isEmpty else { return false }
         return a == b || a.hasPrefix(b + ":") || b.hasPrefix(a + ":")
     }

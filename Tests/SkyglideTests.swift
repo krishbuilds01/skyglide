@@ -2899,3 +2899,71 @@ import Testing
             == "key0")
     }
 }
+
+@Suite struct Cont29Tests {
+    private func flood(_ n: Int, _ tail: String) -> String {
+        String(repeating: " ", count: n) + tail
+    }
+
+    @Test func filesBrowserKeysFloods() throws {
+        #expect(Files.url(flood(5000, "~/Downloads")).path
+            .hasSuffix("/Downloads"))
+        #expect(Files.flat(flood(600, "report.pdf")) == "report.pdf")
+        // Normal leading spaces in a name stay.
+        #expect(Files.flat("  report.pdf") == "  report.pdf")
+        #expect(Browser.webURL(flood(5000, "example.com"))
+            == "https://example.com")
+        // Over-long still refuses, never truncates into a URL.
+        #expect(Browser.webURL("example.com/"
+            + String(repeating: "a", count: 5000)) == nil)
+        #expect(try Keys.parse(flood(300, "cmd+shift+t"))
+            == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("cmd++ ") == Keys.parse("cmd++"))
+        // A lone space is still the space key.
+        #expect(try Keys.parse(" ").key == " ")
+    }
+
+    @Test func localBrainFloods() {
+        #expect(LocalBrain.normalized(
+            flood(600, "http://127.0.0.1:11434")).root
+            == "http://127.0.0.1:11434")
+        #expect(LocalBrain.toolName(
+            String(repeating: "_", count: 100) + "click_named")
+            == "click_named")
+        #expect(LocalBrain.modelMatches(
+            flood(300, "qwen2.5vl:latest"), want: "qwen2.5vl"))
+        let say = flood(3000, "Done")
+        #expect(LocalBrain.parse("{\"say\":\"\(say)\",\"done\":true}")?
+            .say == "Done")
+    }
+
+    @Test func matchTilingRouteFloods() {
+        let apps: [(plain: String, url: URL)] = [
+            ("chrome", URL(fileURLWithPath: "/Applications/Chrome.app")),
+        ]
+        #expect(Computer.match(flood(300, "Chrome"), in: apps)?
+            .lastPathComponent == "Chrome.app")
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        #expect(Tiling.regions(for: flood(200, "left"), in: area)
+            == Tiling.regions(for: "left", in: area))
+        #expect(Programmatic.route(flood(200, "wifi")) != nil)
+        #expect(TransitionCache.key(flood(200, "Chrome | Mail"))
+            == "Chrome | Mail")
+    }
+
+    @Test func confirmGateFloods() {
+        func call(_ name: String, _ args: [String: Any]) -> ToolCall {
+            ToolCall(id: "t", name: name, args: args)
+        }
+        // Leading floods dodged the confirm gate entirely.
+        #expect(Tiers.isMessagingApp(flood(100, "WhatsApp")))
+        #expect(Tiers.classify(call("hotkey",
+            ["keys": flood(200, "cmd+enter")])) == .confirm)
+        #expect(Tiers.classify(call("type",
+            ["text": flood(9000, "\nhello")]),
+            frontApp: "WhatsApp") == .confirm)
+        #expect(Tiers.classify(call("type",
+            ["text": flood(9000, "hello")]),
+            frontApp: "WhatsApp") == .reversible)
+    }
+}

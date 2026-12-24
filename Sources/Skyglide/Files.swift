@@ -21,7 +21,13 @@ enum Files {
         // One pass, every row forger: tab, other controls, line/
         // paragraph separators and bidi overrides also broke the
         // one-line list (two replacingOccurrences scans before).
-        let head = String(text.prefix(500))
+        // A leading flood filled the 500 cap with spaces and the
+        // name itself never showed; normal leading spaces stay.
+        var head = String(text.prefix(500))
+        if head.allSatisfy({ $0.isWhitespace }),
+           text.prefix(501).count > 500 {
+            head = Settings.trimmed(text, cap: 500)
+        }
         func forger(_ value: UInt32) -> Bool {
             value < 0x20 || value == 0x7F
                 || (0x2028...0x202E).contains(value)
@@ -46,8 +52,9 @@ enum Files {
     static func url(_ pathIn: String) -> URL {
         // "$HOME/Downloads" / "%USERPROFILE%\Downloads" is how shells and
         // the model write home (shared/files.js expand parity).
-        var path = String(pathIn.prefix(4096))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Trim, then cap: leading paste spaces pushed the path
+        // itself past 4096 and url() silently meant home.
+        var path = Settings.trimmed(pathIn, cap: 4096)
         // Quoted paths and file:// URLs are how the model copies them
         // out of Finder/Terminal; neither is a literal folder name.
         if path.count >= 2, let first = path.first, first == path.last,
@@ -108,8 +115,8 @@ enum Files {
     }
 
     static func find(_ nameIn: String, in pathIn: String) -> String {
-        let name = String(nameIn.prefix(500))
-        let path = String(pathIn.prefix(4096))
+        let name = Settings.trimmed(nameIn, cap: 500)
+        let path = Settings.trimmed(pathIn, cap: 4096)
         // Empty name contains-matches every file (JS find guards this).
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "error: find needs a name"

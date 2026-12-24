@@ -519,13 +519,13 @@ final class Computer {
 
     func pressSystemKey(_ name: String, times: Int) async throws {
         // "volume up" / "Volume-Up" like Linux/Windows system_key.
-        var norm = String(name.prefix(80)).lowercased()
+        var norm = Settings.trimmed(name, cap: 80).lowercased()
             .split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" })
             .joined(separator: "_")
         // "volumeup" / "vol up" / "play" like Linux/Windows system_key.
         norm = Self.systemKeyAliases[norm] ?? norm
         guard let key = Self.systemKeys[norm] else {
-            throw ActionError("Unknown key \"\(name.prefix(80))\"")
+            throw ActionError("Unknown key \"\(Settings.trimmed(name, cap: 80))\"")
         }
         let count = max(1, min(times, 16))
         for n in 0..<count {
@@ -721,8 +721,7 @@ final class Computer {
         // A book-length name lowercased/filtered whole per open_app.
         // Trim first: " Chrome.app " kept its suffix, plain() made
         // "chromeapp", and no installed name matched it.
-        let capped = String(name.prefix(200))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let capped = Settings.trimmed(name, cap: 200)
         var base = capped.lowercased().hasSuffix(".app") ? String(capped.dropLast(4)) : capped
         // "photos app", "chrome browser", "the chrome": the filler
         // word made plain() longer than any installed name. Only

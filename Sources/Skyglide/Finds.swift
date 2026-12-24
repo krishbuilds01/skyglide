@@ -324,7 +324,9 @@ enum Tiers {
 
     /// Whole-name match: "Mailbox" is not Mail, "Gmail" is not either.
     static func isMessagingApp(_ frontApp: String) -> Bool {
-        let app = Instant.clean(String(frontApp.prefix(80)))
+        // Leading flood read as no app: type+enter in WhatsApp
+        // slipped the confirm gate.
+        let app = Instant.clean(Settings.trimmed(frontApp, cap: 80))
         return messagingApps.contains(app)
             || messagingApps.contains { app.hasPrefix($0 + " ") }
     }
@@ -392,8 +394,10 @@ enum Tiers {
             let enters = Toolbox.flagValue(call.args["press_enter"])
             // A newline inside the typed text sends in a chat box
             // just like press_enter, gate or no flag.
+            // Whole text: a newline past 8192 spaces still sends.
+            // Byte scan, no copy; type text is tool-arg sized.
             let newline = (call.args["text"] as? String)?.utf8
-                .prefix(8192).contains { $0 == 10 || $0 == 13 } ?? false
+                .contains { $0 == 10 || $0 == 13 } ?? false
             return (enters || newline) && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
         case "hotkey", "press_key":
@@ -403,7 +407,7 @@ enum Tiers {
             // space-deleting match (no "+" left to split on).
             let rawKeys = (call.args["keys"] as? String)
                 ?? (call.args["key"] as? String) ?? ""
-            let parts = Set(Instant.clean(String(rawKeys.prefix(120)))
+            let parts = Set(Instant.clean(Settings.trimmed(rawKeys, cap: 120))
                 .split(whereSeparator: { "+ _-\t".contains($0) })
                 .map { part -> String in
                     switch part {
@@ -654,7 +658,8 @@ struct TransitionCache {
     }
 
     static func key(_ raw: String) -> String {
-        String(raw.prefix(160)).split(whereSeparator: { $0.isWhitespace })
+        Settings.trimmed(raw, cap: 160)
+            .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
     }
 
@@ -768,7 +773,7 @@ enum Programmatic {
     static func route(_ name: String) -> URL? {
         // "settings wifi" / "wifi-setting" / "screen-time" are
         // the same pane said the other way round.
-        var key = Instant.clean(String(name.prefix(120)))
+        var key = Instant.clean(Settings.trimmed(name, cap: 120))
             .replacingOccurrences(of: "-", with: " ")
         for tail in [" please", " pls"] where key.hasSuffix(tail) {
             key = String(key.dropLast(tail.count))

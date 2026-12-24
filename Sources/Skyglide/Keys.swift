@@ -128,7 +128,12 @@ enum Keys {
     /// Parses "cmd+shift+t", "enter" or "cmd++".
     static func parse(_ rawText: String) throws -> Combo {
         // A pasted book lowercased/split whole to throw Unknown key.
-        let text = String(rawText.prefix(200))
+        // Trim, then cap: leading spaces pushed the combo past 200.
+        // A lone space is the space key, not an empty combo.
+        let trimmedText = Settings.trimmed(rawText, cap: 200)
+        let head = rawText.prefix(100_001)
+        let text = trimmedText.isEmpty && head.contains(" ")
+            && head.allSatisfy({ $0.isWhitespace }) ? " " : trimmedText
         // One pass: split, strip, symbol-name and shifted-symbol
         // expansion used to build three intermediate arrays.
         // A lone capital is shift+letter ("A" typed "a" before);

@@ -8,8 +8,7 @@ enum Tiling {
     static func tile(layout: String, app name: String?) -> String {
         // Exact, then prefix, then contains. An empty name matched the
         // first running app (contains "" is true) and tiled that instead.
-        let wanted = String((name ?? "").prefix(200))
-            .trimmingCharacters(in: .whitespaces)
+        let wanted = Settings.trimmed(name ?? "", cap: 200)
         let wantedLower = wanted.lowercased()
         let running = NSWorkspace.shared.runningApplications
         let target = wanted.isEmpty ? NSWorkspace.shared.frontmostApplication
@@ -99,7 +98,7 @@ enum Tiling {
         // "left half of screen" / "top-left corner" (JS parity).
         // Normalised here, not only in tile(): "Top  Left" with a
         // double space or a tab was an unknown layout.
-        var layout = String(layoutIn.prefix(100)).lowercased()
+        var layout = Settings.trimmed(layoutIn, cap: 100).lowercased()
             .split(whereSeparator: { $0.isWhitespace || $0 == "_" || $0 == "-" })
             .joined(separator: "_")
         // Repeatedly: "top_left_corner_of_screen" carries two tails
