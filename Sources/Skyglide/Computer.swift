@@ -619,10 +619,10 @@ final class Computer {
             for entry in entries {
                 // One level down too: Adobe/Photoshop.app and friends
                 // were invisible to open_app. Extension case varies.
-                let candidates = entry.pathExtension.lowercased() == "app" ? [entry]
+                let candidates = Self.isApp(entry) ? [entry]
                     : ((try? FileManager.default.contentsOfDirectory(
                         at: entry, includingPropertiesForKeys: nil)) ?? [])
-                        .filter { $0.pathExtension.lowercased() == "app" }
+                        .filter { Self.isApp($0) }
                 for app in candidates {
                     let key = plain(app.deletingPathExtension().lastPathComponent)
                     if seen.insert(key).inserted { found.append((plain: key, url: app)) }
@@ -632,8 +632,30 @@ final class Computer {
         return found
     }
 
+    /// ".app" in any case, without lowercasing the extension of
+    /// every entry in every app folder on each rescan.
+    private static func isApp(_ url: URL) -> Bool {
+        let ext = url.pathExtension
+        return ext.count == 3
+            && ext.caseInsensitiveCompare("app") == .orderedSame
+    }
+
     static func plain(_ name: String) -> String {
-        name.lowercased().filter { $0.isLetter || $0.isNumber }
+        // ASCII fast path (most app names): one utf8 pass, no
+        // lowercased copy + grapheme filter (bench/cont9-mac.js).
+        if name.utf8.allSatisfy({ $0 < 128 }) {
+            var out = ""
+            out.reserveCapacity(name.utf8.count)
+            for byte in name.utf8 {
+                switch byte {
+                case 65...90: out.append(Character(UnicodeScalar(byte + 32)))
+                case 97...122, 48...57: out.append(Character(UnicodeScalar(byte)))
+                default: break
+                }
+            }
+            return out
+        }
+        return name.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
     /// Spoken/Windows names for Mac apps, built once not per open_app.

@@ -9,15 +9,19 @@ enum Files {
         return formatter
     }()
 
-    private static let homePrefixes = ["$HOME", "${HOME}", "%USERPROFILE%", "%HOME%"]
+    // (as written, lowercased) pairs: prefix.lowercased() ran per
+    // prefix per path expansion.
+    private static let homePrefixes = [("$HOME", "$home"),
+        ("${HOME}", "${home}"), ("%USERPROFILE%", "%userprofile%"),
+        ("%HOME%", "%home%")]
 
     static func url(_ path: String) -> URL {
         // "$HOME/Downloads" / "%USERPROFILE%\Downloads" is how shells and
         // the model write home (shared/files.js expand parity).
         var path = path
         let lowered = path.lowercased()
-        for prefix in homePrefixes {
-            if lowered.hasPrefix(prefix.lowercased()) {
+        for (prefix, loweredPrefix) in homePrefixes {
+            if lowered.hasPrefix(loweredPrefix) {
                 let rest = String(path.dropFirst(prefix.count))
                 if rest.isEmpty || rest.hasPrefix("/") || rest.hasPrefix("\\") {
                     path = "~" + rest.replacingOccurrences(of: "\\", with: "/")
@@ -117,45 +121,50 @@ enum Files {
         }
         let needleHasSlash = needle.contains("/")
         let rootInLibrary = root.path.contains("/Library")
+        // Hoisted: root.path + "/" was interpolated per walked file,
+        // and item.path / lastPathComponent recomputed up to 5 times.
+        let rootPrefix = root.path + "/"
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).
             seen += 1
             if seen > 20000 { capped = true; break }
             // Hidden folders are not descended unless asked (JS parity);
             // hidden files still match.
-            if !wantHidden, item.lastPathComponent.hasPrefix(".") {
+            let itemPath = item.path
+            let itemName = item.lastPathComponent
+            if !wantHidden, itemName.hasPrefix(".") {
                 var isDir: ObjCBool = false
-                if fm.fileExists(atPath: item.path, isDirectory: &isDir),
+                if fm.fileExists(atPath: itemPath, isDirectory: &isDir),
                    isDir.boolValue {
                     walk.skipDescendants(); continue
                 }
             }
             // Skip ~/Library on a home scan (huge), but not when the
             // user asked to search inside Library itself.
-            if !rootInLibrary, item.path.contains("/Library/") {
+            if !rootInLibrary, itemPath.contains("/Library/") {
                 walk.skipDescendants(); continue
             }
             // "sub/report" is a path fragment: match the path RELATIVE
             // to the root — absolute matching made "Downloads" or the
             // username hit every file and junk-cap at 50 (JS parity).
-            let rel = item.path.hasPrefix(root.path + "/")
-                ? String(item.path.dropFirst(root.path.count + 1))
-                : item.lastPathComponent
+            let rel = itemPath.hasPrefix(rootPrefix)
+                ? String(itemPath.dropFirst(rootPrefix.count))
+                : itemName
             // Folded once per item: folding is the expensive part of
             // the walk and ran up to four times per file.
-            let foldedName = fold(item.lastPathComponent)
+            let foldedName = fold(itemName)
             let foldedRel = needleHasSlash ? fold(rel) : ""
             // A file literally named "data[1].csv": the bracket glob
             // matched "data1" instead. Literal wins below (JS parity).
             if glob != nil, foldedName.contains(needle)
                 || (needleHasSlash && foldedRel.contains(needle)) {
-                literalHits.append(item.path)
+                literalHits.append(itemPath)
             } else if (glob != nil ? globHit(foldedName)
                 : foldedName.contains(needle)) ||
                 (needleHasSlash &&
                  (glob != nil ? globHit(foldedRel)
                   : foldedRel.contains(needle))) {
-                hits.append(item.path)
+                hits.append(itemPath)
             }
             if hits.count >= 50 || literalHits.count >= 50 { break }
         }

@@ -39,6 +39,48 @@ enum Instant {
         "hackerrank": "https://www.hackerrank.com",
         "geeksforgeeks": "https://www.geeksforgeeks.org",
         "gfg": "https://www.geeksforgeeks.org",
+        "pinterest": "https://www.pinterest.com",
+        "quora": "https://www.quora.com",
+        "medium": "https://medium.com",
+        "hackernews": "https://news.ycombinator.com",
+        "hn": "https://news.ycombinator.com",
+        "producthunt": "https://www.producthunt.com",
+        "dribbble": "https://dribbble.com",
+        "behance": "https://www.behance.net",
+        "replit": "https://replit.com",
+        "codepen": "https://codepen.io",
+        "vercel": "https://vercel.com",
+        "netlify": "https://app.netlify.com",
+        "supabase": "https://supabase.com",
+        "firebase": "https://console.firebase.google.com",
+        "mdn": "https://developer.mozilla.org",
+        "w3schools": "https://www.w3schools.com",
+        "coursera": "https://www.coursera.org",
+        "udemy": "https://www.udemy.com",
+        "duolingo": "https://www.duolingo.com",
+        "chess": "https://www.chess.com",
+        "lichess": "https://lichess.org",
+        "soundcloud": "https://soundcloud.com",
+        "vimeo": "https://vimeo.com",
+        "bing": "https://www.bing.com",
+        "duckduckgo": "https://duckduckgo.com",
+        "canva": "https://www.canva.com",
+        "blinkit": "https://blinkit.com",
+        "zepto": "https://www.zeptonow.com",
+        "meesho": "https://www.meesho.com",
+        "ajio": "https://www.ajio.com",
+        "irctc": "https://www.irctc.co.in",
+        "makemytrip": "https://www.makemytrip.com",
+        "naukri": "https://www.naukri.com",
+        "internshala": "https://internshala.com",
+        "unstop": "https://unstop.com",
+        "hackerearth": "https://www.hackerearth.com",
+        "atcoder": "https://atcoder.jp",
+        "codewars": "https://www.codewars.com",
+        "freecodecamp": "https://www.freecodecamp.org",
+        "zerodha": "https://kite.zerodha.com",
+        "groww": "https://groww.in",
+        "paytm": "https://paytm.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -48,6 +90,11 @@ enum Instant {
         "google docs": "https://docs.google.com",
         "whatsapp web": "https://web.whatsapp.com",
         "stack overflow": "https://stackoverflow.com",
+        "khan academy": "https://www.khanacademy.org",
+        "hacker news": "https://news.ycombinator.com",
+        "product hunt": "https://www.producthunt.com",
+        "free code camp": "https://www.freecodecamp.org",
+        "make my trip": "https://www.makemytrip.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -58,6 +105,12 @@ enum Instant {
         "store", "xcode", "android studio", "file explorer", "task manager",
         "control panel", "system settings", "app store", "play store",
         "vlc", "obs", "figma", "notion", "obsidian",
+        "brave", "arc", "opera", "vivaldi", "postman", "docker",
+        "vs code", "visual studio code", "intellij", "pycharm",
+        "webstorm", "preview", "textedit", "reminders", "messages",
+        "facetime", "keynote", "pages", "numbers", "garageband",
+        "imovie", "quicktime", "activity monitor", "disk utility",
+        "teams", "microsoft teams", "onenote", "freeform",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -180,16 +233,40 @@ enum Instant {
         "undo karo": ("hotkey", ["keys": "cmd+z"]),
         "redo karo": ("hotkey", ["keys": "cmd+shift+z"]),
         "page refresh karo": ("hotkey", ["keys": "cmd+r"]),
+        "find on page": ("hotkey", ["keys": "cmd+f"]),
+        "find in page": ("hotkey", ["keys": "cmd+f"]),
+        "mission control": ("hotkey", ["keys": "ctrl+up"]),
+        "show all windows": ("hotkey", ["keys": "ctrl+up"]),
+        "go to top": ("hotkey", ["keys": "cmd+up"]),
+        "go to bottom": ("hotkey", ["keys": "cmd+down"]),
+        "top of page": ("hotkey", ["keys": "cmd+up"]),
+        "bottom of page": ("hotkey", ["keys": "cmd+down"]),
+        "previous window": ("hotkey", ["keys": "cmd+shift+`"]),
+        "aage karo": ("go_forward", [:]),
+        "peeche karo": ("go_back", [:]),
+        "aawaz tez karo": ("system_key", ["key": "volume_up", "times": "2"]),
+        "aawaz dheere karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "brightness tez karo": ("system_key", ["key": "brightness_up", "times": "2"]),
+        "brightness dheere karo": ("system_key", ["key": "brightness_down", "times": "2"]),
+        "gaana aage karo": ("system_key", ["key": "next_track"]),
+        "gaana peeche karo": ("system_key", ["key": "previous_track"]),
+        "naya tab banao": ("hotkey", ["keys": "cmd+t"]),
+        "tab band": ("hotkey", ["keys": "cmd+w"]),
     ]
 
-    private static let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
-                   "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope",
-                   "mat", "nahi", "na", "kya", "kyun", "kaise", "kab", "kaun"]
-    /// "word " forms built once, not interpolated per segment check.
-    private static let blockedPrefixes = blocked.map { $0 + " " }
+    /// First words that block a segment (questions, negations, stops).
+    /// One first-word lookup, not 27 hasPrefix scans per segment per
+    /// partial (bench/cont9-mac.js). "do not" is the one two-word form.
+    private static let blockedFirst: Set<Substring> = ["don't", "dont",
+        "not", "never", "should", "what", "why", "how", "when", "where",
+        "who", "is", "are", "did", "stop", "wait", "no", "nope",
+        "mat", "nahi", "na", "kya", "kyun", "kaise", "kab", "kaun"]
 
     private static func isBlocked(_ seg: String) -> Bool {
-        blocked.contains(seg) || blockedPrefixes.contains(where: seg.hasPrefix)
+        if seg == "do not" || seg.hasPrefix("do not ") { return true }
+        let first = seg.firstIndex(of: " ")
+            .map { seg[..<$0] } ?? seg[...]
+        return blockedFirst.contains(first)
     }
     private static let commandStarts: Set<String> = ["open", "launch", "start", "go",
         "goto", "visit", "search", "google", "play", "scroll", "click",
@@ -212,6 +289,18 @@ enum Instant {
     private static let stopPhrases: Set<String> = ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
          "ruk jao", "ruk", "band karo", "bas karo", "ruko", "bas",
          "stop karo", "cancel karo", "ruk ja"]
+
+    private static let kholSuffixes = [" khol do", " kholo", " khol"]
+    private static let targetSuffixes = [" app", " website", " site", " page"]
+    private static let searchSites = ["youtube", "google"]
+    private static let chalaoSuffixes = [" chalao", " search karo", " lagao"]
+    private static let chalaoEndings = [" youtube pe chalao",
+                                        " youtube par chalao", " chalao"]
+    private static let stripList = ["hey skyglide ", "skyglide ", "please ",
+                                    "can you ", "could you ", "just "]
+    private static let dabaoSuffixes = [" pe click karo", " par click karo",
+                                        " click karo", " dabao", " dabado"]
+    private static let labelPrefixes = ["the ", "on the ", "on "]
 
     private static let domain = try! NSRegularExpression(
         pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
@@ -286,7 +375,7 @@ enum Instant {
                           key: "cmd:\(tool):\(mark)", label: seg)
         }
         // "youtube kholo" / "chrome khol do": verb last, same targets.
-        for suffix in [" khol do", " kholo", " khol"] where seg.hasSuffix(suffix) {
+        for suffix in kholSuffixes where seg.hasSuffix(suffix) {
             return segmentIntent(cleaned: "open " + String(seg.dropLast(suffix.count)),
                                  complete: complete, opened: opened)
         }
@@ -299,7 +388,7 @@ enum Instant {
         for verb in openVerbs where seg.hasPrefix(verb) {
             var target = String(seg.dropFirst(verb.count))
             if target.hasPrefix("the ") { target = String(target.dropFirst(4)) }
-            for suffix in [" app", " website", " site", " page"] where target.hasSuffix(suffix) {
+            for suffix in targetSuffixes where target.hasSuffix(suffix) {
                 target = String(target.dropLast(suffix.count))
             }
             if let url = sitePhrases[target] { return nav(url, target) }
@@ -318,7 +407,7 @@ enum Instant {
         for verb in searchVerbs where seg.hasPrefix(verb) {
             var query = String(seg.dropFirst(verb.count))
             var where_: String?
-            for site in ["youtube", "google"] where query.hasSuffix(" on \(site)") {
+            for site in searchSites where query.hasSuffix(" on \(site)") {
                 where_ = site
                 query = String(query.dropLast(site.count + 4))
             }
@@ -334,14 +423,14 @@ enum Instant {
         // Exact "gaana chalao" already fired as a command above.
         if seg.hasPrefix("youtube pe ") || seg.hasPrefix("youtube par ") {
             var query = String(seg.dropFirst(seg.hasPrefix("youtube pe ") ? 11 : 12))
-            for suffix in [" chalao", " search karo", " lagao"]
+            for suffix in chalaoSuffixes
             where query.hasSuffix(suffix) {
                 query = String(query.dropLast(suffix.count))
             }
             if !query.isEmpty { return search(query, "youtube") }
             return nil
         }
-        for suffix in [" youtube pe chalao", " youtube par chalao", " chalao"]
+        for suffix in chalaoEndings
         where seg.hasSuffix(suffix) {
             let query = String(seg.dropLast(suffix.count))
             if !query.isEmpty, !["gaana", "video", "music"].contains(query) {
@@ -429,8 +518,7 @@ enum Instant {
         var stripped = true
         while stripped {
             stripped = false
-            for prefix in ["hey skyglide ", "skyglide ", "please ", "can you ",
-                           "could you ", "just "] where seg.hasPrefix(prefix) {
+            for prefix in stripList where seg.hasPrefix(prefix) {
                 seg = String(seg.dropFirst(prefix.count)); stripped = true
             }
         }
@@ -468,8 +556,7 @@ enum Instant {
         }
         // Hinglish verb-last: "settings dabao", "save pe click karo".
         // Pre-move only, same as every clickCandidate.
-        for suffix in [" pe click karo", " par click karo", " click karo",
-                       " dabao", " dabado"]
+        for suffix in dabaoSuffixes
         where seg.hasSuffix(suffix) {
             return cleanLabel(String(seg.dropLast(suffix.count)))
         }
@@ -481,7 +568,7 @@ enum Instant {
 
     private static func cleanLabel(_ raw: String) -> String? {
         var label = raw
-        for prefix in ["the ", "on the ", "on "] where label.hasPrefix(prefix) {
+        for prefix in labelPrefixes where label.hasPrefix(prefix) {
             label = String(label.dropFirst(prefix.count))
         }
         var stripped = true

@@ -1478,6 +1478,77 @@ import Testing
         #expect(Instant.parseIntents("page refresh karo").first?.args["keys"] == "cmd+r")
     }
 
+    @Test func cont9SitesAppsCommands() {
+        #expect(Instant.parseIntents("open blinkit").first?.args["url"]
+            == "https://blinkit.com")
+        #expect(Instant.parseIntents("open hacker news").first?.args["url"]
+            == "https://news.ycombinator.com")
+        #expect(Instant.parseIntents("open khan academy").first?.args["url"]
+            == "https://www.khanacademy.org")
+        #expect(Instant.parseIntents("open brave").first?.tool == "open_app")
+        #expect(Instant.parseIntents("open vs code").first?.args["name"]
+            == "vs code")
+        #expect(Instant.parseIntents("open activity monitor").first?.tool
+            == "open_app")
+        #expect(Instant.parseIntents("find on page").first?.args["keys"]
+            == "cmd+f")
+        #expect(Instant.parseIntents("mission control").first?.args["keys"]
+            == "ctrl+up")
+        #expect(Instant.parseIntents("aawaz tez karo").first?.args["times"]
+            == "2")
+        #expect(Instant.parseIntents("gaana aage karo").first?.args["key"]
+            == "next_track")
+        #expect(Instant.parseIntents("peeche karo").first?.tool == "go_back")
+        // Blocked first-word parity: questions/negations never fire,
+        // lookalike first words still do.
+        #expect(Instant.parseIntents("do not open youtube").isEmpty)
+        #expect(Instant.parseIntents("don't scroll down").isEmpty)
+        #expect(Instant.parseIntents("kya youtube kholo").isEmpty)
+        #expect(Instant.parseIntents("nothing scroll down").isEmpty)
+        #expect(Instant.parseIntents("scroll down").first?.tool == "scroll")
+    }
+
+    @Test func cont9WebURLKeysFold() throws {
+        // Precompiled regexes, same answers as the per-call compiles.
+        #expect(Browser.webURL("example dot com slash search")
+            == "https://example.com/search")
+        #expect(Browser.webURL("example . com") == "https://example.com")
+        #expect(Browser.webURL("hello. world") == nil)
+        #expect(Browser.webURL("printer.local") == "http://printer.local")
+        #expect(Browser.webURL("[fe80::1]")?.hasPrefix("http://") == true)
+        #expect(try Keys.parse("cmd+underscore")
+            == Keys.parse("cmd+shift+-"))
+        #expect(try Keys.parse("cmd+plus") == Keys.parse("cmd++"))
+        #expect(try Keys.parse("+") == .init(modifiers: ["shift"], key: "="))
+        // Plural fold without the suffix array.
+        #expect(Toolbox.cacheKey("Classes") == "class")
+        #expect(Toolbox.cacheKey("Boxes") == "box")
+        #expect(Toolbox.cacheKey("Watches") == "watch")
+        #expect(Toolbox.cacheKey("Cases") == "case")
+        #expect(Toolbox.cacheKey("Houses") == "house")
+        #expect(Computer.plain("Google Chrome") == "googlechrome")
+        #expect(Computer.plain("VS Code") == "vscode")
+    }
+
+    @Test func cont9EndpointDangerousDiff() {
+        #expect(Endpoint.score("youtube kholo lekin") < 0.3)
+        #expect(Endpoint.score("gaana lagao") > 0.8)
+        #expect(Endpoint.score("scroll") == 0.55)
+        #expect(Tiers.isDangerous("Place order"))
+        #expect(Tiers.isDangerous("please pay now"))
+        #expect(!Tiers.isDangerous("Payment methods"))
+        #expect(CDPDiff.compress(old: ["A", "B"], new: ["A", "C"])
+            == ["+ C", "- B"])
+        #expect(CDPDiff.compress(old: ["A"], new: ["B", "C", "D", "E", "F"])
+            == nil)
+        #expect(Programmatic.route("focus") != nil)
+        #expect(Programmatic.route("storage settings") != nil)
+        #expect(Programmatic.route("do not disturb") != nil)
+        #expect(Schedules.parse("daily nine am") != nil)
+        #expect(Schedules.parse("every monday evening") != nil)
+        #expect(Schedules.parse("on mondays 6pm") != nil)
+    }
+
     @Test func cont8SettlingStillReacts() {
         func picture(_ shade: UInt8) -> [UInt8] { Array(repeating: shade, count: 48 * 30) }
         var settling = Settling(quiet: 0.25, limit: 0.7, before: picture(0))

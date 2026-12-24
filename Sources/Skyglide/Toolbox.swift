@@ -175,9 +175,16 @@ final class Toolbox {
                 if t.count <= 3 || Self.pluralKeep.contains(t)
                     || t.hasSuffix("ss") || t.hasSuffix("us")
                     || t.hasSuffix("is") { return t }
-                if ["sses", "xes", "zes", "ches", "shes"]
-                    .contains(where: { t.hasSuffix($0) }) {
-                    return String(t.dropLast(2))
+                // -sses/-xes/-zes/-ches/-shes all end "es" after a
+                // sibilant; the 5-entry array literal was built per
+                // word per label (bench/cont9-mac.js).
+                if t.hasSuffix("es") {
+                    let stem = t.dropLast(2)
+                    if stem.hasSuffix("ss") || stem.hasSuffix("x")
+                        || stem.hasSuffix("z") || stem.hasSuffix("ch")
+                        || stem.hasSuffix("sh") {
+                        return String(stem)
+                    }
                 }
                 return t.hasSuffix("s") ? String(t.dropLast()) : t
             }.joined(separator: " ")

@@ -28,11 +28,13 @@ enum Endpoint {
         "with", "on", "in", "at", "of", "my", "me", "um",
         "uh", "like", "so", "because", "if", "when", "after", "before",
         "aur", "phir", "toh", "ke", "ko", "se", "mein", "wala", "wali",
+        "lekin", "kyunki", "agar", "jab", "matlab", "bhi",
     ]
     private static let completeEndings: Set<String> = [
         "now", "please", "thanks", "ok", "okay", "done", "it", "that",
         "this", "there", "up", "down", "back", "again",
         "karo", "kholo", "chalao", "badhao", "jao", "do",
+        "lagao", "dabao", "banao", "dikhao",
     ]
 
     /// 0 = clearly mid-sentence, 1 = clearly finished.
@@ -48,8 +50,14 @@ enum Endpoint {
             .map { String(cleaned[cleaned.index(after: $0)...]) } ?? cleaned
         if dangling.contains(last) { return 0.1 }
         if completeEndings.contains(last) { return 0.85 }
-        if cleaned.filter({ $0 == " " }).count <= 1 { return 0.55 }
-        return 0.7
+        // Two words or fewer: stop counting at the second space
+        // instead of filtering the whole transcript.
+        var spaces = 0
+        for byte in cleaned.utf8 where byte == 32 {
+            spaces += 1
+            if spaces > 1 { break }
+        }
+        return spaces <= 1 ? 0.55 : 0.7
     }
 
     /// Mic-gate tail before audioStreamEnd flush. Was a flat 1.0 s.
@@ -266,10 +274,14 @@ enum Observation {
         for line in lines { buckets[rank(line)].append(line) }
         var kept: [String] = []
         var used = 0
-        for line in buckets[0] + buckets[1] + buckets[2] {
-            if used + line.count > budget, !kept.isEmpty { continue }
-            kept.append(line)
-            used += line.count + 1
+        // Nested buckets, not buckets[0]+[1]+[2]: the concatenation
+        // copied every line reference before the budget walk began.
+        for bucket in buckets {
+            for line in bucket {
+                if used + line.count > budget, !kept.isEmpty { continue }
+                kept.append(line)
+                used += line.count + 1
+            }
         }
         return (kept, lines.count - kept.count)
     }
@@ -315,10 +327,18 @@ enum CDPDiff {
     static func compress(old: [String], new: [String]) -> [String]? {
         guard !old.isEmpty, !new.isEmpty else { return nil }
         let oldSet = Set(old), newSet = Set(new)
-        let added = new.filter { !oldSet.contains($0) }
-        let gone = old.filter { !newSet.contains($0) }
-        guard added.count + gone.count <= max(4, new.count / 2) else { return nil }
-        return added.map { "+ \($0)" } + gone.map { "- \($0)" }
+        // Count first, build strings only for a diff worth sending:
+        // most reads churn too much and the + / - strings were built
+        // just to be thrown away.
+        var churn = 0
+        for label in new where !oldSet.contains(label) { churn += 1 }
+        for label in old where !newSet.contains(label) { churn += 1 }
+        guard churn <= max(4, new.count / 2) else { return nil }
+        var out: [String] = []
+        out.reserveCapacity(churn)
+        for label in new where !oldSet.contains(label) { out.append("+ \(label)") }
+        for label in old where !newSet.contains(label) { out.append("- \(label)") }
+        return out
     }
 }
 
@@ -385,6 +405,29 @@ enum Programmatic {
         "mic": "com.apple.settings.PrivacySecurity.extension",
         "microphone": "com.apple.settings.PrivacySecurity.extension",
         "camera": "com.apple.settings.PrivacySecurity.extension",
+        "focus": "com.apple.Focus-Settings.extension",
+        "do not disturb": "com.apple.Focus-Settings.extension",
+        "dnd": "com.apple.Focus-Settings.extension",
+        "screen time": "com.apple.Screen-Time-Settings.extension",
+        "screentime": "com.apple.Screen-Time-Settings.extension",
+        "vpn": "com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension",
+        "network": "com.apple.Network-Settings.extension",
+        "printers": "com.apple.Print-Scan-Settings.extension",
+        "printer": "com.apple.Print-Scan-Settings.extension",
+        "mouse": "com.apple.Mouse-Settings.extension",
+        "accessibility settings": "com.apple.settings.PrivacySecurity.extension",
+        "lock screen": "com.apple.Lock-Screen-Settings.extension",
+        "screen saver": "com.apple.Wallpaper-Settings.extension",
+        "screensaver": "com.apple.Wallpaper-Settings.extension",
+        "apple id": "com.apple.systempreferences.AppleIDSettings",
+        "icloud": "com.apple.systempreferences.AppleIDSettings",
+        "date and time": "com.apple.Date-Time-Settings.extension",
+        "language": "com.apple.Localization-Settings.extension",
+        "sharing": "com.apple.Sharing-Settings.extension",
+        "storage": "com.apple.settings.Storage",
+        "airdrop": "com.apple.AirDrop-Handoff-Settings.extension",
+        "handoff": "com.apple.AirDrop-Handoff-Settings.extension",
+        "hotspot": "com.apple.wifi-settings-extension",
     ]
 
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.

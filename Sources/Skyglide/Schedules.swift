@@ -16,6 +16,28 @@ enum Schedules {
 
     private struct Store: Codable { var entries: [Entry] }
 
+    // Formatters built once: ISO8601DateFormatter()/DateFormatter()
+    // were rebuilt per load row, per list row and per due check.
+    private static let isoFormatter = ISO8601DateFormatter()
+    private static let stampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
+    // Parse tables built once, not dictionary literals per parse
+    // (load() parses every stored spec on every check).
+    private static let wordNums = ["one": "1", "two": "2", "three": "3",
+        "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+        "nine": "9", "ten": "10", "eleven": "11", "twelve": "12"]
+    private static let pluralDays = ["sundays": "sunday",
+        "mondays": "monday", "tuesdays": "tuesday",
+        "wednesdays": "wednesday", "thursdays": "thursday",
+        "fridays": "friday", "saturdays": "saturday"]
+    private static let daypartTime = ["morning": "9:00am",
+        "mornings": "9:00am", "afternoon": "2:00pm",
+        "afternoons": "2:00pm", "evening": "6:00pm",
+        "evenings": "6:00pm", "night": "9:00pm", "nights": "9:00pm"]
+
     private static var file: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".skyglide-schedules-mac.json")
@@ -35,7 +57,7 @@ enum Schedules {
             // Drop corrupt rows like JS: a bad spec/nextAt sat in list()
             // forever and cancel was the only way out.
             guard !e.name.isEmpty, parse(e.spec) != nil,
-                  ISO8601DateFormatter().date(from: e.nextAt) != nil,
+                  isoFormatter.date(from: e.nextAt) != nil,
                   seen.insert(e.name).inserted else { return nil }
             return e
         }
@@ -112,19 +134,11 @@ enum Schedules {
             parts = ["last", "day", "of", "month", parts[2]]
         }
         // "in two hours" / "daily nine am" / "mondays 9am" (JS parity).
-        let wordNums = ["one": "1", "two": "2", "three": "3", "four": "4",
-                        "five": "5", "six": "6", "seven": "7", "eight": "8",
-                        "nine": "9", "ten": "10", "eleven": "11",
-                        "twelve": "12"]
-        let pluralDays = ["sundays": "sunday", "mondays": "monday",
-                          "tuesdays": "tuesday", "wednesdays": "wednesday",
-                          "thursdays": "thursday", "fridays": "friday",
-                          "saturdays": "saturday"]
         // "on mondays 6pm": plural day is weekly, not a one-shot.
-        if parts.count >= 3, parts[0] == "on", pluralDays[parts[1]] != nil {
+        if parts.count >= 3, parts[0] == "on", Self.pluralDays[parts[1]] != nil {
             parts[0] = "weekly"
         }
-        parts = parts.map { wordNums[$0] ?? pluralDays[$0] ?? $0 }
+        parts = parts.map { Self.wordNums[$0] ?? Self.pluralDays[$0] ?? $0 }
         if parts.first == "annually" || parts.first == "annual" {
             parts[0] = "yearly" // "annually dec 25 9am" (JS parity)
         }
@@ -201,10 +215,7 @@ enum Schedules {
             parts.removeFirst()
         }
         // "every friday evening" / "monday evening": weekly daypart.
-        let daypartTime = ["morning": "9:00am", "mornings": "9:00am",
-                           "afternoon": "2:00pm", "afternoons": "2:00pm",
-                           "evening": "6:00pm", "evenings": "6:00pm",
-                           "night": "9:00pm", "nights": "9:00pm"]
+        let daypartTime = Self.daypartTime
         if let when = parts.last.flatMap({ daypartTime[$0] }) {
             if parts.count == 2, dayNames.contains(parts[0]) {
                 parts = ["weekly", parts[0], when]
@@ -301,10 +312,7 @@ enum Schedules {
         }
         // "tomorrow morning" / "every evening" / "weekday mornings":
         // morning 9, afternoon 2, evening 6, night 9 (JS parity).
-        let daypart = ["morning": "9:00am", "mornings": "9:00am",
-                       "afternoon": "2:00pm", "afternoons": "2:00pm",
-                       "evening": "6:00pm", "evenings": "6:00pm",
-                       "night": "9:00pm", "nights": "9:00pm"]
+        let daypart = Self.daypartTime
         if parts.count == 2, let when = daypart[parts[1]],
            ["tomorrow", "daily", "weekday", "weekdays",
             "weekend", "weekends"].contains(parts[0]) {
@@ -863,10 +871,8 @@ enum Schedules {
     /// nextAt is stored ISO/UTC; show local time or "daily 09:00" reads
     /// back as 03:30 to a user in IST (shared/schedule.js localStamp).
     static func localStamp(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.string(from: date)
+        guard let date = isoFormatter.date(from: iso) else { return iso }
+        return stampFormatter.string(from: date)
     }
 
     static func add(name: String, spec: String, now: Date = Date()) -> String {
@@ -879,7 +885,7 @@ enum Schedules {
         }
         let entry = Entry(name: Routines.key(name),
                           spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),
-                          nextAt: ISO8601DateFormatter().string(from: next))
+                          nextAt: isoFormatter.string(from: next))
         var entries = load().filter { $0.name != entry.name }
         entries.append(entry)
         save(entries)
@@ -912,14 +918,16 @@ enum Schedules {
         var fired: [Entry] = []
         var kept: [Entry] = []
         for var entry in load() {
-            guard let next = ISO8601DateFormatter().date(from: entry.nextAt),
-                  parse(entry.spec) != nil else { continue }
+            // Parsed once: due() used to parse every spec twice,
+            // once to validate and again to reschedule.
+            guard let next = isoFormatter.date(from: entry.nextAt),
+                  let parsed = parse(entry.spec) else { continue }
             if next > now {
                 kept.append(entry)
                 continue
             }
             fired.append(entry)
-            if let parsed = parse(entry.spec) {
+            do {
                 if case .once = parsed { continue }
                 if case .tomorrow = parsed { continue }
                 if case .tonight = parsed { continue }
@@ -927,7 +935,7 @@ enum Schedules {
                 if case .onceDate = parsed { continue }
                 if case .onceIn = parsed { continue }
                 if let next = nextRun(parsed, after: now) {
-                    entry.nextAt = ISO8601DateFormatter().string(from: next)
+                    entry.nextAt = isoFormatter.string(from: next)
                     kept.append(entry)
                 }
             }

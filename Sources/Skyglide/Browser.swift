@@ -128,6 +128,42 @@ enum Browser {
         "digital", "email", "group", "life", "photography", "agency",
         "ai", "io", "co", "me", "tv", "gg", "fm", "cc", "in"]
 
+    // webURL patterns, compiled once: String.range/replacingOccurrences
+    // with .regularExpression recompiled every pattern on every call,
+    // and one spoken URL paid for up to ten compiles (bench/cont9-mac.js).
+    private static func regex(_ pattern: String,
+                              _ options: NSRegularExpression.Options = [])
+        -> NSRegularExpression {
+        try! NSRegularExpression(pattern: pattern, options: options)
+    }
+    private static let spokenDotRe = regex("\\s+dot\\s+", .caseInsensitive)
+    private static let spokenSlashRe = regex("\\s+slash\\s+", .caseInsensitive)
+    private static let dotSpaceAfterRe = regex("\\s*\\.\\s+")
+    private static let dotSpaceBeforeRe = regex("\\s+\\.\\s*")
+    private static let backslashRe =
+        regex("^([A-Za-z][A-Za-z0-9+.-]*://)?[^/?#@\\\\]+\\\\(?![@])")
+    private static let schemeRe = regex("^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])")
+    private static let httpRe = regex("^https?://", .caseInsensitive)
+    private static let bareV6Re = regex("^([0-9a-fA-F:.]+?)([/?#].*)?$")
+    private static let loopbackRe = regex("^::1(:[0-9]+)?([/?#].*)?$")
+    private static let localRe = regex("^(localhost|127(\\.\\d+){1,3}|0x7f[0-9a-f]*|0177(\\.\\d+){1,3}|10(\\.\\d+){1,3}|192\\.168(\\.\\d+){1,2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d+){1,2}|0(\\.0){0,3}|\\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\\.\\d+\\.\\d+\\.\\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\\]]*|fe[89ab][0-9a-f]:[^\\]]*)\\]|([a-z0-9-]+\\.)*localhost\\.?|[a-z0-9_-]+(\\.[a-z0-9_-]+)*\\.(local|lan|home|internal|intranet|corp|localdomain|home\\.arpa)\\.?)([:/?#]|$)",
+                                       .caseInsensitive)
+    private static let ulaRe = regex("^f[cd][0-9a-f]{2}:")
+    private static let linkLocalRe = regex("^fe[89ab][0-9a-f]:")
+
+    private static func matches(_ re: NSRegularExpression,
+                                _ text: String) -> Bool {
+        re.firstMatch(in: text,
+                      range: NSRange(text.startIndex..., in: text)) != nil
+    }
+    private static func replacing(_ re: NSRegularExpression,
+                                  in text: String, with template: String)
+        -> String {
+        re.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text),
+            withTemplate: template)
+    }
+
     static func webURL(_ text: String) -> String? {
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Copied from chat/markdown: "<example.com>" / "(example.com)"
@@ -146,23 +182,17 @@ enum Browser {
         // search" / "example . com" (JS parity). Spaced dots only
         // when the tail is a real TLD, or "hello. world" is a host.
         if trimmed.contains(where: { $0.isWhitespace }) {
-            let spoken = trimmed
-                .replacingOccurrences(of: "\\s+dot\\s+", with: ".",
-                                      options: [.regularExpression, .caseInsensitive])
-                .replacingOccurrences(of: "\\s+slash\\s+", with: "/",
-                                      options: [.regularExpression, .caseInsensitive])
-            let collapsed = spoken
-                .replacingOccurrences(of: "\\s*\\.\\s+", with: ".",
-                                      options: .regularExpression)
-                .replacingOccurrences(of: "\\s+\\.\\s*", with: ".",
-                                      options: .regularExpression)
+            let spoken = replacing(Self.spokenSlashRe,
+                in: replacing(Self.spokenDotRe, in: trimmed, with: "."),
+                with: "/")
+            let collapsed = replacing(Self.dotSpaceBeforeRe,
+                in: replacing(Self.dotSpaceAfterRe, in: spoken, with: "."),
+                with: ".")
             let host = collapsed.split(whereSeparator: { "/?#".contains($0) })
                 .first.map(String.init) ?? ""
             let tld = host.split(separator: ".").last.map(String.init)?
                 .lowercased() ?? ""
-            let spokenDot = trimmed.range(
-                of: "\\s+dot\\s+",
-                options: [.regularExpression, .caseInsensitive]) != nil
+            let spokenDot = matches(Self.spokenDotRe, trimmed)
             let realTld = tld.count == 2 || Self.spokenTLDs.contains(tld)
             if !host.contains(where: { $0.isWhitespace }),
                host.contains("."), spokenDot ? tld.count >= 2 : realTld {
@@ -181,8 +211,7 @@ enum Browser {
         // "example.com\path" is a Windows-typed URL (JS parity);
         // a leading \\ above is a UNC share, never a web page.
         if trimmed.contains("\\"),
-           trimmed.range(of: "^([A-Za-z][A-Za-z0-9+.-]*://)?[^/?#@\\\\]+\\\\(?![@])",
-                         options: .regularExpression) == nil { return nil }
+           !matches(Self.backslashRe, trimmed) { return nil }
         trimmed = trimmed.replacingOccurrences(of: "\\", with: "/")
         // "/path" / "https:///path" has no host: URL() invents host
         // "path" and opens a site nobody named (webUrl parity).
@@ -195,37 +224,32 @@ enum Browser {
             return nil
         }
         // "localhost:3000" is host:port, not a scheme (shared/perf.js webUrl).
-        let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])",
-                                      options: .regularExpression) != nil
-        if hasScheme,
-           trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
-            return nil
-        }
+        let hasScheme = matches(Self.schemeRe, trimmed)
+        if hasScheme, !matches(Self.httpRe, trimmed) { return nil }
         // Bare IPv6 ("fe80::1", "2606:4700::6810:85e5") has colons but
         // no scheme: bracket it or the scheme check refuses a real host.
-        if let v6 = trimmed.range(of: "^([0-9a-fA-F:.]+?)([/?#].*)?$",
-                                  options: .regularExpression) {
-            let host = String(trimmed[v6])
+        if let v6 = Self.bareV6Re.firstMatch(
+            in: trimmed,
+            range: NSRange(trimmed.startIndex..., in: trimmed)),
+           let v6Range = Range(v6.range, in: trimmed) {
+            let host = String(trimmed[v6Range])
                 .components(separatedBy: CharacterSet(charactersIn: "/?#"))
                 .first ?? ""
             // "::1:3000" is loopback+port, handled below, not a host.
             if (host.contains("::") || host.filter({ $0 == ":" }).count == 7),
-               trimmed.range(of: "^::1(:[0-9]+)?([/?#].*)?$",
-                             options: .regularExpression) == nil {
+               !matches(Self.loopbackRe, trimmed) {
                 return webURL("[" + host + "]" + String(trimmed.dropFirst(host.count)))
             }
         }
         // Bare IPv6 loopback: "::1" / "::1:3000" is a local dev server.
-        if trimmed.range(of: "^::1(:[0-9]+)?([/?#].*)?$",
-                         options: .regularExpression) != nil {
+        if matches(Self.loopbackRe, trimmed) {
             return webURL("[::1]" + String(trimmed.dropFirst(3)))
         }
         let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
         // A local dev server is http: https://localhost:3000 fails TLS.
         // LAN/mDNS hosts too (router/NAS), shared/perf.js parity.
-        let local = bare.range(of: "^(localhost|127(\\.\\d+){1,3}|0x7f[0-9a-f]*|0177(\\.\\d+){1,3}|10(\\.\\d+){1,3}|192\\.168(\\.\\d+){1,2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d+){1,2}|0(\\.0){0,3}|\\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\\.\\d+\\.\\d+\\.\\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\\]]*|fe[89ab][0-9a-f]:[^\\]]*)\\]|([a-z0-9-]+\\.)*localhost\\.?|[a-z0-9_-]+(\\.[a-z0-9_-]+)*\\.(local|lan|home|internal|intranet|corp|localdomain|home\\.arpa)\\.?)([:/?#]|$)",
-                               options: [.regularExpression, .caseInsensitive]) != nil
-        var full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
+        let local = matches(Self.localRe, bare)
+        var full = matches(Self.httpRe, trimmed)
             ? trimmed : (local ? "http://" : "https://") + bare
         // Embedded credentials would land in history summaries and logs.
         guard let url = URL(string: full), let host = url.host, !host.isEmpty,
@@ -276,8 +300,8 @@ enum Browser {
             // [0:0:0:0:0:0:0:1] and [::ffff:192.168.1.1] are private.
             let h6 = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
             var priv6 = h6 == "::1" || h6 == "::"
-                || h6.range(of: "^f[cd][0-9a-f]{2}:", options: .regularExpression) != nil
-                || h6.range(of: "^fe[89ab][0-9a-f]:", options: .regularExpression) != nil
+                || matches(Self.ulaRe, h6)
+                || matches(Self.linkLocalRe, h6)
             if h6.hasPrefix("::ffff:") {
                 let tail = h6.dropFirst(7).split(separator: ":")
                 if tail.count == 2, let first = UInt32(tail[0], radix: 16) {

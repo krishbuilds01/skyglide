@@ -100,15 +100,10 @@ enum Keys {
         var key: String?
     }
 
-    /// Parses "cmd+shift+t", "enter" or "cmd++".
-    static func parse(_ text: String) throws -> Combo {
-        var names = text.lowercased().split(separator: "+", omittingEmptySubsequences: true)
-            .map { $0.count == 1 ? String($0) : $0.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "_", with: "") }
-        // "+" itself is shift+= on a US layout.
-        if text == "+" || text.hasSuffix("++") { names.append("plus") }
-        // Symbol names people say ("cmd+underscore"): names arrive with
-        // spaces/underscores stripped, so keys here have neither.
-        let symbolNames = ["underscore": "_", "tilde": "~", "pipe": "|",
+    // Symbol names people say ("cmd+underscore"): names arrive with
+    // spaces/underscores stripped, so keys here have neither. Built
+    // once, not a 34-entry dictionary literal per parse.
+    private static let symbolNames = ["underscore": "_", "tilde": "~", "pipe": "|",
             "colon": ":", "quote": "\"", "doublequote": "\"",
             "singlequote": "'", "less": "<", "greater": ">",
             "question": "?", "exclaim": "!", "exclamation": "!",
@@ -119,15 +114,32 @@ enum Keys {
             "leftbrace": "{", "rightbrace": "}",
             "leftbracket": "[", "rightbracket": "]",
             "dot": ".", "fullstop": ".", "hyphen": "-", "dash": "-"]
-        names = names.map { symbolNames[$0] ?? $0 }
-        // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1): they
-        // used to throw Unknown key while "+" alone already expanded.
-        names = names.flatMap { name -> [String] in
-            if name == "plus" { return ["shift", "="] }
-            if name.count == 1, let base = shifted[Character(name)] {
-                return ["shift", base]
+
+    /// Parses "cmd+shift+t", "enter" or "cmd++".
+    static func parse(_ text: String) throws -> Combo {
+        // One pass: split, strip, symbol-name and shifted-symbol
+        // expansion used to build three intermediate arrays.
+        var names: [String] = []
+        for raw in text.lowercased()
+            .split(separator: "+", omittingEmptySubsequences: true) {
+            var name = raw.count == 1 ? String(raw)
+                : raw.replacingOccurrences(of: " ", with: "")
+                    .replacingOccurrences(of: "_", with: "")
+            name = symbolNames[name] ?? name
+            // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1):
+            // they used to throw Unknown key while "+" expanded.
+            if name == "plus" {
+                names.append("shift"); names.append("=")
+            } else if name.count == 1,
+                      let base = shifted[Character(name)] {
+                names.append("shift"); names.append(base)
+            } else {
+                names.append(aliases[name] ?? name)
             }
-            return [aliases[name] ?? name]
+        }
+        // "+" itself is shift+= on a US layout.
+        if text == "+" || text.hasSuffix("++") {
+            names.append("shift"); names.append("=")
         }
         var combo = Combo()
         for name in names {
