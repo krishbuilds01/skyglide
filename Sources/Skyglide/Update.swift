@@ -66,7 +66,9 @@ extension Update {
                                    progress: @escaping (String) -> Void = { _ in }) async -> Bool {
         // The banner already knows the tag: re-checking could fail
         // offline and refuse an install the user just approved.
-        guard let tag = knownTag ?? await newer() else { return false }
+        var tag = knownTag
+        if tag == nil { tag = await newer() }
+        guard let tag else { return false }
         let version = String(tag.dropFirst())
         // Releases carry one DMG per chip; download the one for this Mac.
         #if arch(arm64)
