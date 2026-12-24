@@ -222,7 +222,12 @@ enum Schedules {
         "tahajuud": "night", "fajarrr": "morning",
         "zuharrr": "afternoon", "asarrr": "afternoon",
         "eshaaa": "night", "maghribbb": "evening",
-        "sehriii": "morning", "iftariii": "evening"]
+        "sehriii": "morning", "iftariii": "evening",
+        // Sehriiii/iftariiii/fajarrrr, said plainly.
+        "tahajuuud": "night", "fajarrrr": "morning",
+        "zuharrrr": "afternoon", "asarrrr": "afternoon",
+        "eshaaaa": "night", "maghribbbb": "evening",
+        "sehriiii": "morning", "iftariiii": "evening"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -292,7 +297,11 @@ enum Schedules {
         // Somwaaraa/jummawaaraa, said plainly.
         "somwaaraa", "mangalwaaraa", "budhwaaraa",
         "guruwaaraa", "shukrawaaraa", "shaniwaaraa",
-        "raviwaaraa", "jummawaaraa", "peerwaaraa"]
+        "raviwaaraa", "jummawaaraa", "peerwaaraa",
+        // Somwaaraaa/jummawaaraaa, said plainly.
+        "somwaaraaa", "mangalwaaraaa", "budhwaaraaa",
+        "guruwaaraaa", "shukrawaaraaa", "shaniwaaraaa",
+        "raviwaaraaa", "jummawaaraaa", "peerwaaraaa"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -349,7 +358,10 @@ enum Schedules {
         "peerwaara": 2,
         "somwaaraa": 2, "mangalwaaraa": 3, "budhwaaraa": 4,
         "guruwaaraa": 5, "shukrawaaraa": 6, "shaniwaaraa": 7,
-        "raviwaaraa": 1, "jummawaaraa": 6, "peerwaaraa": 2]
+        "raviwaaraa": 1, "jummawaaraa": 6, "peerwaaraa": 2,
+        "somwaaraaa": 2, "mangalwaaraaa": 3, "budhwaaraaa": 4,
+        "guruwaaraaa": 5, "shukrawaaraaa": 6, "shaniwaaraaa": 7,
+        "raviwaaraaa": 1, "jummawaaraaa": 6, "peerwaaraaa": 2]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
@@ -383,7 +395,9 @@ enum Schedules {
         "janawari": 1, "farawari": 2,
         "maarchh": 3, "maii": 5,
         "janawarii": 1, "farawarii": 2,
-        "maarchhi": 3, "maiii": 5]
+        "maarchhi": 3, "maiii": 5,
+        "janawariii": 1, "farawariii": 2,
+        "maarchhii": 3, "maiiii": 5]
     private static let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30,
                                  31, 30, 31]
     private static let nthMap = ["first": 1, "1st": 1, "second": 2,
