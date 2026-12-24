@@ -3,6 +3,8 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, global
 const { spawn } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { createPs } = require('./ps');
+const os = require('os');
+const { isNewer, pickWindowsAsset, updateScript } = require('./util');
 
 let panel, overlay, tray, bar, overlayTimer;
 // Paid once per PowerShell process, not once per click.
@@ -84,9 +86,9 @@ async function tool(name, a) {
       // clipboard is put back afterwards.
       const saved = clipboard.readText();
       const keys = (a.clear_first ? '^a' : '') + '^v' + (a.press_enter ? '{ENTER}' : '');
-      const r = await ps(`Set-Clipboard -Value '${esc(a.text)}'; Start-Sleep -m 15; ` +
+      const r = await ps(`Set-Clipboard -Value '${esc(a.text ?? '')}'; Start-Sleep -m 15; ` +
         `[System.Windows.Forms.SendKeys]::SendWait('${keys}')`);
-      setTimeout(() => { if (clipboard.readText() === a.text) clipboard.writeText(saved); }, 500);
+      setTimeout(() => { if (clipboard.readText() === String(a.text ?? '')) clipboard.writeText(saved); }, 500);
       return done(r, 'typed');
     }
     case 'hotkey': case 'press_key': {
@@ -111,10 +113,19 @@ async function tool(name, a) {
       const r = await ps(tileScript(String(a.layout || 'quadrants').toLowerCase(), String(a.app || '')));
       return r.startsWith('error:') ? r : (r || 'tiled');
     }
-    case 'open_app':
-      spawn('cmd', ['/c', 'start', '', String(a.name)], { detached: true, windowsHide: true }).on('error', () => {});
-      return 'opening ' + a.name;
+    case 'open_app': {
+      const name = String(a.name || '').trim();
+      if (!name) return 'error: no app name given';
+      const alias = { 'google chrome': 'chrome', edge: 'msedge', 'microsoft edge': 'msedge',
+        word: 'winword', powerpoint: 'powerpnt', 'file explorer': 'explorer',
+        vscode: 'code', 'visual studio code': 'code' }[name.toLowerCase()] || name;
+      const r = await ps(`Start-Process '${esc(alias)}'`);
+      return r.startsWith('error:')
+        ? 'error: could not open "' + name + '" — try its exe name, or navigate for web apps'
+        : 'opening ' + name;
+    }
     case 'navigate': {
+      if (!String(a.url || '').trim()) return 'error: no URL given';
       if (/^[a-z][a-z0-9+.-]*:/i.test(a.url) && !/^https?:\/\//i.test(a.url)) {
         return 'error: only http and https links can be opened';
       }
@@ -137,7 +148,7 @@ async function tool(name, a) {
     }
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
-    case 'set_clipboard': clipboard.writeText(String(a.text)); return 'Copied';
+    case 'set_clipboard': clipboard.writeText(String(a.text ?? '')); return 'Copied';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
     case 'save_routine': case 'get_routine': case 'list_routines': {
@@ -183,13 +194,16 @@ function cdpRun(url, expr) {
     cdpWs = new WebSocket(url);
     cdpWs.onopen = send;
     cdpWs.onmessage = (m) => {
-      const j = JSON.parse(m.data); const p = cdpPending.get(j.id);
+      let j; try { j = JSON.parse(m.data); } catch { return; }
+      const p = cdpPending.get(j.id);
       if (p) { cdpPending.delete(j.id); clearTimeout(p.bail); p.resolve(j.result?.result?.value ?? 'done'); }
     };
-    cdpWs.onerror = () => {
+    const failAll = () => {
       for (const p of cdpPending.values()) { clearTimeout(p.bail); p.resolve('error: browser error'); }
       cdpPending.clear();
     };
+    cdpWs.onerror = failAll;
+    cdpWs.onclose = failAll;
   });
 }
 
@@ -252,12 +266,20 @@ async function browser(name, a) {
     if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
     a = { ...a, url };
   }
-  const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list')).json(); } catch { return null; } };
+  const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list', { signal: AbortSignal.timeout(1500) })).json(); } catch { return null; } };
   let targets = await list();
   if (!targets) {
-    spawn('cmd', ['/c', 'start', 'chrome', '--remote-debugging-port=9222',
-      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'], { detached: true, windowsHide: true }).on('error', () => {});
-    for (let i = 0; i < 20 && !targets; i++) { await new Promise((r) => setTimeout(r, 500)); targets = await list(); }
+    const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
+    const exe = roots.flatMap((r) => [
+      path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    ]).find((f) => fs.existsSync(f)) || 'chrome';
+    let spawnFailed = false;
+    spawn(exe, ['--remote-debugging-port=9222',
+      '--user-data-dir=' + path.join(app.getPath('home'), '.skyglide-chrome'), '--no-first-run'],
+      { detached: true, windowsHide: true }).on('error', () => { spawnFailed = true; });
+    for (let i = 0; i < 20 && !targets && !spawnFailed; i++) { await new Promise((r) => setTimeout(r, 500)); targets = await list(); }
+    if (spawnFailed && !targets) return 'error: Chrome or Edge not found on this PC';
   }
   const page = targets?.find((t) => t.type === 'page');
   if (!page) return 'error: Chrome did not open';
@@ -474,10 +496,12 @@ async function observe(forceShot, actedName) {
     }
   }
   // click_named cache: unique labels only, replaced per observe, like Mac.
-  const counts = {};
-  for (const c of controls) counts[c.label.toLowerCase()] = (counts[c.label.toLowerCase()] || 0) + 1;
-  controlCache = new Map(controls.filter((c) => counts[c.label.toLowerCase()] === 1)
-    .map((c) => [c.label.toLowerCase(), { ...c, at: Date.now() }]));
+  if (!forceShot) {
+    const counts = {};
+    for (const c of controls) counts[c.label.toLowerCase()] = (counts[c.label.toLowerCase()] || 0) + 1;
+    controlCache = new Map(controls.filter((c) => counts[c.label.toLowerCase()] === 1)
+      .map((c) => [c.label.toLowerCase(), { ...c, at: Date.now() }]));
+  }
   const fingerprint = controls.map((c) => c.label + c.x + ',' + c.y).join(';');
   const changed = fingerprint !== lastFingerprint;
   if (controls.length) lastFingerprint = fingerprint;
@@ -513,6 +537,38 @@ ipcMain.handle('tool', async (_, name, args) => {
 });
 ipcMain.handle('shot', async () => (await screenshot())?.shot || null);
 ipcMain.handle('version', () => app.getVersion());
+ipcMain.handle('update-install', async () => {
+  const releases = 'https://github.com/krishbuilds01/skyglide/releases/latest';
+  const fallback = (reason) => { shell.openExternal(releases); return { ok: false, opened: true, reason }; };
+  // electron-builder portable sets this to the EXE the user launched;
+  // process.execPath is the extracted copy in temp, never swap that.
+  const target = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!target) return fallback('not running the portable EXE, download the new one');
+  try {
+    const r = await fetch('https://api.github.com/repos/krishbuilds01/skyglide/releases/latest',
+      { headers: { 'User-Agent': 'Skyglide' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return fallback('release check failed (' + r.status + ')');
+    const rel = await r.json();
+    if (!isNewer(rel.tag_name, app.getVersion())) return { ok: false, reason: 'already on the latest version' };
+    const asset = pickWindowsAsset(rel.assets, process.arch);
+    if (!asset) return fallback('no Windows EXE in ' + rel.tag_name + ' yet');
+    const dl = await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(600000) });
+    if (!dl.ok || !dl.body) return fallback('download failed (' + dl.status + ')');
+    const downloaded = path.join(os.tmpdir(), 'Skyglide-update-' + rel.tag_name + '.exe');
+    const { pipeline } = require('stream/promises');
+    const { Readable } = require('stream');
+    await pipeline(Readable.fromWeb(dl.body), fs.createWriteStream(downloaded));
+    if (asset.size && fs.statSync(downloaded).size !== asset.size)
+      return fallback('download was incomplete, try again');
+    const helper = path.join(os.tmpdir(), 'skyglide-update.ps1');
+    fs.writeFileSync(helper, updateScript({ pid: process.pid, downloaded, target }));
+    spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper],
+      { detached: true, windowsHide: true }).unref();
+    app.quitting = true;
+    setTimeout(() => app.quit(), 400);
+    return { ok: true };
+  } catch (e) { return fallback('update failed: ' + e.message); }
+});
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
 // Gemini key encrypted at rest (DPAPI on Windows, keyring on Linux), never
 // plaintext localStorage. No keyring -> 'plain:' file, mode 600, still out
@@ -543,12 +599,13 @@ process.on('uncaughtException', (e) => {
   try { dialog.showErrorBox('Skyglide hit a problem', String(e.message || e)); } catch {}
 });
 app.whenReady().then(() => {
-  panel = new BrowserWindow({ width: 340, height: 560, frame: false, transparent: true, resizable: false, show: false,
+  const d = screen.getPrimaryDisplay().workArea;
+  const panelH = Math.min(740, d.height);
+  panel = new BrowserWindow({ width: 340, height: panelH, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   panel.loadFile(path.join(__dirname, 'panel.html'));
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
-  const d = screen.getPrimaryDisplay().workArea;
-  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - 580));
+  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - panelH - 20));
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
@@ -582,6 +639,13 @@ ipcMain.on('hide-bar', () => { if (bar && !bar.isDestroyed()) bar.hide(); });
 ipcMain.on('command', (_, text) => {
   if (bar && !bar.isDestroyed()) bar.hide();
   if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
+});
+ipcMain.on('panel-fit', (_, h) => {
+  if (!panel || panel.isDestroyed()) return;
+  const wa = screen.getPrimaryDisplay().workArea;
+  const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
+  panel.setSize(340, height);
+  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 360), Math.max(wa.y, wa.y + wa.height - height - 20));
 });
 ipcMain.on('speed', (_, mode) => {
   speedSide = mode === 'deliberate' ? 1280 : mode === 'fast' ? 896 : 1024;

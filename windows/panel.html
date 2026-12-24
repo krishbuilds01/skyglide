@@ -14,7 +14,7 @@ h1{font-size:15px;font-weight:600;margin:0;letter-spacing:-.2px}.sub{color:var(-
 button{-webkit-app-region:no-drag;border:0;cursor:pointer;font-weight:600}
 .primary{width:100%;padding:10px;border-radius:9px;background:var(--accent);
  color:#fff;font-size:14px;margin:8px 0 10px}
-input[type=password]{-webkit-app-region:no-drag;width:100%;padding:10px 12px;border-radius:9px;
+input[type=password],input[type=text]{-webkit-app-region:no-drag;width:100%;padding:10px 12px;border-radius:9px;
  border:.5px solid var(--line);margin:10px 0 8px;background:var(--field);color:var(--text);outline:none}
 .row{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:9px 0}
 .row+.row{border-top:.5px solid var(--line)}
@@ -34,7 +34,17 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 <div class="sub"><span class="dot" id="dot"></span><span id="status">Disconnected — mic off</span></div></div></div>
 <div class="card"><input id="key" type="password" placeholder="Free Gemini API key">
 <div style="font-size:12px;opacity:.7;margin-bottom:10px">Free key from <a id="aistudio">aistudio.google.com/apikey</a> — no billing.</div>
-<button class="primary" id="connect">Connect</button></div>
+<button class="primary" id="connect">Connect</button>
+<div class="row"><span class="lab"><span class="ico" style="background:#34c759">⬢</span><span>Brain<small id="brainName">Voice</small></span></span>
+<select id="provider" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px;max-width:170px">
+<option value="gemini">Gemini Live (voice)</option>
+<option value="local">Local LLM (typed)</option>
+<option value="hybrid">Hybrid: Gemini voice + local typed</option></select></div>
+<div id="localFields" style="display:none">
+<input id="localUrl" type="text" placeholder="http://127.0.0.1:11434">
+<input id="localModel" type="text" placeholder="qwen2.5vl (vision model)">
+<div style="font-size:12px;opacity:.7;margin-bottom:10px">Local = Ollama or any OpenAI-compatible server on your machine. Nothing is downloaded by Skyglide; a vision model (qwen2.5vl, llama3.2-vision) sees the screen, a text model works blind. Typed commands only — voice stays Gemini.</div>
+</div></div>
 <div class="card"><div class="row"><span class="lab"><span class="ico" style="background:#0ea5a4">♪</span><span>Voice replies<small>Speaks its answers</small></span></span><input id="voice" type="checkbox"></div>
 <div class="row"><span class="lab"><span style="margin-left:42px">Voice</span></span><span style="display:flex;gap:8px;align-items:center"><select id="voiceName" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px">
 <option value="Charon">Sage · Smart</option><option value="Orus">Stone · Calm</option>
@@ -67,11 +77,18 @@ const keyReady=ipcRenderer.invoke('key-get').then(async saved=>{
 $('key').addEventListener('change',async()=>{
  await ipcRenderer.invoke('key-set',$('key').value.trim());
  paintPreview();prefetchPreviews();});
-$('voiceName').value=localStorage.voiceName||'Charon';
+if(['Charon','Orus','Puck','Kore','Aoede','Zephyr'].includes(localStorage.voiceName))$('voiceName').value=localStorage.voiceName;
 $('voiceName').onchange=()=>{localStorage.voiceName=$('voiceName').value;};
 // Voice preview: fetched once per voice, saved forever, prefetched in the
 // background so previews feel prebuilt and play instantly.
-async function fetchPreview(name){
+const previewJobs={};
+function fetchPreview(name){
+ // One in-flight fetch per voice: prefetch + a click used to race two
+ // parallel TTS calls into the free-tier rate limit.
+ if(!previewJobs[name])previewJobs[name]=fetchPreviewRetry(name).finally(()=>delete previewJobs[name]);
+ return previewJobs[name];
+}
+async function fetchPreviewRetry(name){
  // Retry: parallel TTS calls hit the free-tier rate limit and some
  // voices never loaded. One at a time, up to 3 tries.
  for(let attempt=0;attempt<3;attempt++){
@@ -113,7 +130,7 @@ $('preview').onclick=async()=>{
 // Cursor colour swatches: light colours, black is the dark one, white default.
 const CURSORS={white:'#ffffff',black:'#111111',blue:'#7cc4ff',green:'#7ee2a8',red:'#ff9a9a',lavender:'#c9b8ff'};
 function paintSwatches(){
- const current=localStorage.cursorColor||'white';
+ const current=CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'white';
  $('cursorName').textContent=current[0].toUpperCase()+current.slice(1);
  $('swatches').innerHTML=Object.entries(CURSORS).map(([name,hex])=>
   `<button data-c="${name}" title="${name}" style="width:18px;height:18px;border-radius:50%;background:${hex};cursor:pointer;padding:0;border:${name===current?'2.5px solid var(--accent)':'1px solid rgba(128,128,128,.45)'}"></button>`).join('');
@@ -124,7 +141,7 @@ function paintSwatches(){
 // Speed modes: settle waits scale, screenshot size follows in main.
 function speedScale(){const m=localStorage.speed||'balanced';
  return m==='deliberate'?2.2:m==='fast'?0.45:1;}
-$('speed').value=localStorage.speed||'balanced';
+$('speed').value=['deliberate','balanced','fast'].includes(localStorage.speed)?localStorage.speed:'balanced';
 $('speedName').textContent=$('speed').value[0].toUpperCase()+$('speed').value.slice(1);
 ipcRenderer.send('speed',$('speed').value);
 $('speed').onchange=()=>{localStorage.speed=$('speed').value;
@@ -132,7 +149,7 @@ $('speed').onchange=()=>{localStorage.speed=$('speed').value;
  ipcRenderer.send('speed',$('speed').value);};
 ipcRenderer.on('stop',()=>{if(connected)disconnect();});
 paintSwatches();
-ipcRenderer.send('cursor-color',localStorage.cursorColor||'white');
+ipcRenderer.send('cursor-color',CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'white');
 let prefetching=false;
 async function prefetchPreviews(){
  if(prefetching||!$('key').value.trim())return;
@@ -145,14 +162,23 @@ async function prefetchPreviews(){
 ipcRenderer.invoke('version').then(v=>$('ver').textContent='v'+v);
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
 $('updates').onclick=async()=>{
+ $('updates').textContent='Checking…';
  try{
   const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',
    {method:'HEAD',signal:AbortSignal.timeout(8000)});
   const tag=r.url.split('/').pop();const cur='v'+await ipcRenderer.invoke('version');
-  if(tag!==cur)ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
-  else $('updates').textContent='Up to date';
+  if(tag===cur){$('updates').textContent='Up to date';}
+  else{
+   // One tap: main downloads the new portable EXE, swaps it over this
+   // file after exit and relaunches; any failure opens the releases page.
+   $('updates').textContent='Downloading '+tag+'…';
+   const res=await ipcRenderer.invoke('update-install');
+   if(res&&res.ok){$('updates').textContent='Restarting…';return;}
+   $('updates').textContent=res&&res.opened?'Opened releases page':'Up to date';
+   setStatus('Update: '+(res&&res.reason||'could not auto-install'));
+  }
  }catch{$('updates').textContent='Check failed';}
- setTimeout(()=>{$('updates').textContent='Updates';},2500);};
+ setTimeout(()=>{$('updates').textContent='Updates';},4000);};
 // Wake word is opt-in (it keeps the mic listening while disconnected), like Mac.
 $('voice').checked=localStorage.voice!=='0';$('screen').checked=localStorage.screen!=='0';
 $('voice').onchange=()=>localStorage.voice=$('voice').checked?'1':'0';
@@ -161,7 +187,9 @@ $('wake').checked=localStorage.wake==='1';
 if($('wake').checked){ipcRenderer.send('wake',true);setStatus('Listening for "Hey Skyglide"');}
 $('wake').onchange=()=>{localStorage.wake=$('wake').checked?'1':'0';ipcRenderer.send('wake',$('wake').checked);
  if(!connected)setStatus($('wake').checked?'Listening for "Hey Skyglide"':'Disconnected — mic off');};
-ipcRenderer.on('wake',()=>{if(!connected)connect();});
+ipcRenderer.on('wake',()=>{if(connected)return;
+ if($('provider').value==='local')return setStatus('Local ready — Alt+Shift+Space, type a task',true);
+ connect();});
 ipcRenderer.on('wake-unavailable',()=>{$('wake').checked=false;localStorage.wake='0';
  if(!connected)setStatus('Wake word unavailable here — use Connect');});
 
@@ -300,4 +328,102 @@ ipcRenderer.on('command',(_,text)=>{
  if(connected&&ws&&ws.readyState===1)return sendText(text);
  pendingText=text;connect();
 });
+// --- Local LLM hybrid ---
+// Gemini Live = voice. Local = typed commands to an Ollama / OpenAI-compatible
+// server on this machine, screenshot in, tool JSON out, observe loop.
+// Hybrid = both: talk to Gemini, type for the local model (fast, offline,
+// no quota). No model is bundled or downloaded by Skyglide.
+const {parseLocalReply,isOllama}=require('./util.js');
+// Local fields make the panel taller; main resizes to fit (clamped to screen).
+function fitPanel(){ipcRenderer.send('panel-fit',document.querySelector('.panel').offsetHeight+20);}
+if(['gemini','local','hybrid'].includes(localStorage.provider))$('provider').value=localStorage.provider;
+$('localUrl').value=localStorage.localUrl||'http://127.0.0.1:11434';
+$('localModel').value=localStorage.localModel||'qwen2.5vl';
+function paintProvider(){
+ const p=$('provider').value;
+ localStorage.provider=p;
+ $('localFields').style.display=p==='gemini'?'none':'block';
+ $('brainName').textContent=p==='gemini'?'Voice':p==='local'?'Typed':'Voice + typed';
+ fitPanel();
+}
+$('provider').onchange=paintProvider;paintProvider();
+$('localUrl').onchange=()=>localStorage.localUrl=$('localUrl').value.trim();
+$('localModel').onchange=()=>localStorage.localModel=$('localModel').value.trim();
+let localBusy=false,localStop=false,localAbort=null;
+async function localChat(messages,shot){
+ const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'');
+ const model=$('localModel').value.trim()||'qwen2.5vl';
+ if(isOllama(base)){
+  const msgs=messages.map((m,i)=>i===messages.length-1&&shot?{...m,images:[shot]}:m);
+  const r=await fetch(base.replace(/\/api$/,'')+'/api/chat',{method:'POST',
+   signal:AbortSignal.any([localAbort.signal,AbortSignal.timeout(120000)]),
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({model,messages:msgs,stream:false,format:'json'})});
+  if(!r.ok)throw new Error('local server '+r.status);
+  return (await r.json()).message?.content||'';
+ }
+ const msgs=messages.map((m,i)=>i===messages.length-1&&shot
+  ?{role:m.role,content:[{type:'text',text:m.content},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+shot}}]}:m);
+ const r=await fetch(base+'/v1/chat/completions',{method:'POST',
+  signal:AbortSignal.any([localAbort.signal,AbortSignal.timeout(120000)]),
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({model,messages:msgs})});
+ if(!r.ok)throw new Error('local server '+r.status);
+ return (await r.json()).choices?.[0]?.message?.content||'';
+}
+const LOCAL_PROMPT='You are Skyglide, controlling this Windows PC. Coordinates 0-999 across the screenshot, top-left origin. Reply ONLY with JSON: {"say":"short status","tools":[{"name":"click","args":{"x":500,"y":500}}],"done":false}. Tools: '+TOOLS.map(t=>t[0]+'('+t[2].join(',')+')').join(', ')+'. Keyboard and browser tools first, pixel clicks last. Batch predictable steps. Before sending/paying/deleting use confirm and only proceed if approved. Never type passwords or codes. Set done:true with no tools when the task is finished or impossible, say why briefly.';
+async function runLocal(task){
+ if(localBusy)return setStatus('Local model busy — Esc stops it');
+ localBusy=true;localStop=false;localAbort=new AbortController();ipcRenderer.send('state',true);
+ setStatus('Local model working…',true);
+ const messages=[{role:'system',content:LOCAL_PROMPT},{role:'user',content:task}];
+ try{
+  for(let step=0;step<12&&!localStop;step++){
+   const obs=await ipcRenderer.invoke('observe',{});
+   if(obs.text)messages.push({role:'user',content:obs.text});
+   const reply=parseLocalReply(await localChat(messages,obs.shot));
+   if(!reply){setStatus('Local model gave no usable JSON — try a vision model');break;}
+   if(reply.say&&$('screen').checked)ipcRenderer.send('caption',reply.say);
+   messages.push({role:'assistant',content:JSON.stringify(reply)});
+   if(reply.done||!reply.tools.length){setStatus(reply.say||'Done');break;}
+   const results=[];
+   for(const t of reply.tools){
+    if(localStop)break;
+    results.push(t.name+': '+await ipcRenderer.invoke('tool',t.name,t.args||{}));
+   }
+   await new Promise(r=>setTimeout(r,250*speedScale()));
+   messages.push({role:'user',content:'Results: '+results.join(' | ')+'. Next JSON only.'});
+   if(step===11)setStatus('Stopped after 12 steps');
+  }
+ }catch(e){if(!localStop)setStatus('Local failed: '+e.message+' — is Ollama running?');}
+ localBusy=false;ipcRenderer.send('state',connected);
+ // Keep the done/error status the loop set; only Esc needs its own line.
+ if(localStop&&!connected)setStatus('Stopped — mic off');
+}
+const geminiConnect=connect;
+$('connect').onclick=async()=>{
+ const p=$('provider').value;
+ if(p==='local'){
+  if(localBusy){stopLocal();return;} // abort the fetch too, like Esc
+  setStatus('Checking local server…');
+  try{
+   const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'');
+   const r=await fetch(isOllama(base)?base.replace(/\/api$/,'')+'/api/tags':base+'/v1/models',{signal:AbortSignal.timeout(5000)});
+   setStatus(r.ok?'Local ready — Alt+Shift+Space, type a task':'Local server answered '+r.status,r.ok);
+  }catch{setStatus('No local server — start Ollama first');}
+  return;
+ }
+ if(connected)disconnect();else geminiConnect();
+};
+ipcRenderer.removeAllListeners('command');
+ipcRenderer.on('command',(_,text)=>{
+ const p=$('provider').value;
+ if(p==='local'||p==='hybrid')return runLocal(text);
+ if(connected&&ws&&ws.readyState===1)return sendText(text);
+ pendingText=text;connect();
+});
+function stopLocal(){localStop=true;localAbort?.abort();}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')stopLocal();});
+ipcRenderer.on('stop',stopLocal);
+fitPanel();
 </script></body></html>

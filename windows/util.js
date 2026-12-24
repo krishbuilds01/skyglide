@@ -1,0 +1,63 @@
+// Pure helpers for Skyglide Windows, kept separate so they can be
+// unit-tested without Electron. Mirrors linux/tools.js where they overlap.
+
+// Parse one local-model reply into {say, tools, done}. Models wrap JSON in
+// prose or code fences; take the outermost {...} and validate tool shapes.
+function parseLocalReply(text) {
+  const start = String(text || '').indexOf('{'), end = String(text || '').lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let j; try { j = JSON.parse(String(text).slice(start, end + 1)); } catch { return null; }
+  const tools = Array.isArray(j.tools) ? j.tools
+    .filter((t) => t && typeof t.name === 'string')
+    .map((t) => ({ name: t.name, args: (t.args && typeof t.args === 'object') ? t.args : {} })) : [];
+  return { say: typeof j.say === 'string' ? j.say : '', tools, done: !!j.done };
+}
+
+// Ollama speaks /api/chat; everything else is OpenAI-compatible. A custom
+// Ollama port works by ending the URL in /api.
+const isOllama = (base) => String(base || '').includes('11434') || String(base || '').endsWith('/api');
+
+// "v1.7.1" -> [1,7,1], anything unparseable -> null.
+function parseVersion(v) {
+  const m = String(v || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  return m ? [+m[1], +m[2], +m[3]] : null;
+}
+function isNewer(tag, current) {
+  const a = parseVersion(tag), b = parseVersion(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+
+// The portable EXE for this machine's arch from a GitHub release's assets.
+// Release files are Skyglide-Windows-<version>-<arch>.exe (x64 / ia32).
+function pickWindowsAsset(assets, arch) {
+  const want = arch === 'ia32' ? 'ia32' : 'x64';
+  return (assets || []).find((a) =>
+    new RegExp(`^Skyglide-Windows-.*-${want}\\.exe$`, 'i').test(a.name || '') &&
+    /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//.test(a.browser_download_url || '')) || null;
+}
+
+const psQuote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+
+// Helper that runs after Skyglide exits: wait for the old process (and the
+// portable wrapper holding the EXE file) to let go, swap in the downloaded
+// EXE over the portable file the user launched, relaunch it, clean up.
+function updateScript({ pid, downloaded, target }) {
+  return [
+    `$pidToWait = ${Number(pid) || 0}`,
+    `try { Wait-Process -Id $pidToWait -Timeout 30 -ErrorAction Stop } catch {}`,
+    `$src = ${psQuote(downloaded)}; $dst = ${psQuote(target)}`,
+    `$ok = $false`,
+    `for ($i = 0; $i -lt 40 -and -not $ok; $i++) {`,
+    `  try { Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop; $ok = $true }`,
+    `  catch { Start-Sleep -Milliseconds 500 }`,
+    `}`,
+    `if ($ok) { Start-Process -FilePath $dst }`,
+    `Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue`,
+    `Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue`,
+    ``,
+  ].join('\r\n');
+}
+
+module.exports = { parseLocalReply, isOllama, parseVersion, isNewer, pickWindowsAsset, updateScript };
