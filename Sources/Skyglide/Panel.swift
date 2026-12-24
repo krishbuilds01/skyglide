@@ -113,6 +113,7 @@ struct PanelView: View {
     @State private var screenText = Settings.screenText
     @State private var voice = Settings.voice
     @State private var showsVoices = false
+    @State private var previewing: Voice?
     @State private var wakeWord = Settings.wakeWord
     @State private var update: String?
     @State private var showUpdate = false
@@ -341,14 +342,34 @@ struct PanelView: View {
             }
             VStack(spacing: 0) {
                 ForEach(Voice.allCases, id: \.self) { option in
-                    DrawerRow { voice = option } label: {
+                    HStack(spacing: 6) {
                         Text(option.title)
                         Text(option.character).font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
+                        Button {
+                            previewing = option
+                            Task { await VoicePreview.play(option); previewing = nil }
+                        } label: {
+                            Image(systemName: previewing == option ? "speaker.wave.2.fill" : "play.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Brand.teal)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Preview \(option.title)")
                         if option == voice {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.teal)
+                                .frame(width: 14)
+                        } else {
+                            Color.clear.frame(width: 14, height: 1)
                         }
                     }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 7)
+                    .frame(maxWidth: .infinity, minHeight: 26)
+                    .contentShape(Rectangle())
+                    .onTapGesture { voice = option }
+                    .padding(.leading, 42)
+                    .padding(.trailing, 4)
                     .accessibilityAddTraits(option == voice ? .isSelected : [])
                 }
             }

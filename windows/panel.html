@@ -36,6 +36,11 @@ a{color:var(--accent);cursor:pointer}#ver{color:var(--sub);font-size:12px}
 <div style="font-size:12px;opacity:.7;margin-bottom:10px">Free key from <a id="aistudio">aistudio.google.com/apikey</a> — no billing.</div>
 <button class="primary" id="connect">Connect</button></div>
 <div class="card"><div class="row"><span class="lab"><span class="ico" style="background:#0ea5a4">♪</span><span>Voice replies<small>Speaks its answers</small></span></span><input id="voice" type="checkbox"></div>
+<div class="row"><span class="lab"><span style="margin-left:42px">Voice</span></span><span style="display:flex;gap:8px;align-items:center"><select id="voiceName" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px">
+<option value="Charon">Sage · Smart</option><option value="Orus">Stone · Calm</option>
+<option value="Puck">Joy · Happy</option><option value="Kore">Atlas · Strong</option>
+<option value="Aoede">Melody · Light</option><option value="Zephyr">Sunny · Bright</option></select>
+<button id="preview" title="Preview voice" style="background:none;border:0;color:var(--accent);font-size:20px;cursor:pointer;padding:0">▶</button></span></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#0a3fd6">T</span><span>Screen text<small>Answers written on screen</small></span></span><input id="screen" type="checkbox"></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#1a6cff">〰</span><span>"Hey Skyglide"<small>Uses mic while disconnected</small></span></span><input id="wake" type="checkbox"></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#04165c">⌨</span><span>Shortcut<small>Floating type box</small></span></span><b>Alt+Shift+Space</b></div>
@@ -46,6 +51,28 @@ a{color:var(--accent);cursor:pointer}#ver{color:var(--sub);font-size:12px}
 const {ipcRenderer}=require('electron');
 const $=id=>document.getElementById(id);
 $('key').value=localStorage.key||'';
+$('voiceName').value=localStorage.voiceName||'Charon';
+$('voiceName').onchange=()=>{localStorage.voiceName=$('voiceName').value;};
+// Voice preview: short sample in the picked Gemini voice, cached per voice.
+const previewCache={};
+$('preview').onclick=async()=>{
+ const name=$('voiceName').value,key=$('key').value.trim();
+ if(!key)return setStatus('Paste your free key first');
+ $('preview').textContent='…';
+ try{
+  if(!previewCache[name]){
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+key,
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+     contents:[{parts:[{text:"Hi, I'm Skyglide. Just talk, and I'll do it."}]}],
+     generationConfig:{responseModalities:['AUDIO'],
+      speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}}})});
+   const j=await r.json();
+   previewCache[name]=j.candidates[0].content.parts[0].inlineData.data;
+  }
+  play(previewCache[name]);
+ }catch{setStatus('Preview failed — check key');}
+ $('preview').textContent='▶';
+};
 ipcRenderer.invoke('version').then(v=>$('ver').textContent='v'+v);
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
 $('updates').onclick=async()=>{const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',{method:'HEAD'});
@@ -109,7 +136,7 @@ async function connect(){
  ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+key);
  ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/gemini-4-live',
   generationConfig:{responseModalities:['AUDIO'],mediaResolution:'MEDIA_RESOLUTION_HIGH',
-   speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},
+   speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:localStorage.voiceName||'Charon'}}}},
   outputAudioTranscription:{},systemInstruction:{parts:[{text:PROMPT}]},tools:[{functionDeclarations:decl}],
   sessionResumption:resumeHandle?{handle:resumeHandle}:{},
   realtimeInputConfig:{automaticActivityDetection:{startOfSpeechSensitivity:'START_SENSITIVITY_LOW',endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',silenceDurationMs:500}},
