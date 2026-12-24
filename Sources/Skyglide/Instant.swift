@@ -125,6 +125,22 @@ enum Instant {
         // Said plainly, were not in the table at all.
         "snapchat": "https://www.snapchat.com",
         "threads": "https://www.threads.net",
+        // Indian daily sites, said plainly, not in the table.
+        "cricbuzz": "https://www.cricbuzz.com",
+        "espncricinfo": "https://www.espncricinfo.com",
+        "gaana": "https://gaana.com",
+        "jiosaavn": "https://www.jiosaavn.com",
+        "saavn": "https://www.jiosaavn.com",
+        "mxplayer": "https://www.mxplayer.in",
+        "unacademy": "https://unacademy.com",
+        "moneycontrol": "https://www.moneycontrol.com",
+        "ndtv": "https://www.ndtv.com",
+        "aajtak": "https://www.aajtak.in",
+        "timesofindia": "https://timesofindia.indiatimes.com",
+        "inshorts": "https://inshorts.com",
+        "wynk": "https://wynk.in",
+        "edx": "https://www.edx.org",
+        "nptel": "https://nptel.ac.in",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -193,6 +209,8 @@ enum Instant {
         "dropbox", "google drive app", "adobe photoshop", "photoshop",
         "illustrator", "premiere pro", "after effects", "lightroom",
         "whats app", "power point",
+        "launchpad", "system preferences", "voice memos", "find my",
+        "shortcuts", "books", "news", "stocks", "libreoffice", "gimp",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -447,6 +465,38 @@ enum Instant {
         "scroll kar neeche": ("scroll", ["direction": "down"]),
         "scroll kar upar": ("scroll", ["direction": "up"]),
         "find kar": ("hotkey", ["keys": "cmd+f"]),
+        // Chhota spelling, kar-do forms, upar/neeche volume and
+        // thoda/zyada scroll, said plainly all day.
+        "chhota karo": ("hotkey", ["keys": "cmd+-"]),
+        "screen chhota karo": ("hotkey", ["keys": "cmd+-"]),
+        "font chhota karo": ("hotkey", ["keys": "cmd+-"]),
+        "bada kar do": ("hotkey", ["keys": "cmd+="]),
+        "chota kar do": ("hotkey", ["keys": "cmd+-"]),
+        "chhota kar do": ("hotkey", ["keys": "cmd+-"]),
+        "awaz upar karo": ("system_key", ["key": "volume_up", "times": "2"]),
+        "awaz neeche karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "aawaz upar karo": ("system_key", ["key": "volume_up", "times": "2"]),
+        "aawaz neeche karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "volume upar karo": ("system_key", ["key": "volume_up", "times": "2"]),
+        "volume neeche karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "brightness upar karo": ("system_key", ["key": "brightness_up", "times": "2"]),
+        "brightness neeche karo": ("system_key", ["key": "brightness_down", "times": "2"]),
+        "thoda scroll karo": ("scroll", ["direction": "down", "amount": "300"]),
+        "thoda neeche scroll karo": ("scroll", ["direction": "down", "amount": "300"]),
+        "thoda upar scroll karo": ("scroll", ["direction": "up", "amount": "300"]),
+        "scroll down thoda": ("scroll", ["direction": "down", "amount": "300"]),
+        "scroll up thoda": ("scroll", ["direction": "up", "amount": "300"]),
+        "zyada scroll karo": ("scroll", ["direction": "down", "amount": "1200"]),
+        "zyada neeche scroll karo": ("scroll", ["direction": "down", "amount": "1200"]),
+        "zyada upar scroll karo": ("scroll", ["direction": "up", "amount": "1200"]),
+        "tab naya kholo": ("hotkey", ["keys": "cmd+t"]),
+        "history dikhao": ("hotkey", ["keys": "cmd+y"]),
+        "downloads dikhao": ("hotkey", ["keys": "cmd+shift+j"]),
+        "screenshot le lo": ("save_screenshot", [:]),
+        "minimize karo": ("hotkey", ["keys": "cmd+m"]),
+        "video pause karo": ("system_key", ["key": "play_pause"]),
+        "music pause karo": ("system_key", ["key": "play_pause"]),
+        "gaana aage badhao": ("system_key", ["key": "next_track"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -505,7 +555,11 @@ enum Instant {
     private static let chalaoEndings = [" youtube pe chalao",
                                         " youtube par chalao", " chalao"]
     private static let stripList = ["hey skyglide ", "skyglide ", "please ",
-                                    "can you ", "could you ", "just "]
+                                    "can you ", "could you ", "just ",
+                                    // "zara youtube kholo" / "bhai
+                                    // scroll down": filler up front.
+                                    "zara ", "bhai ", "arre ", "oye ",
+                                    "suno "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1107,11 +1161,13 @@ enum Instant {
     }
 
     private static func stripPrefixes(_ seg: String) -> String {
-        // Prefixes start h/s/p/c/j only; most segments start with a
-        // verb letter and skip all six hasPrefix scans.
+        // Prefixes start h/s/p/c/j/z/b/a/o only; most segments
+        // start with a verb letter and skip the hasPrefix scans.
         guard let first = seg.utf8.first,
               first == 104 || first == 115 || first == 112
-                || first == 99 || first == 106 else { return seg }
+                || first == 99 || first == 106 || first == 122
+                || first == 98 || first == 97
+                || first == 111 else { return seg }
         var seg = seg
         var stripped = true
         while stripped {

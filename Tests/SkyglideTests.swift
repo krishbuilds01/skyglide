@@ -3433,4 +3433,59 @@ import Testing
         #expect(Schedules.parse("agli subah 9 baje") != nil)
         #expect(Schedules.parse("subah 9 baje roz") != nil)
     }
+
+    @Test func cont37ZaraPrefixChhotaHarMinute() throws {
+        // Filler up front is not part of the command.
+        #expect(Instant.parseIntents("zara youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("bhai scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("arre volume up")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("suno chrome kholo")
+            .first?.tool == "open_app")
+        #expect(Instant.isStop("arre ruk jao"))
+        // Chhota spelling and kar-do / upar-neeche forms.
+        #expect(Instant.parseIntents("chhota karo")
+            .first?.args["keys"] == "cmd+-")
+        #expect(Instant.parseIntents("bada kar do")
+            .first?.args["keys"] == "cmd+=")
+        #expect(Instant.parseIntents("awaz upar karo")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("volume neeche karo")
+            .first?.args["key"] == "volume_down")
+        #expect(Instant.parseIntents("thoda scroll karo")
+            .first?.args["amount"] == "300")
+        #expect(Instant.parseIntents("zyada upar scroll karo")
+            .first?.args["amount"] == "1200")
+        #expect(Instant.parseIntents("tab naya kholo")
+            .first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("screenshot le lo")
+            .first?.tool == "save_screenshot")
+        #expect(Instant.parseIntents("minimize karo")
+            .first?.args["keys"] == "cmd+m")
+        // Targets that were not in the table.
+        #expect(Instant.parseIntents("open cricbuzz")
+            .first?.args["url"] == "https://www.cricbuzz.com")
+        #expect(Instant.parseIntents("open jiosaavn")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open launchpad")
+            .first?.tool == "open_app")
+        #expect(Instant.clickCandidate("zara click settings")
+            == "settings")
+        // Wake bhaiya/zara and the sky-lights split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "bhaiya skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey zara skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky lights open chrome") == ["open", "chrome"])
+        // Schedules: har minute/saal, hafte ke din, doosre din.
+        #expect(Schedules.parse("har pandrah minute") != nil)
+        #expect(Schedules.parse("har minute") != nil)
+        #expect(Schedules.parse("har 30 second") != nil)
+        #expect(Schedules.parse("har saal 25 december subah 9 baje") != nil)
+        #expect(Schedules.parse("hafte ke din subah 9 baje") != nil)
+        #expect(Schedules.parse("har doosre din subah 9 baje") != nil)
+    }
 }

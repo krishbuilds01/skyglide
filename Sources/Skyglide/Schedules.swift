@@ -218,7 +218,8 @@ enum Schedules {
                           Int(parts[index + 1]) != nil
                             || Self.wordNums[parts[index + 1]] != nil,
                           ["ghante", "ghanta", "din", "hafte",
-                           "hafta", "mahine", "mahina"]
+                           "hafta", "mahine", "mahina",
+                           "minute", "minutes", "second", "seconds"]
                             .contains(parts[index + 2]) {
                     // "har do ghante" / "har do din subah 9":
                     // every N units, the parser knows the rest.
@@ -228,6 +229,8 @@ enum Schedules {
                     mapped.append(unit.hasPrefix("ghant") ? "hours"
                         : unit == "din" ? "days"
                         : unit.hasPrefix("haft") ? "weeks"
+                        : unit.hasPrefix("minute") ? "minutes"
+                        : unit.hasPrefix("second") ? "seconds"
                         : "months")
                     index += 2
                 } else if part == "har", index + 1 < parts.count,
@@ -285,6 +288,22 @@ enum Schedules {
                                   ? "month" : "monthly")
                 } else if part == "ki", mapped.last == "monthly" {
                     // the ki in "mahine ki 1 tareekh" is grammar
+                } else if part == "har", index + 2 < parts.count,
+                          ["doosre", "dusre", "doosra", "dusra"]
+                            .contains(parts[index + 1]),
+                          parts[index + 2] == "din" {
+                    // "har doosre din subah 9" is every 2 days.
+                    mapped.append("every"); mapped.append("2")
+                    mapped.append("days"); index += 2
+                } else if part == "har", index + 1 < parts.count,
+                          ["minute", "second"].contains(parts[index + 1]) {
+                    // "har minute" is every minute, no count said.
+                    mapped.append("every")
+                    mapped.append(parts[index + 1]); index += 1
+                } else if part == "har", index + 1 < parts.count,
+                          parts[index + 1] == "saal" {
+                    // "har saal 25 december subah 9" is yearly.
+                    mapped.append("yearly"); index += 1
                 } else if part == "har", index + 1 < parts.count,
                           ["ghante", "ghanta"].contains(parts[index + 1]) {
                     mapped.append("every"); mapped.append("hour")
@@ -308,6 +327,11 @@ enum Schedules {
                 } else if part == "din" {
                     // "do din baad" is in 2 days (har din above).
                     mapped.append("day")
+                } else if part == "hafte", index + 2 < parts.count,
+                          parts[index + 1] == "ke",
+                          parts[index + 2] == "din" {
+                    // "hafte ke din subah 9" is weekdays at 9.
+                    mapped.append("weekdays"); index += 2
                 } else if ["hafte", "hafta"].contains(part) {
                     // "ek hafte baad" is in a week (har hafte and
                     // agle hafte are handled around this).
