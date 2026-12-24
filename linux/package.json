@@ -69,5 +69,5 @@
     "start": "electron .",
     "test": "node --test tools.test.js && node selftest.js"
   },
-  "version": "1.7.1"
+  "version": "1.8.0"
 }
