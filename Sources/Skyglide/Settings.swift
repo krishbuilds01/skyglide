@@ -34,6 +34,14 @@ enum CursorColor: String, CaseIterable {
     var title: String { rawValue.capitalized }
 }
 
+/// Action speed, Skydive-style: deliberate is easy to follow, fast is quick.
+enum SpeedMode: String, CaseIterable {
+    case deliberate, balanced, fast
+    var title: String { rawValue.capitalized }
+    var settleScale: Double { self == .deliberate ? 2.2 : self == .fast ? 0.45 : 1 }
+    var screenshotSide: CGFloat { self == .deliberate ? 1280 : self == .fast ? 896 : 1024 }
+}
+
 /// User preferences. The API key lives in the Keychain, everything else in UserDefaults.
 enum Settings {
     private static let defaults = UserDefaults.standard
@@ -52,6 +60,29 @@ enum Settings {
     static var screenText: Bool {
         get { defaults.bool(forKey: "screenText") }
         set { defaults.set(newValue, forKey: "screenText") }
+    }
+
+    static var speedMode: SpeedMode {
+        get { defaults.string(forKey: "speedMode").flatMap(SpeedMode.init) ?? .balanced }
+        set { defaults.set(newValue.rawValue, forKey: "speedMode") }
+    }
+
+    /// Estimated free-tier quota left today, 0...1. Google does not publish
+    /// an exact daily Live limit or an API to read it, so this counts the
+    /// tokens Gemini reports against a conservative daily budget.
+    static let dailyTokenBudget = 1_000_000
+    static var quotaLeft: Double {
+        let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        guard defaults.double(forKey: "quotaDay") == today else { return 1 }
+        return max(0, 1 - Double(defaults.integer(forKey: "quotaTokens")) / Double(dailyTokenBudget))
+    }
+    static func addQuotaTokens(_ tokens: Int) {
+        let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        if defaults.double(forKey: "quotaDay") != today {
+            defaults.set(today, forKey: "quotaDay")
+            defaults.set(0, forKey: "quotaTokens")
+        }
+        defaults.set(defaults.integer(forKey: "quotaTokens") + tokens, forKey: "quotaTokens")
     }
 
     static var cursorColor: CursorColor {

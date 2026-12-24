@@ -24,7 +24,7 @@ final class Computer {
         let start = Screen.pointer
         let distance = hypot(target.x - start.x, target.y - start.y)
         // What is dragged, and what it is dragged over, need some time to notice.
-        let duration = min(0.05, distance / 20000) + (isHoldingMouse ? 0.2 : 0)
+        let duration = min(0.05, distance / 20000) * Settings.speedMode.settleScale + (isHoldingMouse ? 0.2 : 0)
         let began = ProcessInfo.processInfo.systemUptime
         var progress = 0.0
         while progress < 1 {

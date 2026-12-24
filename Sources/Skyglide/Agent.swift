@@ -18,6 +18,9 @@ final class Agent: ObservableObject {
     @Published private(set) var phase: Phase = .off { didSet { updateMood() } }
     /// Mic off and replies as text, for typing instead of talking.
     @Published private(set) var quiet = false
+    /// Estimated free quota left today, 0...1, for the panel bar.
+    @Published private(set) var quotaLeft = Settings.quotaLeft
+    private var sessionTokens = 0
     var isOnCall: Bool { phase == .ready || phase == .connecting }
     /// No call, but set up for one: hung up, or the last one failed.
     private var isWaiting: Bool { if case .failed = phase { return true } else { return phase == .disconnected } }
@@ -91,6 +94,7 @@ final class Agent: ObservableObject {
             MainActor.assumeIsolated { self?.heard(pcm, detector) }
         }
         wake.onWake = { [weak self] audio in self?.answer(audio) }
+        overlay.onStop = { [weak self] in self?.hangUp() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -370,6 +374,7 @@ final class Agent: ObservableObject {
             resumeHandle = nil
         }
         startedFresh = resumeHandle == nil
+        sessionTokens = 0
         let client = LiveClient()
         self.client = client
         client.onEvent = { [weak self] event in
@@ -498,7 +503,7 @@ final class Agent: ObservableObject {
                 // The model can forget a key_up or mouse_up, and Cmd would stay down for the user.
                 toolbox.computer.releaseAll()
             }
-            if Settings.screenText { overlay.hideCaption(after: min(15, 3 + Double(saidText.count) * 0.05)) }
+            if Settings.screenText { overlay.hideCaption(after: Overlay.readingSeconds(saidText)) }
             if hangUpAfterReply { hangUpOnceQuiet() }
         case .toolCalls(let calls):
             saidIsOld = true
@@ -519,6 +524,13 @@ final class Agent: ObservableObject {
             resumeHandle = handle
         case .goAway:
             reconnectWhenIdle = true
+        case .usage(let total):
+            // totalTokenCount is cumulative for the session; count the delta.
+            if total > sessionTokens {
+                Settings.addQuotaTokens(total - sessionTokens)
+                sessionTokens = total
+                quotaLeft = Settings.quotaLeft
+            }
         case .closed(let failure):
             connectionClosed(failure)
         }
@@ -687,6 +699,7 @@ final class Agent: ObservableObject {
 
     private func updateMood() {
         overlay.level = CGFloat(audio.level)
+        if phase == .ready || phase == .connecting { overlay.showStop() } else { overlay.hideStop() }
         if phase != .ready { overlay.mood = .offline }
         else if worker != nil { overlay.mood = .working }
         else if Date().timeIntervalSince(lastSpeechAt) < 0.6 { overlay.mood = .hearing }

@@ -19,6 +19,9 @@ final class Overlay {
     private var hideCaptionTask: Task<Void, Never>?
     private var hideHighlightTask: Task<Void, Never>?
     private var writePanels: [NSPanel] = []
+    private var stopPanel: NSPanel?
+    /// Tapping the on-screen Stop pill, Skydive-style.
+    var onStop: (() -> Void)?
 
     func refreshCursorColor() { pointerModel.color = Settings.cursorColor }
 
@@ -50,6 +53,29 @@ final class Overlay {
         hideCaption()
         clearAnnotations()
         hidePointer()
+        hideStop()
+    }
+
+    /// Floating Stop pill, bottom-centre, while a call is up. The one
+    /// overlay piece that takes a click.
+    func showStop() {
+        guard stopPanel == nil else { return }
+        let size = CGSize(width: 104, height: 38)
+        let panel = Self.panel(StopView { [weak self] in self?.onStop?() }, size: size)
+        panel.ignoresMouseEvents = false
+        let mouse = NSEvent.mouseLocation
+        let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        panel.setFrameOrigin(CGPoint(x: area.midX - size.width / 2, y: area.minY + 96))
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        Self.fade(panel, to: 1)
+        stopPanel = panel
+    }
+
+    func hideStop() {
+        guard let panel = stopPanel else { return }
+        stopPanel = nil
+        Self.fade(panel, to: 0) { panel.orderOut(nil) }
     }
 
     /// Wipes every annotation, highlight and board at once.
@@ -512,5 +538,24 @@ private struct ConfirmView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .bubble(cornerRadius: 20)
         .padding(10)
+    }
+}
+
+
+private struct StopView: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 2.5).fill(.red).frame(width: 11, height: 11)
+                Text("Stop").font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(width: 104, height: 38)
+            .background(Capsule().fill(Color.black.opacity(0.82)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

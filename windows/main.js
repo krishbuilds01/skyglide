@@ -303,7 +303,7 @@ try {
   [Console]::WriteLine('WAKE_ERR ' + $_.Exception.Message); [Console]::Out.Flush()
 }
 `;
-let wakeProc = null, wakeWanted = false, connected = false;
+let wakeProc = null, wakeWanted = false, connected = false, speedSide = 1024;
 function startWake() {
   if (wakeProc || connected || !wakeWanted) return;
   const encoded = Buffer.from(WAKE_SCRIPT, 'utf16le').toString('base64');
@@ -330,6 +330,18 @@ ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); 
 ipcMain.on('state', (_, isConnected) => {
   connected = !!isConnected;
   if (connected) stopWake(); else startWake();
+  if (overlay && !overlay.isDestroyed()) {
+    if (connected) overlay.showInactive();
+    overlay.webContents.send('stop-show', connected);
+    if (!connected) overlay.setIgnoreMouseEvents(true, { forward: true });
+  }
+});
+ipcMain.on('overlay-clickable', (_, on) => {
+  if (overlay && !overlay.isDestroyed())
+    overlay.setIgnoreMouseEvents(!on, { forward: true });
+});
+ipcMain.on('stop', () => {
+  if (panel && !panel.isDestroyed()) panel.webContents.send('stop');
 });
 
 // --- Controls first, picture second, like Mac ---
@@ -367,7 +379,7 @@ if ($h -ne [IntPtr]::Zero) {
 let controlCache = new Map(), lastFingerprint = '';
 async function screenshot() {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const scale = Math.min(1, 1024 / Math.max(display.size.width, display.size.height));
+  const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
@@ -468,6 +480,9 @@ ipcMain.on('hide-bar', () => { if (bar && !bar.isDestroyed()) bar.hide(); });
 ipcMain.on('command', (_, text) => {
   if (bar && !bar.isDestroyed()) bar.hide();
   if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
+});
+ipcMain.on('speed', (_, mode) => {
+  speedSide = mode === 'deliberate' ? 1280 : mode === 'fast' ? 896 : 1024;
 });
 ipcMain.on('cursor-color', (_, name) => {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));

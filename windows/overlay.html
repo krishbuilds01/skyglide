@@ -5,7 +5,9 @@
 #cursor{position:absolute;display:none;width:34px;height:34px;margin:-4px 0 0 -6px;transition:left .18s ease,top .18s ease;filter:drop-shadow(0 3px 8px rgba(0,0,0,.45))}
 #bars{position:absolute;display:none;gap:3px;align-items:center;background:rgba(0,0,0,.82);border-radius:999px;padding:7px 10px;transition:left .18s ease,top .18s ease}
 #bars i{display:block;width:3px;height:6px;border-radius:2px;background:#fff;transition:height .08s}
-</style><div id="caption"></div>
+#stop{position:absolute;display:none;left:50%;transform:translateX(-50%);bottom:96px;background:rgba(0,0,0,.82);color:#fff;border:.5px solid rgba(255,255,255,.25);border-radius:999px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}
+#stop i{display:inline-block;width:11px;height:11px;border-radius:2.5px;background:#ff3b30;margin-right:8px}
+</style><div id="caption"></div><button id="stop"><i></i>Stop</button>
 <svg id="cursor" viewBox="0 0 100 100"><path d="M28 12 L78 52 Q84 57 76 60 L56 66 L66 86 Q68 92 61 94 Q55 96 52 90 L42 70 L28 84 Q22 89 22 81 Z" id="cursorPath" fill="#ffffff" stroke="rgba(4,22,92,.65)" stroke-width="5"/></svg>
 <div id="bars"><i></i><i></i><i></i><i></i><i></i></div>
 <script>const {ipcRenderer}=require('electron');
@@ -47,6 +49,11 @@ ipcRenderer.on('speaking',(_,level)=>{const b=document.getElementById('bars');
  if(level<=0){b.style.display='none';return;}
  b.style.display='flex';b.style.left=(cx+38)+'px';b.style.top=(cy+8)+'px';
  [...b.children].forEach((bar,i)=>{bar.style.height=(6+Math.min(20,level*26*(1-Math.abs(i-2)/3)))+'px';});});
+const stopBtn=document.getElementById('stop');
+stopBtn.onclick=()=>ipcRenderer.send('stop');
+stopBtn.onmouseenter=()=>ipcRenderer.send('overlay-clickable',true);
+stopBtn.onmouseleave=()=>ipcRenderer.send('overlay-clickable',false);
+ipcRenderer.on('stop-show',(_,on)=>{stopBtn.style.display=on?'block':'none';});
 const CURSOR_COLORS={white:'#ffffff',black:'#111111',blue:'#7cc4ff',green:'#7ee2a8',red:'#ff9a9a',lavender:'#c9b8ff'};
 ipcRenderer.on('cursor-color',(_,name)=>{const p=document.getElementById('cursorPath');
  p.setAttribute('fill',CURSOR_COLORS[name]||'#ffffff');

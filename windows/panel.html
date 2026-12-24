@@ -43,6 +43,11 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 <button id="preview" title="Preview voice" style="background:none;border:0;color:var(--accent);font-size:20px;cursor:pointer;padding:0">▶</button></span></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#0a3fd6">T</span><span>Screen text<small>Answers written on screen</small></span></span><input id="screen" type="checkbox"></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#1a6cff">〰</span><span>"Hey Skyglide"<small>Uses mic while disconnected</small></span></span><input id="wake" type="checkbox"></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#ff9500">◐</span><span>Speed<small id="speedName">Balanced</small></span></span>
+<select id="speed" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px">
+<option value="deliberate">Deliberate</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#007aff">▂</span><span>Free quota<small id="quotaText">100% left today (est.)</small></span></span>
+<span style="width:104px;height:8px;border-radius:99px;background:rgba(128,128,128,.25);overflow:hidden;display:inline-block"><span id="quotaBar" style="display:block;height:100%;width:100%;background:#007aff;border-radius:99px;transition:width .4s"></span></span></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#7c6cff">➤</span><span>Cursor colour<small id="cursorName">White</small></span></span>
 <span id="swatches" style="display:flex;gap:7px"></span></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#04165c">⌨</span><span>Shortcut<small>Floating type box</small></span></span><b>Alt+Shift+Space</b></div>
@@ -89,6 +94,36 @@ function paintSwatches(){
   `<button data-c="${name}" title="${name}" style="width:18px;height:18px;border-radius:50%;background:${hex};cursor:pointer;padding:0;border:${name===current?'2.5px solid var(--accent)':'1px solid rgba(128,128,128,.45)'}"></button>`).join('');
  document.querySelectorAll('#swatches button').forEach(b=>b.onclick=()=>{
   localStorage.cursorColor=b.dataset.c;paintSwatches();
+// Speed modes + estimated free-quota bar (blue plenty, yellow low, red nearly out).
+function speedScale(){const m=localStorage.speed||'balanced';
+ return m==='deliberate'?2.2:m==='fast'?0.45:1;}
+$('speed').value=localStorage.speed||'balanced';
+$('speedName').textContent=$('speed').value[0].toUpperCase()+$('speed').value.slice(1);
+ipcRenderer.send('speed',$('speed').value);
+$('speed').onchange=()=>{localStorage.speed=$('speed').value;
+ $('speedName').textContent=$('speed').value[0].toUpperCase()+$('speed').value.slice(1);
+ ipcRenderer.send('speed',$('speed').value);};
+let sessionTokens=0;
+function quotaLeft(){
+ const today=new Date().toDateString();
+ if(localStorage.quotaDay!==today)return 1;
+ return Math.max(0,1-(+localStorage.quotaTokens||0)/1000000);
+}
+function paintQuota(){
+ const left=quotaLeft();
+ $('quotaBar').style.width=(left*100)+'%';
+ $('quotaBar').style.background=left>0.5?'#007aff':left>0.2?'#ffcc00':'#ff3b30';
+ $('quotaText').textContent=Math.round(left*100)+'% left today (est.)';
+}
+function addQuota(total){
+ if(total<=sessionTokens)return;
+ const today=new Date().toDateString();
+ if(localStorage.quotaDay!==today){localStorage.quotaDay=today;localStorage.quotaTokens=0;}
+ localStorage.quotaTokens=(+localStorage.quotaTokens||0)+(total-sessionTokens);
+ sessionTokens=total;paintQuota();
+}
+paintQuota();
+ipcRenderer.on('stop',()=>{if(connected)disconnect();});
   ipcRenderer.send('cursor-color',b.dataset.c);});
 }
 paintSwatches();
@@ -154,7 +189,7 @@ Before sending, posting, paying, deleting, submitting or installing: get it read
 
 let ws,stream,audioCtx,playCtx,micSrc,micProc,nextPlay=0,connected=false,userStopped=true,resumeHandle=null,reconnects=[],pendingText=null;
 function setStatus(t,on){$('status').textContent=t;$('dot').className='dot'+(on?' on':'');$('connect').textContent=on?'Disconnect':'Connect';}
-$('connect').onclick=()=>connected?disconnect():connect();
+$('connect').onclick=()=>{if(connected)disconnect();else{sessionTokens=0;connect();}};
 async function connect(){
  const key=$('key').value.trim();if(!key)return setStatus('Paste your free key first');
  localStorage.key=key;userStopped=false;setStatus('Connecting…');
@@ -173,6 +208,7 @@ async function connect(){
   for(const p of parts)if(p.inlineData&&$('voice').checked)play(p.inlineData.data);
   const said=m.serverContent?.outputTranscription?.text;
   if(said&&$('screen').checked)ipcRenderer.send('caption',said);
+  if(m.usageMetadata?.totalTokenCount)addQuota(m.usageMetadata.totalTokenCount);
   if(m.toolCall)runBatch(m.toolCall.functionCalls);};
  // Gemini ends sessions routinely (~10 min); resume instead of dying mid-task.
  ws.onclose=()=>{const was=connected;connected=false;ipcRenderer.send('state',false);
@@ -197,7 +233,7 @@ async function runBatch(calls){
   responses.push({id:call.id,name:call.name,response:{result}});}
  const acting=[...calls].reverse().find(c=>!NO_SHOT.includes(c.name));
  if(acting){
-  await new Promise(r=>setTimeout(r,SETTLE[acting.name]??120));
+  await new Promise(r=>setTimeout(r,(SETTLE[acting.name]??120)*speedScale()));
   const obs=await ipcRenderer.invoke('observe',{force:acting.name==='look_again'||failed,acted:acting.name});
   const lastResp=responses[responses.length-1];
   if(obs.text)lastResp.response.result+='\n'+obs.text;

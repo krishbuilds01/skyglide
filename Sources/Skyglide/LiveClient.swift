@@ -70,6 +70,7 @@ enum LiveEvent {
     case toolCallsCancelled([String])
     case resumeHandle(String)
     case goAway
+    case usage(Int)
     case closed(LiveFailure)
 }
 
@@ -294,6 +295,9 @@ final class LiveClient: NSObject {
             events.append(.resumeHandle(handle))
         }
         if message["goAway"] != nil { events.append(.goAway) }
+        if let total = (message["usageMetadata"] as? [String: Any])?["totalTokenCount"] as? Int {
+            events.append(.usage(total))
+        }
         return events
     }
 

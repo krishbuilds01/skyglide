@@ -116,6 +116,7 @@ struct PanelView: View {
     @State private var previewing: Voice?
     @State private var loadingVoice: Voice?
     @State private var cursorColor = Settings.cursorColor
+    @State private var speedMode = Settings.speedMode
     @State private var wakeWord = Settings.wakeWord
     @State private var update: String?
     @State private var showUpdate = false
@@ -157,6 +158,21 @@ struct PanelView: View {
                 divider
                 row("waveform", "“Hey \(WakeListener.name)”", wakeDetail, tint: Brand.deep, on: wakeWord && !wakeDenied) {
                     Toggle("Wake word", isOn: $wakeWord)
+                }
+                divider
+                row("gauge.with.dots.needle.50percent", "Speed", speedMode.title, tint: Brand.deep, on: true) {
+                    Picker("", selection: $speedMode) {
+                        ForEach(SpeedMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 168)
+                }
+                divider
+                row("chart.bar.fill", "Free quota", "\(Int(agent.quotaLeft * 100))% left today (est.)", tint: Brand.deep, on: true) {
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.12)).frame(width: 104, height: 8)
+                        Capsule().fill(quotaColor).frame(width: 104 * agent.quotaLeft, height: 8)
+                    }
+                    .animation(.easeOut(duration: 0.4), value: agent.quotaLeft)
                 }
                 divider
                 row("cursorarrow.rays", "Cursor colour", cursorColor.title, tint: Brand.deep, on: true) {
@@ -230,6 +246,7 @@ struct PanelView: View {
         .onChange(of: screenText) { Settings.screenText = screenText; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: cursorColor) { Settings.cursorColor = cursorColor; agent.cursorColorChanged() }
+        .onChange(of: speedMode) { Settings.speedMode = speedMode }
         .onChange(of: wakeWord) {
             Settings.wakeWord = wakeWord
             if wakeWord, wakeDenied { Permissions.openSettings("Privacy_SpeechRecognition") }
@@ -347,6 +364,10 @@ struct PanelView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var quotaColor: Color {
+        agent.quotaLeft > 0.5 ? .blue : agent.quotaLeft > 0.2 ? .yellow : .red
     }
 
     private var voiceDrawer: some View {

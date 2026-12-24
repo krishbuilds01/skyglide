@@ -247,7 +247,9 @@ final class Toolbox {
 
     /// Returns once the screen has reacted and come to rest, or at the limit.
     private func settle(after call: ToolCall) async throws {
-        let (quiet, limit) = Self.settling(after: call)
+        let (baseQuiet, baseLimit) = Self.settling(after: call)
+        let scale = Settings.speedMode.settleScale
+        let (quiet, limit) = (baseQuiet * scale, baseLimit * scale)
         guard limit > 0 else { return }
         guard let before else { return try await computer.pause(limit) }
         var settling = Settling(quiet: quiet, limit: limit, before: before)
