@@ -23,9 +23,9 @@ struct PointerShape: Shape {
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
         }
-        // tip, right wing, notch, bottom wing
-        let points = [p(0, 0), p(1, 0.30), p(0.58, 0.58), p(0.30, 1)]
-        let radii: [CGFloat] = [0.16, 0.14, 0.10, 0.14].map { $0 * min(rect.width, rect.height) }
+        // The logo cursor: a rounded play-blob, tip right, notch left.
+        let points = [p(1, 0.5), p(0.12, 0.95), p(0.34, 0.5), p(0.12, 0.05)]
+        let radii: [CGFloat] = [0.30, 0.22, 0.12, 0.22].map { $0 * min(rect.width, rect.height) }
         var path = Path()
         path.move(to: CGPoint(x: (points[3].x + points[0].x) / 2, y: (points[3].y + points[0].y) / 2))
         for i in 0..<4 { path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % 4], radius: radii[i]) }
