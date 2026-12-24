@@ -402,6 +402,46 @@ function fromPx(px, offset, size) {
   if (!Number.isFinite(px) || !(size > 1)) return null;
   return Math.round(Math.min(999, Math.max(0, (px - offset) / (size - 1) * 999)));
 }
+// Exact centre of a real control -> 0-999, or null when it is not on this
+// display. fromPx clamps, which would turn a control on the next monitor
+// into a click on this one's edge; the old (px-offset)/size also shifted
+// every centre and dropped the last pixel column.
+function normCentre(px, offset, size) {
+  // Half-pixel tolerance: the last physical pixel at 125% converts back
+  // to DIP 1919.2 on a 1920-wide display and is still that display.
+  if (!Number.isFinite(px) || !(size > 1) || px < offset - 0.5 || px > offset + size - 0.5) return null;
+  return Math.round((px - offset) / (size - 1) * 999);
+}
+
+// Cursor glide, mirrored exactly in Swift (Computer.swift). Duration grows
+// with log distance (Fitts), not linearly: a short hop is near-instant, a
+// cross-screen flight still lands in 72ms balanced / 44ms fast, and the
+// click fires the moment the last step lands -- no settle sleep after it.
+// easeOutCubic starts fast (no perceived lag) and decelerates into the
+// exact centre with no overshoot to wait out. Steps every 8ms (125Hz, so
+// 60Hz and 120Hz displays both get a fresh position each frame).
+function glideMs(distance, fast) {
+  if (!(distance > 2)) return 0;
+  const ms = 14 + 24 * Math.log2(1 + distance / 160);
+  return Math.round(Math.min(fast ? 44 : 72, ms * (fast ? 0.62 : 1)));
+}
+function glideSteps(from, to, fast, extraMs) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  const ms = glideMs(dist, fast) + (extraMs > 0 && dist > 2 ? extraMs : 0);
+  if (!ms) return [{ x: to.x, y: to.y, atMs: 0 }];
+  const steps = Math.max(2, Math.round(ms / 8));
+  const out = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps, e = 1 - Math.pow(1 - t, 3);
+    const pt = i === steps ? { x: to.x, y: to.y }
+      : { x: Math.round(from.x + dx * e), y: Math.round(from.y + dy * e) };
+    if (!out.length || out[out.length - 1].x !== pt.x || out[out.length - 1].y !== pt.y)
+      out.push({ ...pt, atMs: Math.round(ms * t) });
+  }
+  out[out.length - 1] = { x: to.x, y: to.y, atMs: ms };
+  return out;
+}
 
 // Tile regions covering the work area exactly (odd widths: the right/bottom
 // region takes the extra pixel instead of leaving a 1px gap).
@@ -1356,5 +1396,5 @@ const browserReadJs = (limit = 3000) => (limit = Math.min(20000, Math.max(0, lim
     .map(([x,n])=>n>1?x+' \u00d7'+n:x).join(' | ');})()`;
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
-  fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
+  fingerprint, gridFor, diffBitmap, toPx, fromPx, normCentre, glideMs, glideSteps, regions, SETTLE, settleMs,
   retryHint, NO_SHOT, observeAfter, missedClick, stepSettleMs, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };

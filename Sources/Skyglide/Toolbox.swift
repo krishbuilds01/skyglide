@@ -419,8 +419,9 @@ final class Toolbox {
         case "middle_click": try await click(args, button: .center)
         case "move":
             let target = try point(args)
-            await look()
+            async let shot = glimpseTarget()
             try await computer.move(to: target)
+            before = await shot
         case "mouse_down": computer.mouseDown(at: try await reach(args))
         case "mouse_up": computer.mouseUp(at: try await reach(args))
         case "drag_and_drop": try await drag(args)
@@ -623,11 +624,21 @@ final class Toolbox {
 
     // MARK: Actions
 
+    /// Settle baseline for the display the coordinates mean, taken while
+    /// the cursor glides there: the glimpse costs ~60 ms and used to run
+    /// after the glide, serially, before every click could fire.
+    private func glimpseTarget() async -> [UInt8]? {
+        let display = Screen.displays().first { CGDisplayBounds($0) == bounds }
+            ?? Screen.displayUnderPointer()
+        return await Screen.glimpse(on: display)
+    }
+
     /// Moves to the point in the arguments, if there is one, and looks at the screen.
     private func reach(_ args: [String: Any]) async throws -> CGPoint {
         let target = optionalPoint(args)
+        async let shot = glimpseTarget()
         if let target { try await computer.move(to: target) }
-        await look()
+        before = await shot
         return target ?? Screen.pointer
     }
 
@@ -646,8 +657,9 @@ final class Toolbox {
         try await computer.move(to: start)
         computer.mouseDown(at: start)
         try await computer.pause(0.07)
+        async let shot = glimpseTarget()
         try await computer.move(to: end)
-        await look()
+        before = await shot
         computer.mouseUp(at: end)
     }
 

@@ -107,6 +107,11 @@ function pureBenches() {
   row('coord roundtrip max error', 'n/a (no inverse)', maxErr, 'px');
   row('invalid coord (NaN)', 'clicks 0,0 corner',
     perf.toPx(NaN, 0, 1920) === null ? 'error, no click' : 'corner', '');
+  row('glide cross-screen 2200px', 'teleport + 180ms overlay trail',
+    perf.glideMs(2200) + 'ms glide, click on arrival', '');
+  row('glide 100px hop', 'teleport', perf.glideMs(100) + 'ms', '');
+  row('scaled 150% centre 999', 'DIP clicked as px, lands at 666',
+    perf.normCentre(1919.2, 0, 1920), 'norm');
 
   const wa = { x: 0, y: 0, width: 1365, height: 767 };
   const cover = (regs) => regs.reduce((s, r) => s + r[2] * r[3], 0) / (wa.width * wa.height) * 100;

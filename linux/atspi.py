@@ -70,8 +70,8 @@ def collect():
                             (ext.x != 0 or ext.y != 0):
                         out.append({
                             "label": label[:80], "role": role,
-                            "x": ext.x + ext.width // 2,
-                            "y": ext.y + ext.height // 2,
+                            "x": ext.x + ext.width / 2,
+                            "y": ext.y + ext.height / 2,
                         })
             for k in range(node.get_child_count()):
                 walk(node.get_child_at_index(k), depth + 1)

@@ -252,6 +252,9 @@ import Testing
         #expect(Screen.toScreen(x: 999, y: 5000, in: bounds) == CGPoint(x: -1, y: 1179))
         let n = Screen.toNormalized(Screen.toScreen(x: 412, y: 733, in: bounds), in: bounds)
         #expect(n == (412, 733))
+        // A centre just off the display clamps to the edge, never past 999.
+        #expect(Screen.toNormalized(CGPoint(x: 40, y: 5000), in: bounds) == (999, 999))
+        #expect(Screen.toNormalized(CGPoint(x: -5000, y: -5000), in: bounds) == (0, 0))
     }
 }
 
@@ -360,6 +363,17 @@ import Testing
         #expect(Computer.findApp("finder")?.lastPathComponent == "Finder.app")
         #expect(Computer.findApp("safari") != nil)
         #expect(Computer.findApp("no such app at all") == nil)
+    }
+
+    /// Glide duration mirrors shared/perf.js glideMs exactly.
+    @Test func glideDurationIsLogDistanceAndCapped() {
+        #expect(Computer.glideMs(distance: 0, fast: false) == 0)
+        #expect(Computer.glideMs(distance: 2, fast: false) == 0)
+        #expect(Computer.glideMs(distance: 100, fast: false) == 31)
+        #expect(Computer.glideMs(distance: 400, fast: false) == 57)
+        #expect(Computer.glideMs(distance: 4000, fast: false) == 72)
+        #expect(Computer.glideMs(distance: 4000, fast: true) == 44)
+        #expect(Computer.glideMs(distance: 400, fast: true) == 36)
     }
 
     @Test func thePointerKeepsUpWhenFramesAreDropped() {

@@ -209,20 +209,34 @@ function toPx(v, offset, size) {
   return offset + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (size - 1));
 }
 
+// xdotool argv gliding through steps (perf.glideSteps) in ONE run:
+// mousemove + sleep per step, click on arrival, no sleep after the last
+// step. Without steps it is the old single teleport.
+function glideArgs(x, y, steps) {
+  if (!Array.isArray(steps) || !steps.length) return ['mousemove', String(x), String(y)];
+  const args = [];
+  steps.forEach((st, i) => {
+    args.push('mousemove', String(st.x), String(st.y));
+    if (i < steps.length - 1)
+      args.push('sleep', String(Math.max(1, steps[i + 1].atMs - st.atMs) / 1000));
+  });
+  return args;
+}
+
 // xdotool argv for a click at pixel x,y. Buttons: 1 left, 2 middle, 3 right,
 // 4/5 wheel up/down, 6/7 wheel left/right.
-function clickArgs(x, y, button, clicks) {
-  const args = ['mousemove', String(x), String(y)];
+function clickArgs(x, y, button, clicks, steps) {
+  const args = glideArgs(x, y, steps);
   const n = Math.min(3, Math.max(1, Math.round(clicks) || 1));
   for (let i = 0; i < n; i++) args.push('click', String(button));
   return args;
 }
 
-function scrollArgs(x, y, direction, amount) {
+function scrollArgs(x, y, direction, amount, steps) {
   const btn = { up: 4, down: 5, left: 6, right: 7 }[String(direction).toLowerCase()] || 5;
   // amount is points (~500 = half a screen); one wheel notch is ~40 points.
   const notches = Math.max(1, Math.min(50, Math.round((amount > 0 ? amount : 500) / 40)));
-  return ['mousemove', String(x), String(y), 'click', '--repeat', String(notches), '--delay', '10', String(btn)];
+  return [...glideArgs(x, y, steps), 'click', '--repeat', String(notches), '--delay', '10', String(btn)];
 }
 
 // Tile regions for a work area, same layouts as Mac/Windows.
@@ -424,10 +438,14 @@ function atspiControls(list, bounds) {
   for (const c of Array.isArray(list) ? list : []) {
     const label = String(c?.label || '').replace(/\s+/g, ' ').trim();
     if (!label || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
-    const x = Math.round((c.x - bounds.x) / bounds.width * 999);
-    const y = Math.round((c.y - bounds.y) / bounds.height * 999);
-    // NaN (zero-size bounds) passed both range checks and won clicks.
-    if (!(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
+    // Exact centre: (size-1) denominator like toPx, and a centre off this
+    // display is dropped, never clamped onto its edge. Zero-size bounds
+    // yield NaN, which fails the range checks.
+    const x = Math.round((c.x - bounds.x) / (bounds.width - 1) * 999);
+    const y = Math.round((c.y - bounds.y) / (bounds.height - 1) * 999);
+    if (!(x >= 0 && x <= 999 && y >= 0 && y <= 999) ||
+        c.x < bounds.x - 0.5 || c.x > bounds.x + bounds.width - 0.5 ||
+        c.y < bounds.y - 0.5 || c.y > bounds.y + bounds.height - 0.5) continue;
     const key = label.toLowerCase() + '@' + x + ',' + y;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -444,9 +462,13 @@ function isWayland(env) {
   return !!env && (env.XDG_SESSION_TYPE === 'wayland' || !!env.WAYLAND_DISPLAY);
 }
 const ydMove = (x, y) => ['mousemove', '-a', String(x), String(y)];
-function ydClickSeq(x, y, button, clicks) {
+function ydClickSeq(x, y, button, clicks, steps) {
   const code = { 1: '0xC0', 2: '0xC2', 3: '0xC1' }[button] || '0xC0';
-  return [ydMove(x, y), ['click', '-r', String(Math.max(1, clicks || 1)), code]];
+  // Each ydotool step is its own spawn, so callers cap the step count;
+  // the last step is the exact target and the click follows at once.
+  const moves = Array.isArray(steps) && steps.length
+    ? steps.map((st) => ydMove(st.x, st.y)) : [ydMove(x, y)];
+  return [...moves, ['click', '-r', String(Math.max(1, clicks || 1)), code]];
 }
 const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   control: 29, shift: 42, alt: 56, space: 57, backspace: 14, delete: 111,
@@ -666,5 +688,5 @@ function modifierOnly(keys) {
   return names.length > 0 && names.every((k) => MODIFIERS.has(k));
 }
 
-module.exports = { KEY, keyCombo, modifierOnly, isOllama, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
+module.exports = { KEY, keyCombo, modifierOnly, isOllama, toPx, glideArgs, clickArgs, scrollArgs, regions, parseLocalReply,
   atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydRepeatArgs, ydScrollSeq };

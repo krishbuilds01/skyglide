@@ -19,21 +19,46 @@ final class Computer {
 
     // MARK: Mouse
 
+    /// Glide duration, mirrored exactly in shared/perf.js glideMs: grows
+    /// with log distance (Fitts), capped 72 ms balanced / 44 ms fast, so a
+    /// short hop is near-instant and a cross-screen flight still lands
+    /// fast. The click fires when the last step lands, with no sleep after.
+    static func glideMs(distance: Double, fast: Bool) -> Double {
+        guard distance > 2 else { return 0 }
+        let ms = 14 + 24 * log2(1 + distance / 160)
+        return (min(fast ? 44 : 72, ms * (fast ? 0.62 : 1))).rounded()
+    }
+
     /// Glides, so the user can follow it and hover effects get their events.
+    /// easeOutCubic starts fast (no perceived lag) and decelerates into the
+    /// exact target with no overshoot; steps land on an 8 ms clock (125 Hz,
+    /// fresh position every frame at 60 or 120 Hz) scheduled by deadline,
+    /// so sleep jitter does not stretch the glide.
     func move(to target: CGPoint) async throws {
         let start = Screen.pointer
         let distance = hypot(target.x - start.x, target.y - start.y)
-        // What is dragged, and what it is dragged over, need some time to notice.
-        let duration = min(0.05, distance / 20000) * Settings.speedMode.settleScale + (isHoldingMouse ? 0.2 : 0)
+        // What is dragged, and what it is dragged over, need some time to
+        // notice: a held drag glides slower, but not the old flat +200 ms.
+        let duration = (Self.glideMs(distance: distance, fast: Settings.speedMode == .fast)
+            + (isHoldingMouse && distance > 2 ? 120 : 0)) / 1000
+        guard duration > 0 else {
+            postMouse(isHoldingMouse ? .leftMouseDragged : .mouseMoved, at: target, button: .left)
+            return
+        }
+        let steps = max(2, Int((duration / 0.008).rounded()))
         let began = ProcessInfo.processInfo.systemUptime
-        var progress = 0.0
-        while progress < 1 {
+        for step in 1...steps {
             try Task.checkCancellation()
-            progress = duration > 0 ? min(1, (ProcessInfo.processInfo.systemUptime - began) / duration) : 1
-            let eased = progress * progress * (3 - 2 * progress)
-            let point = CGPoint(x: start.x + (target.x - start.x) * eased, y: start.y + (target.y - start.y) * eased)
-            postMouse(isHoldingMouse ? .leftMouseDragged : .mouseMoved, at: progress < 1 ? point : target, button: .left)
-            if progress < 1 { try await pause(0.008) }
+            let progress = Double(step) / Double(steps)
+            let eased = 1 - pow(1 - progress, 3)
+            let point = step == steps ? target
+                : CGPoint(x: start.x + (target.x - start.x) * eased,
+                          y: start.y + (target.y - start.y) * eased)
+            postMouse(isHoldingMouse ? .leftMouseDragged : .mouseMoved, at: point, button: .left)
+            if step < steps {
+                let wait = began + duration * progress - ProcessInfo.processInfo.systemUptime
+                if wait > 0 { try await pause(wait) }
+            }
         }
     }
 

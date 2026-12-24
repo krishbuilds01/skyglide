@@ -115,6 +115,9 @@ async function main() {
   const region = require(path.join(root, 'shared/region'));
   bench('region clamp+toPixels', 50000, () =>
     region.toPixels(region.clampRegion({ x: 500, y: 500, w: 300, h: 200 }), 1920, 1080));
+  bench('glideSteps cross-screen', 50000, (i) =>
+    perf.glideSteps({ x: i % 100, y: 0 }, { x: 1919, y: 1079 }));
+  bench('normCentre scaled centre', 50000, (i) => perf.normCentre(i % 1920, -1920, 1920));
 
   // MCP protocol overhead with the fake driver (no OS work).
   const fake = mcpClient({ SKYGLIDE_MCP_FAKE: '1' });

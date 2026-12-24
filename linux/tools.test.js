@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
+const { keyCombo, toPx, glideArgs, clickArgs, scrollArgs, regions, parseLocalReply,
   atspiControls, isWayland, isOllama, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
 
 test('keyCombo maps names to xdotool syntax', () => {
@@ -38,6 +38,17 @@ test('clickArgs and scrollArgs build xdotool argv', () => {
   assert.equal(scrollArgs(0, 0, 'up', 40)[8], '4');
 });
 
+test('glideArgs steps then click on arrival, no trailing sleep', () => {
+  const steps = [{x:100,y:50,atMs:8},{x:400,y:50,atMs:16},{x:500,y:50,atMs:24}];
+  assert.deepEqual(clickArgs(500, 50, 1, 1, steps),
+    ['mousemove','100','50','sleep','0.008','mousemove','400','50',
+     'sleep','0.008','mousemove','500','50','click','1']);
+  assert.deepEqual(glideArgs(5, 6), ['mousemove','5','6']); // teleport fallback
+  assert.deepEqual(ydClickSeq(500, 50, 1, 1, steps),
+    [['mousemove','-a','100','50'],['mousemove','-a','400','50'],
+     ['mousemove','-a','500','50'],['click','-r','1','0xC0']]);
+});
+
 test('regions tiles quadrants and halves', () => {
   const wa = { x: 0, y: 0, width: 1920, height: 1080 };
   assert.deepEqual(regions('quadrants', wa)[3], [960, 540, 960, 540]);
@@ -65,6 +76,9 @@ test('atspiControls normalizes px to 0-999, drops off-display/dupes', () => {
     null,
   ], bounds);
   assert.deepEqual(out, [{ label: 'Save', role: 'push button', x: 500, y: 500 }]);
+  assert.deepEqual(atspiControls([{label:'Edge',role:'push button',x:3839,y:1079}], bounds),
+    [{ label: 'Edge', role: 'push button', x: 999, y: 999 }]);
+  assert.deepEqual(atspiControls([{label:'Off',role:'push button',x:3840,y:10}], bounds), []);
   assert.deepEqual(atspiControls(null, bounds), []);
   assert.deepEqual(atspiControls('junk', bounds), []);
 });

@@ -100,6 +100,59 @@ test('coords: roundtrip, offsets, invalid is null', () => {
   assert.equal(p.toPx(5000, 0, 1920), 1919); // clamped
 });
 
+test('glide: log duration, easeOut no overshoot, exact final centre', () => {
+  assert.equal(p.glideMs(0), 0);
+  assert.equal(p.glideMs(2), 0); // already there: click at once
+  assert.ok(p.glideMs(100) < p.glideMs(400));
+  assert.ok(p.glideMs(400) < p.glideMs(800));
+  assert.equal(p.glideMs(4000), 72); // capped, cross-screen still fast
+  assert.equal(p.glideMs(4000, true), 44);
+  assert.ok(p.glideMs(400, true) < p.glideMs(400));
+  for (const [from, to] of [[{x:0,y:0},{x:1919,y:1079}], [{x:-1920,y:200},{x:-1,y:1279}],
+      [{x:900,y:500},{x:904,y:503}], [{x:500,y:500},{x:500,y:500}]]) {
+    const steps = p.glideSteps(from, to);
+    const last = steps[steps.length - 1];
+    assert.deepEqual({ x: last.x, y: last.y }, to); // exact centre
+    assert.equal(last.atMs, p.glideMs(Math.hypot(to.x-from.x, to.y-from.y)));
+    let prev = -1;
+    for (const st of steps) { // monotonic approach, never overshoots
+      const d = Math.hypot(to.x-st.x, to.y-st.y);
+      assert.ok(prev < 0 || d <= prev); prev = d;
+      assert.ok(st.x >= Math.min(from.x,to.x) && st.x <= Math.max(from.x,to.x));
+      assert.ok(st.y >= Math.min(from.y,to.y) && st.y <= Math.max(from.y,to.y));
+    }
+    if (steps.length > 2) { // easeOut: first step covers >1/steps of distance
+      const d0 = Math.hypot(to.x-from.x, to.y-from.y);
+      const d1 = Math.hypot(to.x-steps[0].x, to.y-steps[0].y);
+      assert.ok(d0 - d1 > d0 / steps.length);
+    }
+  }
+  const drag = p.glideSteps({x:0,y:0},{x:800,y:0}, false, 120);
+  assert.equal(drag[drag.length-1].atMs, p.glideMs(800) + 120);
+});
+
+test('coords corpus: scaling, negative origins, exact centres', () => {
+  // DIP bounds x scaleFactor = physical; normalized centre must roundtrip
+  // through physical pixels at 100/125/150/200% on either-side monitors.
+  for (const scale of [1, 1.25, 1.5, 2])
+    for (const b of [{x:0,y:0,width:1920,height:1080},
+        {x:-1536,y:120,width:1536,height:864}, {x:1920,y:-300,width:2560,height:1440}])
+      for (const n of [0, 1, 250, 500, 750, 998, 999]) {
+        const dip = p.toPx(n, b.x, b.width);
+        // dipToScreenPoint model: physical origin + scaled offset within
+        // the display (dip*scale alone is wrong for negative origins).
+        const physOrigin = Math.round(b.x * scale);
+        const phys = physOrigin + Math.round((dip - b.x) * scale);
+        const back = p.normCentre(b.x + (phys - physOrigin) / scale, b.x, b.width);
+        assert.ok(Math.abs(back - n) <= 1, `scale ${scale} n ${n} back ${back}`);
+      }
+  assert.equal(p.normCentre(1919, 0, 1920), 999);
+  assert.equal(p.normCentre(1920, 0, 1920), null); // next monitor, not edge
+  assert.equal(p.normCentre(-1920, -1920, 1920), 0);
+  assert.equal(p.normCentre(-1921, -1920, 1920), null);
+  assert.equal(p.normCentre(NaN, 0, 1920), null);
+});
+
 test('regions cover odd work area exactly', () => {
   const wa = { x: 10, y: 20, width: 1365, height: 767 };
   const regs = p.regions('quadrants', wa);

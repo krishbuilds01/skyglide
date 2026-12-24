@@ -76,7 +76,7 @@ struct Frame {
             guard let text = result.topCandidates(1).first?.string else { return nil }
             let box = result.boundingBox // 0...1, from the bottom left
             return ScreenElement(role: "Text", label: String(text.prefix(60)),
-                                 x: Int(box.midX * Screen.normalizedMax), y: Int((1 - box.midY) * Screen.normalizedMax))
+                                 x: Int((box.midX * Screen.normalizedMax).rounded()), y: Int(((1 - box.midY) * Screen.normalizedMax).rounded()))
         }
     }
 }
@@ -130,8 +130,13 @@ enum Screen {
     }
 
     /// A cheap, tiny look at the display the pointer is on, to notice changes.
-    static func glimpse() async -> [UInt8]? {
-        (try? await picture(of: displayUnderPointer(), maxSide: 192, showsCursor: false)).map(Frame.fingerprint(of:))
+    static func glimpse() async -> [UInt8]? { await glimpse(on: displayUnderPointer()) }
+
+    /// Same, on a named display: the settle baseline for a click on a
+    /// pinned monitor must picture that monitor, and can then be taken
+    /// while the cursor is still gliding there instead of after it lands.
+    static func glimpse(on display: CGDirectDisplayID) async -> [UInt8]? {
+        (try? await picture(of: display, maxSide: 192, showsCursor: false)).map(Frame.fingerprint(of:))
     }
 
     /// One part of a display, or all of it, in full quality. `area` is in global top-left points.
@@ -184,8 +189,14 @@ enum Screen {
     }
 
     static func toNormalized(_ point: CGPoint, in bounds: CGRect) -> (x: Int, y: Int) {
-        (Int(((point.x - bounds.minX) / (bounds.width - 1) * normalizedMax).rounded()),
-         Int(((point.y - bounds.minY) / (bounds.height - 1) * normalizedMax).rounded()))
+        // Clamped: a centre a point outside the display (partially
+        // off-screen control) must not become a 1004 the click then
+        // clamps back onto a different spot than the label promised.
+        func axis(_ v: CGFloat, _ origin: CGFloat, _ size: CGFloat) -> Int {
+            guard size > 1 else { return 0 }
+            return Int(min(normalizedMax, max(0, (v - origin) / (size - 1) * normalizedMax)).rounded())
+        }
+        return (axis(point.x, bounds.minX, bounds.width), axis(point.y, bounds.minY, bounds.height))
     }
 
     /// Global top-left points to AppKit's bottom-left space.

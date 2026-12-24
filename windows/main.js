@@ -77,6 +77,11 @@ function armOverlayHide(ms) {
 const INIT = `
 Add-Type @"
 using System; using System.Runtime.InteropServices;
+public class Dpi { [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c); }
+"@
+try { [void][Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch {}
+Add-Type @"
+using System; using System.Runtime.InteropServices;
 public class In {
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);
@@ -231,12 +236,40 @@ function fitOverlay() {
   const d = activeDisplay();
   if (overlayDisplayId !== d.id) { overlayDisplayId = d.id; overlay.setBounds(d.bounds); }
 }
-function showCursor(x, y) {
+function showCursor(x, y, ms) {
   if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
   fitOverlay();
-  overlay.webContents.send('cursor', { x, y });
+  overlay.webContents.send('cursor', { x, y, ms: ms || 0 });
   if (!overlay.isVisible()) overlay.showInactive();
   armOverlayHide(5000);
+}
+// Electron bounds/cursor are DIP; SetCursorPos and UIA speak physical
+// pixels. At 125/150% scaling the old code clicked DIP numbers as pixels
+// and landed short (or on the wrong monitor with negative origins).
+// dipToScreenPoint converts per-display, mixed-DPI included.
+function physPoint(nx, ny) {
+  const d = activeDisplay().bounds;
+  const dip = { x: perf.toPx(nx, d.x, d.width) ?? d.x, y: perf.toPx(ny, d.y, d.height) ?? d.y };
+  try { return screen.dipToScreenPoint(dip); } catch { return dip; }
+}
+function cursorPhys() {
+  const dip = screen.getCursorScreenPoint();
+  try { return screen.dipToScreenPoint(dip); } catch { return dip; }
+}
+const glideFast = () => speedSide === 896;
+// One PowerShell call glides through every step (8ms apart, easeOutCubic,
+// exact final point) so the click fires on arrival with no sleep after.
+function glidePs(to, extraMs, from) {
+  // Drag's second glide starts at the grab point, not wherever the cursor
+  // was before the first glide ran inside the same PowerShell call.
+  const steps = perf.glideSteps(from || cursorPhys(), to, glideFast(), extraMs || 0);
+  return steps.map((st, i) => `[In]::SetCursorPos(${st.x},${st.y});` +
+    (i < steps.length - 1 ? `[Threading.Thread]::Sleep(${Math.max(1, steps[i + 1].atMs - st.atMs)});` : '')).join(' ');
+}
+function glideMsTo(to, extraMs) {
+  const c = cursorPhys();
+  const ms = perf.glideMs(Math.hypot(to.x - c.x, to.y - c.y), glideFast());
+  return ms && extraMs ? ms + extraMs : ms;
 }
 
 // Capture what an undo would need to put back, before the tool runs.
@@ -426,34 +459,33 @@ async function toolInner(name, a) {
   if (name === 'highlight' && ((a.width != null && !(Number(a.width) > 0)) ||
       (a.height != null && !(Number(a.height) > 0))))
     return 'error: highlight width/height must be positive (0-999)';
-  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
-  if (name === 'type' && a.x != null) showCursor(a.x, a.y);
-  // The display the cursor is on, with its offset, so a second monitor works.
-  const d = activeDisplay().bounds;
-  const X = (v) => perf.toPx(v, d.x, d.width) ?? d.x;
-  const Y = (v) => perf.toPx(v, d.y, d.height) ?? d.y;
-  // Sleep between clicks, not after the last one: the trailing 10ms was
-  // paid on every single click before the observe could even start.
-  const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 5; ` +
+  const target = a.x != null && a.y != null ? physPoint(a.x, a.y) : null;
+  if (target && ['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up','type'].includes(name))
+    showCursor(a.x, a.y, glideMsTo(target));
+  // Glide to the exact centre, then click on arrival: no pre-click sleep.
+  // Sleep between clicks, not after the last one.
+  const clickAt = (pt, btn, clicks) => ps(glidePs(pt) +
     `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(${btn[1]},0,0,0,0); if ($_ -lt ${clicks}) { Start-Sleep -m 10 } }`);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? [8, 16] : name === 'middle_click' ? [32, 64] : [2, 4];
       const clicks = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
-      return done(await clickAt(X(a.x), Y(a.y), btn, clicks), 'clicked');
+      return done(await clickAt(target, btn, clicks), 'clicked');
     }
     case 'click_named': {
       const m = perf.matchControl([...controlCache.values()], a.label || '');
       if (m.error) return m.error;
       const c = m.control;
-      showCursor(c.x, c.y);
-      return done(await clickAt(X(c.x), Y(c.y), [2, 4], 1), 'clicked ' + c.label);
+      const pt = physPoint(c.x, c.y);
+      showCursor(c.x, c.y, glideMsTo(pt));
+      return done(await clickAt(pt, [2, 4], 1), 'clicked ' + c.label);
     }
     case 'move':
-      return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)})`), 'moved');
+      return done(await ps(glidePs(target)), 'moved');
     case 'drag_and_drop':
-      return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 30; [In]::mouse_event(2,0,0,0,0); ` +
-        `Start-Sleep -m 50; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 50; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
+      // Glide in, brief grab pause, slower held glide, release on arrival.
+      return done(await ps(glidePs(target) + 'Start-Sleep -m 30; [In]::mouse_event(2,0,0,0,0); Start-Sleep -m 30; ' +
+        glidePs(physPoint(a.destination_x, a.destination_y), 120, target) + '[In]::mouse_event(4,0,0,0,0)'), 'dragged');
     case 'type': {
       // Clipboard paste: exact text, no SendKeys escaping bugs. The user's own
       // clipboard is put back afterwards. Click + paste in ONE PowerShell
@@ -461,7 +493,7 @@ async function toolInner(name, a) {
       const saved = clipboard.readText();
       const keys = (a.clear_first ? '^a' : '') + '^v' + (a.press_enter ? '{ENTER}' : '');
       const click = a.x != null && a.y != null
-        ? `[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 5; ` +
+        ? glidePs(target) +
           '[In]::mouse_event(2,0,0,0,0); Start-Sleep -m 5; [In]::mouse_event(4,0,0,0,0); Start-Sleep -m 30; '
         : '';
       const r = await ps(click + `Set-Clipboard -Value '${esc(a.text ?? '')}'; Start-Sleep -m 15; ` +
@@ -499,7 +531,7 @@ async function toolInner(name, a) {
       const amount = Math.min(5000, Math.max(20, Number(a.amount) || 500));
       const horiz = dir === 'left' || dir === 'right';
       const sign = dir === 'up' || dir === 'right' ? 1 : -1;
-      return done(await ps(`[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); Start-Sleep -m 10; ` +
+      return done(await ps(glidePs(target || physPoint(500, 500)) +
         `[In]::mouse_event(${horiz ? 4096 : 2048},0,0,${sign * amount},0)`), 'scrolled');
     }
     case 'tile_windows': {
@@ -586,7 +618,7 @@ async function toolInner(name, a) {
     }
     case 'mouse_down': case 'mouse_up': {
       const down = name === 'mouse_down'; heldMouse = down;
-      const at = a.x != null && a.y != null ? `[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 10; ` : '';
+      const at = target ? glidePs(target, down ? 0 : 120) : '';
       return done(await ps(at + `[In]::mouse_event(${down ? 2 : 4},0,0,0,0)`),
         down ? 'mouse held' : 'mouse released');
     }
@@ -943,7 +975,7 @@ if ($h -ne [IntPtr]::Zero) {
       if ($c.Name -and $types -contains $c.ControlType.ProgrammaticName.Replace('ControlType.','')) {
         $r = $c.BoundingRectangle
         if ($r.Width -gt 0 -and $r.Width -lt 10000 -and $r.Height -gt 0 -and -not $c.IsOffscreen) {
-          $script:found += ('{0}|{1}|{2}' -f ($c.Name -replace '[|\r\n]',' '), [int]($r.X + $r.Width/2), [int]($r.Y + $r.Height/2))
+          $script:found += ('{0}|{1}|{2}' -f ($c.Name -replace '[|\r\n]',' '), [Math]::Round($r.X + $r.Width/2), [Math]::Round($r.Y + $r.Height/2))
         }
       }
       $kids = $el.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
@@ -1037,9 +1069,13 @@ async function observe(forceShot, actedName, needShot) {
       for (const line of out.split('\n')) {
         const m = line.match(/^(.*)\|(-?\d+)\|(-?\d+)$/);
         if (!m) continue;
-        const x = Math.round((+m[2] - d.x) / d.width * 999);
-        const y = Math.round((+m[3] - d.y) / d.height * 999);
-        if (x >= 0 && x <= 999 && y >= 0 && y <= 999) controls.push({ label: m[1].trim(), x, y });
+        // UIA centres are physical pixels; bounds are DIP. Convert first,
+        // then exact-centre normalize (null = another monitor, dropped).
+        let dip = { x: +m[2], y: +m[3] };
+        try { dip = screen.screenToDipPoint(dip); } catch {}
+        const x = perf.normCentre(dip.x, d.x, d.width);
+        const y = perf.normCentre(dip.y, d.y, d.height);
+        if (x != null && y != null) controls.push({ label: m[1].trim(), x, y });
       }
     }
   }

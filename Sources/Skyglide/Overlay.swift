@@ -90,7 +90,7 @@ final class Overlay {
     private func startFollowing() {
         guard timer == nil else { return }
         follow()
-        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.follow() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -107,7 +107,10 @@ final class Overlay {
         let mouse = NSEvent.mouseLocation
         let target = CGPoint(x: mouse.x + 8, y: mouse.y - 58)
         let current = position ?? target
-        guard hypot(target.x - current.x, target.y - current.y) > 0.3 || position == nil else { return }
+        guard hypot(target.x - current.x, target.y - current.y) > 0.3 || position == nil else {
+            if position != target { position = target; pointer.setFrameOrigin(target) }
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let part = Self.catchUp(after: now - lastStep)
         lastStep = now
@@ -119,7 +122,7 @@ final class Overlay {
 
     /// How much of the distance to the mouse to cover. Goes by time, not by frames, or the pointer
     /// would fall behind whenever the Mac is busy and frames get dropped.
-    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 120), 0.2) / 0.025) }
+    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.014) }
 
     /// How long text stays: reading time, like Skydive's canvas duration.
     /// ~3 words a second plus a beat to notice it; short text clears fast,
@@ -140,6 +143,7 @@ final class Overlay {
         let size = CaptionView.size(for: captionModel.text)
         let panel = caption ?? Self.panel(CaptionView(model: captionModel), size: size)
         panel.setContentSize(size)
+        captionArea = nil // size may have changed; re-centre once
         if caption == nil {
             caption = panel
             panel.alphaValue = 0
@@ -167,11 +171,16 @@ final class Overlay {
 
     /// Screen-text replies live bottom-centre, independent of the cursor,
     /// like Skydive's overlay text. Annotations go anywhere via write().
+    private var captionArea: CGRect?
     private func placeCaption() {
         guard let caption else { return }
-        let size = caption.frame.size
+        // Called on every 120 Hz follow tick; the caption only moves when
+        // the pointer crosses to another display.
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        guard area != captionArea || caption.frame.origin == .zero else { return }
+        captionArea = area
+        let size = caption.frame.size
         caption.setFrameOrigin(CGPoint(x: area.midX - size.width / 2, y: area.minY + 36))
     }
 

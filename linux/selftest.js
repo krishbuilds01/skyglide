@@ -478,10 +478,10 @@ async function main() {
 
     // Real xdotool input into the panel: click the key field, type, hotkey.
     const ptFor = async (id) => ev(`(()=>{const r=document.getElementById('${id}').getBoundingClientRect();
-      return {x:Math.round((screenX+r.left+r.width/2)/1280*999),
-              y:Math.round((screenY+r.top+r.height/2)/800*999),
-              l:Math.round((screenX+r.left+6)/1280*999),
-              r:Math.round((screenX+r.right-6)/1280*999)};})()`);
+      return {x:Math.round((screenX+r.left+r.width/2)/1279*999),
+              y:Math.round((screenY+r.top+r.height/2)/799*999),
+              l:Math.round((screenX+r.left+6)/1279*999),
+              r:Math.round((screenX+r.right-6)/1279*999)};})()`);
     await ev("document.getElementById('keyRow').click()"); await sleep(300); // key field lives in a drawer now
     const pt = await ptFor('key');
     await timed('tool click', () => inv('click', pt));
@@ -513,6 +513,13 @@ async function main() {
     check('right_click ok', (await inv('right_click', pt)) === 'clicked');
     await inv('press_key', { key: 'escape' });
     check('move ok', (await inv('move', { x: 100, y: 100 })) === 'moved');
+    // Glide from far corner lands exact centre and clicks on arrival.
+    await inv('move', { x: 950, y: 900 });
+    const glideT = Date.now();
+    await inv('click', pt);
+    check('glide click lands exact centre fast',
+      await ev("document.activeElement.id") === 'key' && Date.now() - glideT < 600,
+      (Date.now() - glideT) + 'ms');
     check('press_key tab ok', (await inv('press_key', { key: 'tab' })) === 'pressed');
     check('hotkey ctrl+shift+t ok', (await inv('hotkey', { keys: 'ctrl+shift+t' })) === 'pressed');
     const bad = await inv('hotkey', { keys: 'banana' });

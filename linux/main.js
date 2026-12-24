@@ -4,7 +4,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard, dialog, safeStorage } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
-const { keyCombo, modifierOnly, toPx, clickArgs, scrollArgs, regions, atspiControls,
+const { keyCombo, modifierOnly, toPx, glideArgs, clickArgs, scrollArgs, regions, atspiControls,
   isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydRepeatArgs, ydScrollSeq } = require('./tools');
 // Shared modules live in ../shared in the repo and ./shared inside
 // the packaged app (electron-builder files mapping); try both.
@@ -114,12 +114,40 @@ function fitOverlay() {
   const d = activeDisplay();
   if (overlayDisplayId !== d.id) { overlayDisplayId = d.id; overlay.setBounds(d.bounds); }
 }
-function showCursor(x, y) {
+function showCursor(x, y, ms) {
   if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
   fitOverlay();
-  overlay.webContents.send('cursor', { x, y });
+  overlay.webContents.send('cursor', { x, y, ms: ms || 0 });
   if (!overlay.isVisible()) overlay.showInactive();
   armOverlayHide(5000);
+}
+// Electron bounds/cursor are DIP; xdotool wants physical pixels. At
+// 125/150% scaling the old code clicked DIP numbers as pixels and landed
+// short. dipToScreenPoint converts per-display on X11; on Wayland it is
+// unsupported and ydotool absolute moves are logical, so identity there.
+function physPoint(nx, ny) {
+  const d = activeDisplay().bounds;
+  const dip = { x: toPx(nx, d.x, d.width), y: toPx(ny, d.y, d.height) };
+  if (WAYLAND) return dip;
+  try { return screen.dipToScreenPoint(dip); } catch { return dip; }
+}
+function cursorPhys() {
+  const dip = screen.getCursorScreenPoint();
+  if (WAYLAND) return dip;
+  try { return screen.dipToScreenPoint(dip); } catch { return dip; }
+}
+const glideFast = () => speedSide === 896;
+function glideTo(to, extraMs, from) {
+  const steps = perf.glideSteps(from || cursorPhys(), to, glideFast(), extraMs || 0);
+  // ydotool steps are separate spawns: cap them, keep the exact final.
+  return WAYLAND && steps.length > 4
+    ? [steps[Math.floor(steps.length / 3)], steps[Math.floor(2 * steps.length / 3)], steps[steps.length - 1]]
+    : steps;
+}
+function glideMsTo(to, extraMs) {
+  const c = cursorPhys();
+  const ms = perf.glideMs(Math.hypot(to.x - c.x, to.y - c.y), glideFast());
+  return ms && extraMs ? ms + extraMs : ms;
 }
 
 // Capture what an undo would need to put back, before the tool runs.
@@ -148,16 +176,16 @@ async function captureBefore(name, a) {
         // xdotool cannot read the field here; ydotool keys can.
         const seq = [];
         if (a.x != null && a.y != null) {
-          const d = activeDisplay().bounds;
-          seq.push(...ydClickSeq(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+          const pt = physPoint(a.x, a.y);
+          seq.push(...ydClickSeq(pt.x, pt.y, 1, 1, glideTo(pt)));
         }
         seq.push(ydKeyArgs('ctrl+a'), ydKeyArgs('ctrl+c'));
         await ydSeq(seq); await sleep(60);
       } else {
         const args = [];
         if (a.x != null && a.y != null) {
-          const d = activeDisplay().bounds;
-          args.push(...clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+          const pt = physPoint(a.x, a.y);
+          args.push(...clickArgs(pt.x, pt.y, 1, 1, glideTo(pt)));
         }
         // One xdotool run, not three spawns + JS sleeps (~350ms saved).
         args.push('key', 'ctrl+a', 'sleep', '0.06', 'key', 'ctrl+c', 'sleep', '0.06');
@@ -353,42 +381,45 @@ async function toolInner(name, a) {
   if (name === 'highlight' && ((a.width != null && !(Number(a.width) > 0)) ||
       (a.height != null && !(Number(a.height) > 0))))
     return 'error: highlight width/height must be positive (0-999)';
-  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
-  if (name === 'type' && a.x != null) showCursor(a.x, a.y);
-  const d = activeDisplay().bounds;
-  const X = (v) => toPx(v, d.x, d.width), Y = (v) => toPx(v, d.y, d.height);
+  const target = a.x != null && a.y != null ? physPoint(a.x, a.y) : null;
+  if (target && ['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up','type'].includes(name))
+    showCursor(a.x, a.y, glideMsTo(target));
   const ok = (r, msg) => (r.startsWith('error:') ? r : msg);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? 3 : name === 'middle_click' ? 2 : 1;
       const clicks = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
-      return ok(WAYLAND ? await ydSeq(ydClickSeq(X(a.x), Y(a.y), btn, clicks))
-        : await xdo(clickArgs(X(a.x), Y(a.y), btn, clicks)), 'clicked');
+      return ok(WAYLAND ? await ydSeq(ydClickSeq(target.x, target.y, btn, clicks, glideTo(target)))
+        : await xdo(clickArgs(target.x, target.y, btn, clicks, glideTo(target))), 'clicked');
     }
     case 'click_named': {
       // Cache holds AT-SPI controls (exact labels) + OmniParser icons.
       const m = perf.matchControl([...controlCache.values()], a.label || '');
       if (m.error) return m.error + ' (or click by coordinates)';
       const c = m.control;
-      showCursor(c.x, c.y);
-      return ok(WAYLAND ? await ydSeq(ydClickSeq(X(c.x), Y(c.y), 1, 1))
-        : await xdo(clickArgs(X(c.x), Y(c.y), 1, 1)), 'clicked ' + c.label);
+      const pt = physPoint(c.x, c.y);
+      showCursor(c.x, c.y, glideMsTo(pt));
+      return ok(WAYLAND ? await ydSeq(ydClickSeq(pt.x, pt.y, 1, 1, glideTo(pt)))
+        : await xdo(clickArgs(pt.x, pt.y, 1, 1, glideTo(pt))), 'clicked ' + c.label);
     }
-    case 'move': return ok(WAYLAND ? await ydSeq([ydMove(X(a.x), Y(a.y))])
-      : await xdo(['mousemove', String(X(a.x)), String(Y(a.y))]), 'moved');
+    case 'move': return ok(WAYLAND ? await ydSeq(glideTo(target).map((st) => ydMove(st.x, st.y)))
+      : await xdo(glideArgs(target.x, target.y, glideTo(target))), 'moved');
     case 'drag_and_drop': {
-      if (WAYLAND) return ok(await ydSeq([ydMove(X(a.x), Y(a.y)), ['click', '0x40'],
-        ydMove(X(a.destination_x), Y(a.destination_y)), ['click', '0x80']]), 'dragged');
-      // One xdotool process, not three: each spawn costs ~40ms.
-      const r = await xdo(['mousemove', String(X(a.x)), String(Y(a.y)), 'mousedown', '1',
-        'sleep', '0.07', 'mousemove', String(X(a.destination_x)), String(Y(a.destination_y)),
-        'sleep', '0.07', 'mouseup', '1']);
+      const dest = physPoint(a.destination_x, a.destination_y);
+      if (WAYLAND) return ok(await ydSeq([...glideTo(target).map((st) => ydMove(st.x, st.y)),
+        ['click', '0x40'], ...glideTo(dest, 120, target).map((st) => ydMove(st.x, st.y)),
+        ['click', '0x80']]), 'dragged');
+      // One xdotool process, not three: each spawn costs ~40ms. Glide in,
+      // brief grab pause, slower held glide, release on arrival.
+      const r = await xdo([...glideArgs(target.x, target.y, glideTo(target)), 'mousedown', '1',
+        'sleep', '0.05', ...glideArgs(dest.x, dest.y, perf.glideSteps(target, dest, glideFast(), 120)),
+        'mouseup', '1']);
       return ok(r, 'dragged');
     }
     case 'type': {
       if (WAYLAND) {
         const seq = [];
-        if (a.x != null && a.y != null) seq.push(...ydClickSeq(X(a.x), Y(a.y), 1, 1));
+        if (target) seq.push(...ydClickSeq(target.x, target.y, 1, 1, glideTo(target)));
         if (a.clear_first) seq.push(ydKeyArgs('ctrl+a'));
         seq.push(['type', '--key-delay', '0', '--', String(a.text ?? '')]);
         if (a.press_enter) seq.push(ydKeyArgs('enter'));
@@ -396,7 +427,7 @@ async function toolInner(name, a) {
       }
       // Click + clear + type + enter in ONE xdotool run (was up to 4 spawns).
       const args = [];
-      if (a.x != null && a.y != null) args.push(...clickArgs(X(a.x), Y(a.y), 1, 1));
+      if (target) args.push(...clickArgs(target.x, target.y, 1, 1, glideTo(target)));
       if (a.clear_first) args.push('key', 'ctrl+a');
       // xdotool type is exact text; --clearmodifiers avoids stuck modifiers.
       args.push('type', '--clearmodifiers', '--delay', '0', '--', String(a.text ?? ''));
@@ -421,9 +452,10 @@ async function toolInner(name, a) {
       const dir = String(a.direction || 'down').toLowerCase();
       if (!['up','down','left','right'].includes(dir))
         return 'error: scroll direction must be up/down/left/right, not "' + a.direction + '"';
+      const pt = target || physPoint(500, 500);
       if (WAYLAND) return ok(await ydSeq(
-        [ydMove(X(a.x ?? 500), Y(a.y ?? 500)), ...ydScrollSeq(dir, a.amount)]), 'scrolled');
-      return ok(await xdo(scrollArgs(X(a.x ?? 500), Y(a.y ?? 500), dir, a.amount)), 'scrolled');
+        [...glideTo(pt).map((st) => ydMove(st.x, st.y)), ...ydScrollSeq(dir, a.amount)]), 'scrolled');
+      return ok(await xdo(scrollArgs(pt.x, pt.y, dir, a.amount, glideTo(pt))), 'scrolled');
     }
     case 'tile_windows': return tileWindows(
       String(a.layout || 'quadrants').toLowerCase().replace(/[\s-]+/g, '_'), String(a.app || ''));
@@ -537,12 +569,12 @@ async function toolInner(name, a) {
       const down = name === 'mouse_down'; heldMouse = down;
       if (WAYLAND) {
         const seq = [];
-        if (a.x != null && a.y != null) seq.push(ydMove(X(a.x), Y(a.y)));
+        if (target) seq.push(...glideTo(target, down ? 0 : 120).map((st) => ydMove(st.x, st.y)));
         seq.push(['click', down ? '0x40' : '0x80']);
         return ok(await ydSeq(seq), down ? 'mouse held' : 'mouse released');
       }
       const args = [];
-      if (a.x != null && a.y != null) args.push('mousemove', String(X(a.x)), String(Y(a.y)));
+      if (target) args.push(...glideArgs(target.x, target.y, glideTo(target, down ? 0 : 120)));
       args.push(down ? 'mousedown' : 'mouseup', '1');
       return ok(await xdo(args), down ? 'mouse held' : 'mouse released');
     }
@@ -769,6 +801,11 @@ async function atspiElements() {
   const out = await run('python3', [helper], '', 800);
   let list = [];
   try { list = JSON.parse(out); } catch {}
+  // AT-SPI extents are physical pixels; bounds are DIP (X11 scaling).
+  if (!WAYLAND && Array.isArray(list)) list = list.map((c) => {
+    try { const dip = screen.screenToDipPoint({ x: c.x, y: c.y }); return { ...c, x: dip.x, y: dip.y }; }
+    catch { return c; }
+  });
   const controls = atspiControls(list, activeDisplay().bounds);
   if (!controls.length) atspiEmptyAt = Date.now();
   return controls;
