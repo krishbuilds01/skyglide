@@ -3201,4 +3201,66 @@ import Testing
         #expect(try Keys.parse("\u{2318}\u{23CE}")
             == Keys.parse("cmd+enter"))
     }
+    @Test func cont33TabKholoBajaoHarWeekday() throws {
+        // Tab ordinal with the verb around it.
+        #expect(Instant.parseIntents("dusra tab kholo")
+            .first?.args["keys"] == "cmd+2")
+        #expect(Instant.parseIntents("open third tab")
+            .first?.args["keys"] == "cmd+3")
+        #expect(Instant.parseIntents("go to the fourth tab")
+            .first?.args["keys"] == "cmd+4")
+        #expect(Instant.parseIntents("tab 5 kholo")
+            .first?.args["keys"] == "cmd+5")
+        #expect(Instant.parseIntents("search for tab 3")
+            .first?.tool == "browser_open")
+        // Counted x-form, bajao/rok-do, jaao spelling.
+        #expect(Instant.parseIntents("volume up x3")
+            .first?.args["times"] == "3")
+        #expect(Instant.parseIntents("scroll down 2x")
+            .first?.args["amount"] == "1000")
+        #expect(Instant.parseIntents("gaana bajao")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("video rok do")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("peeche jaao")
+            .first?.tool == "go_back")
+        #expect(Instant.parseIntents("scroll karo neeche")
+            .first?.args["direction"] == "down")
+        // Click pre-move: dabao-first and the ko label.
+        #expect(Instant.clickCandidate("dabao settings")
+            == "settings")
+        #expect(Instant.clickCandidate("settings ko dabao")
+            == "settings")
+        // Wake: heya/acha greetings, skyglided mishear.
+        #expect(WakeListener.wordsAfterCall(
+            in: "heya skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "acha skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglided open chrome") == ["open", "chrome"])
+        // Schedules: har weekday, ko, dedh, word numbers.
+        #expect(Schedules.parse("har somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse("har monday 9am") != nil)
+        #expect(Schedules.parse("somvaar ko subah 9 baje") != nil)
+        #expect(Schedules.parse("kal ko subah 9 baje") != nil)
+        #expect(Schedules.parse("dedh ghanta baad") != nil)
+        #expect(Schedules.parse("dhai ghante baad") != nil)
+        #expect(Schedules.parse("in twenty five minutes") != nil)
+        #expect(Schedules.parse("every thirty minutes") != nil)
+        #expect(Schedules.parse("bees minute baad") != nil)
+        #expect(Schedules.parse("in fifteen minutes") != nil)
+        // Keys: globe is fn, Electron combo, caps/home symbols.
+        #expect(try Keys.parse("globe+e") == Keys.parse("fn+e"))
+        #expect(try Keys.parse("CommandOrControl+Shift+T")
+            == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("\u{21EA}")
+            == Keys.parse("capslock"))
+        #expect(try Keys.parse("\u{2318}\u{2196}")
+            == Keys.parse("cmd+home"))
+        // Prerelease zeros: next identifier decides.
+        #expect(Update.isNewer("v1.8.2-beta.01.2",
+                               than: "1.8.2-beta.1.1"))
+        #expect(!Update.isNewer("v1.8.2-beta.1.1",
+                                than: "1.8.2-beta.01.2"))
+    }
 }

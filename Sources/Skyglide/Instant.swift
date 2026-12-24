@@ -380,6 +380,25 @@ enum Instant {
         "upar scroll": ("scroll", ["direction": "up"]),
         "tab band kar do": ("hotkey", ["keys": "cmd+w"]),
         "naya tab khol do": ("hotkey", ["keys": "cmd+t"]),
+        // Bajao/rok-do and the jaao spelling, said all day.
+        "gaana bajao": ("system_key", ["key": "play_pause"]),
+        "gaana baja do": ("system_key", ["key": "play_pause"]),
+        "music bajao": ("system_key", ["key": "play_pause"]),
+        "song chalao": ("system_key", ["key": "play_pause"]),
+        "video rok do": ("system_key", ["key": "play_pause"]),
+        "music rok do": ("system_key", ["key": "play_pause"]),
+        "song rok do": ("system_key", ["key": "play_pause"]),
+        "scroll karo neeche": ("scroll", ["direction": "down"]),
+        "scroll karo upar": ("scroll", ["direction": "up"]),
+        "neeche scroll kar do": ("scroll", ["direction": "down"]),
+        "upar scroll kar do": ("scroll", ["direction": "up"]),
+        "refresh kar do": ("hotkey", ["keys": "cmd+r"]),
+        "tab khol do": ("hotkey", ["keys": "cmd+t"]),
+        "peeche jaao": ("go_back", [:]),
+        "aage jaao": ("go_forward", [:]),
+        "wapas jaao": ("go_back", [:]),
+        "awaaz badhao": ("system_key", ["key": "volume_up", "times": "2"]),
+        "awaaz kam karo": ("system_key", ["key": "volume_down", "times": "2"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -411,7 +430,7 @@ enum Instant {
     private static let labelSuffixes = [" button", " link", " icon", " tab", " please", " for me",
                                " in the sidebar", " on the left", " on the right",
                                " at the top", " at the bottom", " on the top",
-                               " on the bottom", " pe", " par"]
+                               " on the bottom", " pe", " par", " ko"]
     private static let keyLabels: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
                                      "backspace", "delete", "up", "down", "left", "right",
                                      // "press page down" is a key, not a
@@ -544,7 +563,7 @@ enum Instant {
         "pehla": 1, "doosra": 2, "dusra": 2, "teesra": 3,
         "tisra": 3, "chautha": 4, "paanchva": 5, "panchva": 5,
         "chhatha": 6, "saatva": 7, "aathva": 8, "nauva": 9,
-        "aakhri": 9, "akhri": 9,
+        "aakhri": 9, "akhri": 9, "last": 9,
     ]
 
     /// "volume up 3 times" / "scroll down twice" / "volume badhao
@@ -566,6 +585,21 @@ enum Instant {
                   ["times", "time", "baar"].contains(words[words.count - 1]) {
             count = number(words[words.count - 2])
             base = words.dropLast(2).joined(separator: " ")
+        } else if words.count >= 3, words[words.count - 2] == "x" {
+            // "volume up x3" said as written.
+            count = number(words[words.count - 1])
+            base = words.dropLast(2).joined(separator: " ")
+        } else if words.count >= 2,
+                  words[words.count - 1].hasPrefix("x"),
+                  words[words.count - 1].count > 1 {
+            count = number(String(words[words.count - 1].dropFirst()))
+            base = words.dropLast().joined(separator: " ")
+        } else if words.count >= 2,
+                  words[words.count - 1].hasSuffix("x"),
+                  words[words.count - 1].count > 1 {
+            // "scroll down 3x".
+            count = number(String(words[words.count - 1].dropLast()))
+            base = words.dropLast().joined(separator: " ")
         } else if words.count >= 3, words[words.count - 2] == "by" {
             // "volume up by 3" / "scroll down by three".
             count = number(words[words.count - 1])
@@ -600,7 +634,20 @@ enum Instant {
 
     /// "tab 3" / "go to tab 3" / "fourth tab": only first-third
     /// and last were exact commands, tabs 4-9 waited for the model.
-    private static func tabIntent(_ seg: String) -> Intent? {
+    private static func tabIntent(_ segIn: String) -> Intent? {
+        // "dusra tab kholo" / "open third tab" / "go to the
+        // third tab": the verb around the ordinal is not part
+        // of it. Exact commands already fired above.
+        var seg = segIn
+        for suffix in [" khol do", " kholo", " khol"]
+        where seg.hasSuffix(suffix) {
+            seg = String(seg.dropLast(suffix.count)); break
+        }
+        for prefix in ["go to the ", "switch to the ", "open the ",
+                       "go to ", "switch to ", "goto ", "open "]
+        where seg.hasPrefix(prefix) {
+            seg = String(seg.dropFirst(prefix.count)); break
+        }
         let words = seg.split(separator: " ").map(String.init)
         // "search for tab 3" is a search, not a tab switch.
         guard let first = words.first,
@@ -801,7 +848,7 @@ enum Instant {
         for suffix in chalaoEndings
         where seg.hasSuffix(suffix) {
             let query = String(seg.dropLast(suffix.count))
-            if !query.isEmpty, !["gaana", "video", "music"].contains(query) {
+            if !query.isEmpty, !["gaana", "video", "music", "song", "songs"].contains(query) {
                 return search(query, "youtube")
             }
             return nil
@@ -962,7 +1009,7 @@ enum Instant {
             return cleanLabel(String(seg.dropFirst(verb.count)))
         }
         // "click karo settings": verb first, Hinglish.
-        for prefix in ["click karo ", "tap karo "]
+        for prefix in ["click karo ", "tap karo ", "dabao ", "dabado "]
         where seg.hasPrefix(prefix) {
             return cleanLabel(String(seg.dropFirst(prefix.count)))
         }

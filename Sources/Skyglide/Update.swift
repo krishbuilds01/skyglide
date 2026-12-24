@@ -27,7 +27,11 @@ enum Update {
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let tag = response.url?.lastPathComponent, tag.hasPrefix("v"),
-              tag.count <= 32 else { return nil }
+              tag.count <= 32 else {
+            // A forced check offline must not un-know a newer
+            // version the banner already offered.
+            return cachedTag
+        }
         cachedAt = Date()
         if isNewer(tag, than: current) {
             cachedTag = tag
@@ -90,7 +94,10 @@ enum Update {
                 let (xs, ys) = (x.drop(while: { $0 == "0" }),
                                 y.drop(while: { $0 == "0" }))
                 if xs.count != ys.count { return xs.count > ys.count }
-                return xs > ys
+                // Equal value, different zeros ("beta.01.2" vs
+                // "beta.1.1"): the next identifier decides.
+                if xs != ys { return xs > ys }
+                continue
             }
             // Numeric identifiers rank below alphanumeric ones.
             if xNum { return false }

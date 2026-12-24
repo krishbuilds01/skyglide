@@ -72,6 +72,10 @@ enum Keys {
         "lshift": "shift", "rshift": "shift", "lctrl": "ctrl",
         "rctrl": "ctrl", "lalt": "option", "ralt": "option",
         "lsuper": "cmd", "rsuper": "cmd", "lwin": "cmd", "rwin": "cmd",
+        // The globe key is fn; Electron's CommandOrControl is cmd here.
+        "globe": "fn", "function": "fn", "mod": "cmd",
+        "commandorcontrol": "cmd", "cmdorctrl": "cmd",
+        "controlorcommand": "cmd", "ctrlorcmd": "cmd",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but
@@ -134,6 +138,9 @@ enum Keys {
         "\u{2193}": "down", "\u{2190}": "left",
         "\u{2192}": "right", "\u{2423}": "space",
         "\u{23CE}": "enter", "\u{2327}": "clear",
+        "\u{21EA}": "capslock", "\u{2324}": "enter",
+        "\u{2196}": "home", "\u{2198}": "end",
+        "\u{21DE}": "pageup", "\u{21DF}": "pagedown",
     ]
 
     /// Parses "cmd+shift+t", "enter" or "cmd++".

@@ -32,7 +32,18 @@ enum Schedules {
         // Hinglish counts: "in paanch minute" is "in 5 minutes".
         "ek": "1", "do": "2", "teen": "3", "chaar": "4", "paanch": "5",
         "chhe": "6", "saat": "7", "aath": "8", "nau": "9", "das": "10",
-        "gyarah": "11", "barah": "12"]
+        "gyarah": "11", "barah": "12",
+        // Past twelve people still say it in words: "in twenty
+        // five minutes" / "bees minute baad" waited for the model.
+        "thirteen": "13", "fourteen": "14", "fifteen": "15",
+        "sixteen": "16", "seventeen": "17", "eighteen": "18",
+        "nineteen": "19", "twenty": "20", "thirty": "30",
+        "forty": "40", "fifty": "50", "sixty": "60",
+        "seventy": "70", "eighty": "80", "ninety": "90",
+        "terah": "13", "chaudah": "14", "pandrah": "15",
+        "solah": "16", "satrah": "17", "atharah": "18",
+        "unnees": "19", "bees": "20", "tees": "30",
+        "chalis": "40", "pachaas": "50", "saath": "60"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
@@ -190,6 +201,25 @@ enum Schedules {
                 } else if part == "har", index + 1 < parts.count,
                           ["roz", "din"].contains(parts[index + 1]) {
                     mapped.append("daily"); index += 1
+                } else if part == "har", index + 1 < parts.count,
+                          Self.dayNames.contains(parts[index + 1]) {
+                    // "har somvaar subah 9 baje" is every Monday.
+                    mapped.append("weekly")
+                    mapped.append(parts[index + 1]); index += 1
+                } else if part == "ko",
+                          let last = mapped.last,
+                          Self.dayNames.contains(last)
+                            || ["tomorrow", "tonight", "parso"]
+                                .contains(last) {
+                    // "somvaar ko subah 9 baje": ko is grammar.
+                } else if part == "dedh" {
+                    mapped.append("1.5") // dedh ghanta = 90 minutes
+                } else if part == "dhai" {
+                    mapped.append("2.5")
+                } else if part == "sava" {
+                    mapped.append("1.25")
+                } else if part == "paune" {
+                    mapped.append("0.75")
                 } else if part == "kal" {
                     mapped.append("tomorrow")
                 } else if part == "aaj" {
@@ -266,6 +296,26 @@ enum Schedules {
         // "on mondays 6pm": plural day is weekly, not a one-shot.
         if parts.count >= 3, parts[0] == "on", Self.pluralDays[parts[1]] != nil {
             parts[0] = "weekly"
+        }
+        // "twenty five" is 25, not 20 then 5 (which joined into
+        // a 205-minute duration once twenty was mapped).
+        do {
+            let tens = ["twenty", "thirty", "forty", "fifty",
+                        "sixty", "seventy", "eighty", "ninety"]
+            var joined: [String] = []
+            var i = 0
+            while i < parts.count {
+                if tens.contains(parts[i]), i + 1 < parts.count,
+                   let one = Self.wordNums[parts[i + 1]],
+                   let ten = Self.wordNums[parts[i]],
+                   let o = Int(one), (1...9).contains(o),
+                   let t = Int(ten) {
+                    joined.append(String(t + o)); i += 2
+                } else {
+                    joined.append(parts[i]); i += 1
+                }
+            }
+            parts = joined
         }
         parts = parts.map { Self.wordNums[$0] ?? Self.pluralDays[$0] ?? $0 }
         if parts.first == "annually" || parts.first == "annual" {
