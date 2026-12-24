@@ -124,6 +124,11 @@ const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32,
   kp_minus: 109, numpad_subtract: 109, kp_multiply: 106,
   kp_divide: 111, kp_decimal: 110, kp_enter: 13, kp_equal: 187,
   numpad_equal: 187, volume_mute: 173, media_play: 179,
+  media_stop: 178, media_next: 176, media_previous: 177,
+  media_prev: 177, media_pause: 179, stop_media: 178,
+  browser_back: 166, browser_forward: 167, browser_refresh: 168,
+  browser_search: 170, browser_home: 172, browser_stop: 169,
+  browser_favorites: 171, mic_mute: 173, backtick: 192,
   f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
 for (let i = 13; i <= 24; i++) VK['f' + i] = 111 + i; // VK_F13=124, macro pads
 for (let i = 0; i <= 9; i++) VK['numpad' + i] = VK['kp_' + i] = 96 + i;
@@ -618,14 +623,14 @@ $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $
 $regions = switch ($layout) {
   { $_ -in 'quadrants','quarters','grid','2x2' } { @($tl, $tr, $bl, $br) }
   { $_ -in 'halves','split' } { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
-  'left' { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
-  'right' { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
-  'top' { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
-  'bottom' { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
-  { $_ -in 'top_left','topleft' } { @($tl) }
-  { $_ -in 'top_right','topright' } { @($tr) }
-  { $_ -in 'bottom_left','bottomleft' } { @($bl) }
-  { $_ -in 'bottom_right','bottomright' } { @($br) }
+  { $_ -in 'left','west' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
+  { $_ -in 'right','east' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
+  { $_ -in 'top','north','upper' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
+  { $_ -in 'bottom','south','lower' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
+  { $_ -in 'top_left','topleft','nw','north_west' } { @($tl) }
+  { $_ -in 'top_right','topright','ne','north_east' } { @($tr) }
+  { $_ -in 'bottom_left','bottomleft','sw','south_west' } { @($bl) }
+  { $_ -in 'bottom_right','bottomright','se','south_east' } { @($br) }
   { $_ -in 'left_half','half_left' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
   { $_ -in 'right_half','half_right' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   { $_ -in 'top_half','half_top' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }

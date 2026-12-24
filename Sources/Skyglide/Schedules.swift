@@ -54,6 +54,7 @@ enum Schedules {
         case weekdays(hour: Int, minute: Int)
         case weekends(hour: Int, minute: Int)
         case weekly(day: Int, hour: Int, minute: Int)
+        case days([Int], hour: Int, minute: Int)
         case every(seconds: TimeInterval)
         case once(seconds: TimeInterval)
         case tomorrow(hour: Int, minute: Int)
@@ -73,6 +74,12 @@ enum Schedules {
             parts = [parts[1], parts[0]]
         }
         if parts == ["every", "other", "day"] { parts = ["every", "2d"] }
+        // "every 2nd day" is every 2d (JS parity).
+        if parts.count == 3, parts[0] == "every", parts[2] == "day",
+           let n = Int(parts[1].filter { $0.isNumber }),
+           ["st", "nd", "rd", "th"].contains(String(parts[1].suffix(2))) {
+            parts = ["every", "\(n)d"]
+        }
         if parts.count >= 2, ["every", "in"].contains(parts[0]),
            ["fortnight", "month"].contains(parts.last ?? "") {
             let bare = parts.count == 2
@@ -154,6 +161,21 @@ enum Schedules {
                 ? .tonight(hour: hour, minute: minute)
                 : .tomorrow(hour: hour, minute: minute)
         }
+        // "every monday and friday 9am" / "mon, wed, fri 9am" (JS parity).
+        if parts.count >= 3, let (hour, minute) = time(parts.last ?? "") {
+            let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
+                          "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
+                          "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
+                          "thursday": 5, "fri": 6, "friday": 6,
+                          "sat": 7, "saturday": 7]
+            let toks = parts.dropLast()
+                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ",")) }
+                .filter { $0 != "every" && $0 != "and" && !$0.isEmpty }
+            if toks.count >= 2, toks.allSatisfy({ dayMap[$0] != nil }) {
+                return .days(Array(Set(toks.compactMap { dayMap[$0] })),
+                             hour: hour, minute: minute)
+            }
+        }
         switch parts.count {
         case 2 where parts[0] == "daily" || parts[0] == "weekdays" || parts[0] == "weekday"
             || parts[0] == "weekends" || parts[0] == "weekend":
@@ -187,6 +209,7 @@ enum Schedules {
                 ("weeks", 604800), ("week", 604800),
                 ("s", 1), ("m", 60), ("h", 3600), ("d", 86400), ("w", 604800)]
             var seconds = 0.0, chunks = 0
+            var lastWasHour = false
             while !rest.isEmpty {
                 // "in 1.5h" / "every 0.5 hours" like JS. Cap the digits
                 // before multiplying: a huge amount overflowed and
@@ -201,7 +224,14 @@ enum Schedules {
                 else { return nil }
                 seconds += (amount * Double(mult)).rounded()
                 chunks += 1
+                lastWasHour = mult == 3600
                 rest = String(rest.dropFirst(word.count))
+                // "in 1h15": bare trailing number after hours is minutes.
+                if lastWasHour, !rest.isEmpty, rest.count <= 2,
+                   rest.allSatisfy({ $0.isNumber }), let mins = Double(rest) {
+                    seconds += mins * 60
+                    rest = ""
+                }
             }
             // 31d cap like JS: "in 2 weeks" is a real ask, a year is a typo.
             guard seconds >= 60, seconds <= 31 * 24 * 3600 else { return nil }
@@ -228,7 +258,8 @@ enum Schedules {
         case .daily(let hour, let minute), .tonight(let hour, let minute),
              .weekdays(let hour, let minute),
              .weekends(let hour, let minute),
-             .weekly(_, let hour, let minute):
+             .weekly(_, let hour, let minute),
+             .days(_, let hour, let minute):
             let calendar = Calendar.current
             var day = calendar.startOfDay(for: from)
             for _ in 0..<8 {
@@ -239,6 +270,7 @@ enum Schedules {
                 case .weekdays: okDay = weekday >= 2 && weekday <= 6
                 case .weekends: okDay = weekday == 1 || weekday == 7
                 case .weekly(let wanted, _, _): okDay = weekday == wanted
+                case .days(let wanted, _, _): okDay = wanted.contains(weekday)
                 default: okDay = false
                 }
                 if okDay,

@@ -294,3 +294,11 @@ test('find ./ prefix and bracket glob classes', () => {
   assert.ok(files.find('[a-c].txt', dir).includes('c.txt'));
   assert.ok(files.find('[.txt', dir).startsWith('Nothing matching'));
 });
+
+test('find brace glob alternation', () => {
+  const dir = tmp();
+  for (const n of ['a.pdf', 'b.docx', 'c.txt']) fs.writeFileSync(path.join(dir, n), 'x');
+  const both = files.find('*.{pdf,docx}', dir);
+  assert.ok(both.includes('a.pdf') && both.includes('b.docx') && !both.includes('c.txt'));
+  assert.ok(files.find('{a,c}.txt', dir).includes('c.txt'));
+});

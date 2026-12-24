@@ -43,6 +43,8 @@ function parseSpec(spec) {
     // "at 9pm tomorrow" / "9pm tonight" word order, "every other day".
     .replace(/^(.+?) (tomorrow|tonight)$/, '$2 $1')
     .replace(/^every other day$/, 'every 2d')
+    // "every 2nd day" / "every 3rd day" is every 2d / 3d.
+    .replace(/^every (\d+)(?:st|nd|rd|th) day$/, 'every $1d')
     .replace(/^(every|in) (?:a |an )?(fortnight|month)$/,
       (m, k, u) => k + (u === 'month' ? ' 30d' : ' 14d'))
     // "in an hour" / "every half hour" is how people say 1h / 30m.
@@ -53,7 +55,7 @@ function parseSpec(spec) {
     .replace(/^every minute$/, 'every 1m')
     .replace(/^(every|in) half (?:an? )?hour$/, '$1 30m')
     .replace(/^every (weekdays?|weekends?) /, '$1 ')
-    .replace(/^every ([a-z]+) /, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
+    .replace(/^every ([a-z]+) (?=\d|noon|midnight)/, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
     .replace(/(\d{1,2})\.(\d{2})\s*(am|pm)$/, '$1:$2$3')
     .replace(/\bnoon$/, '12:00pm').replace(/\bmidnight$/, '12:00am');
   let m;
@@ -73,6 +75,17 @@ function parseSpec(spec) {
     if (!t) return null;
     return { kind: 'weekly', day: DAYS[m[1]], h: t[0], min: t[1] };
   }
+  // "every monday and friday 9am" / "mon, wed, fri 9am": a set of
+  // weekdays, not one weekly day. All tokens must be day names.
+  if ((m = s.match(/^(?:every )?([a-z, ]+?) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const toks = m[1].split(/[ ,]+/).filter((x) => x && x !== 'and');
+    if (toks.length >= 2 && toks.every((x) => DAYS[x] != null)) {
+      const t = parseTime(m[2], m[3], m[4]);
+      if (!t) return null;
+      return { kind: 'days', days: [...new Set(toks.map((x) => DAYS[x]))],
+        h: t[0], min: t[1] };
+    }
+  }
   if ((m = s.match(/^(tomorrow|tonight) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
     const t = parseTime(m[2], m[3], m[4]);
     if (!t) return null;
@@ -83,14 +96,20 @@ function parseSpec(spec) {
   if ((m = s.match(/^(every|in) (.+)$/))) {
     const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000,
       month: 2592000000, fortnight: 1209600000 };
-    let rest = m[2].replace(/\s+/g, ''), ms = 0, parts = 0;
+    let rest = m[2].replace(/\s+/g, ''), ms = 0, parts = 0, lastUnit = '';
     // "in 1.5h" / "every 0.5 hours" is how people say 90m / 30m.
     const re = /^(\d{1,5}(?:\.\d+)?|\.\d+)(months?|fortnights?|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)/;
     while (rest) {
       const u = rest.match(re);
       if (!u || ++parts > 3) { ms = 0; break; }
       ms += Math.round(+u[1] * (unit[u[2].replace(/s$/, '')] || unit[u[2][0]]));
+      lastUnit = u[2][0];
       rest = rest.slice(u[0].length);
+      // "in 1h15" / "every 2h30": bare trailing number after hours
+      // is minutes, how people write it.
+      if (lastUnit === 'h' && /^\d{1,2}$/.test(rest)) {
+        ms += +rest * 60000; rest = '';
+      }
     }
     // 31d cap: "in 2 weeks" / "every 2 weeks" is a real ask, the old
     // 7d cap rejected it; a year still reads as a typo, not a routine.
@@ -117,6 +136,7 @@ function nextRun(spec, from) {
     const okDay = p.kind === 'daily' || p.kind === 'tonight' ? true
       : p.kind === 'weekdays' ? (d.getDay() >= 1 && d.getDay() <= 5)
       : p.kind === 'weekends' ? (d.getDay() === 0 || d.getDay() === 6)
+      : p.kind === 'days' ? p.days.includes(d.getDay())
       : d.getDay() === p.day;
     if (okDay && d > from) return d;
     d.setDate(d.getDate() + 1);

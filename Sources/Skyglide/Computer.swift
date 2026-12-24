@@ -189,6 +189,7 @@ final class Computer {
     static let systemKeys: [String: Int] = [
         "volume_up": 0, "volume_down": 1, "mute": 7, "brightness_up": 2, "brightness_down": 3,
         "play_pause": 16, "next_track": 17, "previous_track": 18,
+        "fast_forward": 19, "rewind": 20,
     ]
 
     func pressSystemKey(_ name: String, times: Int) async throws {
@@ -202,7 +203,12 @@ final class Computer {
                 "pause_media": "play_pause", "nexttrack": "next_track",
                 "previoustrack": "previous_track", "prev_track": "previous_track",
                 "brightnessup": "brightness_up",
-                "brightnessdown": "brightness_down"][norm] ?? norm
+                "brightnessdown": "brightness_down",
+                "media_next": "next_track",
+                "media_previous": "previous_track",
+                "media_prev": "previous_track",
+                "media_play": "play_pause", "media_pause": "play_pause",
+                "volume_mute": "mute"][norm] ?? norm
         guard let key = Self.systemKeys[norm] else { throw ActionError("Unknown key \"\(name)\"") }
         let count = max(1, min(times, 16))
         for n in 0..<count {

@@ -71,14 +71,14 @@ enum Tiling {
         case "halves", "split": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height),
                                         CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
         // "topleft" / "left half" like Linux/Windows tile_windows.
-        case "left", "left_half", "half_left": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height)]
-        case "right", "right_half", "half_right": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
-        case "top", "top_half", "half_top": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
-        case "bottom", "bottom_half", "half_bottom": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
-        case "top_left", "topleft": return [tl]
-        case "top_right", "topright": return [tr]
-        case "bottom_left", "bottomleft": return [bl]
-        case "bottom_right", "bottomright": return [br]
+        case "left", "left_half", "half_left", "west": return [CGRect(x: area.minX, y: area.minY, width: w, height: area.height)]
+        case "right", "right_half", "half_right", "east": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
+        case "top", "top_half", "half_top", "north", "upper": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
+        case "bottom", "bottom_half", "half_bottom", "south", "lower": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
+        case "top_left", "topleft", "nw", "north_west": return [tl]
+        case "top_right", "topright", "ne", "north_east": return [tr]
+        case "bottom_left", "bottomleft", "sw", "south_west": return [bl]
+        case "bottom_right", "bottomright", "se", "south_east": return [br]
         case "thirds", "left_third", "third_left", "center_third",
              "centre_third", "third_center", "right_third", "third_right",
              "left_two_thirds", "two_thirds_left",

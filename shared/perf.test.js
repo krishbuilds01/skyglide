@@ -510,3 +510,23 @@ test('icon glyph labels match their words; center and row thirds tile', () => {
   assert.equal(p.webUrl('example.com\\path'), 'https://example.com/path');
   assert.equal(p.webUrl('\\\\server\\share'), null);
 });
+
+test('more glyphs, compass tiling, week/url typing JS', () => {
+  assert.equal(p.norm('⭐'), 'favorite');
+  assert.equal(p.norm('🔎'), 'search');
+  assert.equal(p.norm('❌'), 'close');
+  assert.equal(p.norm('🛒'), 'cart');
+  assert.equal(p.norm('🔔'), 'notifications');
+  assert.equal(p.norm('✉️'), 'email');
+  assert.equal(p.scoreLabel('🛒', 'cart'), 100);
+  const wa = { x: 0, y: 0, width: 900, height: 600 };
+  assert.deepEqual(p.regions('north', wa), [[0, 0, 900, 300]]);
+  assert.deepEqual(p.regions('nw', wa), [[0, 0, 450, 300]]);
+  assert.deepEqual(p.regions('south east', wa), [[450, 300, 450, 300]]);
+  assert.deepEqual(p.regions('west', wa), [[0, 0, 450, 600]]);
+  const js = p.browserTypeJs('week', 'week 52 of 2026');
+  assert.ok(js.includes('isoWeek') && js.includes('urlConv'));
+  new Function('return ' + js);
+  new Function('return ' + p.browserClickJs('cart'));
+  new Function('return ' + p.browserReadJs());
+});

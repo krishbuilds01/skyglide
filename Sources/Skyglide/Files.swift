@@ -95,6 +95,7 @@ enum Files {
         // malformed "[" stays literal via the try? fallback.
         let glob: NSRegularExpression? =
             needle.contains("*") || needle.contains("?") || needle.contains("[")
+                || needle.contains("{")
             ? try? NSRegularExpression(pattern: "^" + Self.globSource(
                 needle.lowercased()) + "$")
             : nil
@@ -135,12 +136,24 @@ enum Files {
                              : hits.joined(separator: "\n")) + note
     }
 
-    /// Glob-lite to regex source: * ? and [ab]/[!a]/[a-z] classes.
+    /// Glob-lite to regex source: * ? [ab]/[!a]/[a-z] and {a,b}.
     private static func globSource(_ frag: String) -> String {
         var out = "", i = frag.startIndex
         while i < frag.endIndex {
             let c = frag[i]
-            if c == "[", let close = frag[i...].firstIndex(of: "]"),
+            if c == "{", let close = frag[i...].firstIndex(of: "}"),
+               close > frag.index(after: i) {
+                let inner = String(frag[frag.index(after: i)..<close])
+                if inner.contains(",") {
+                    out += "(?:" + inner.split(separator: ",")
+                        .map { globSource(String($0)) }
+                        .joined(separator: "|") + ")"
+                    i = frag.index(after: close)
+                    continue
+                }
+                out += NSRegularExpression.escapedPattern(for: String(c))
+                i = frag.index(after: i)
+            } else if c == "[", let close = frag[i...].firstIndex(of: "]"),
                close > frag.index(after: i) {
                 var cls = String(frag[frag.index(after: i)..<close])
                 var neg = ""

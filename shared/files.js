@@ -92,13 +92,18 @@ function find(name, dir) {
   // one char, anchored unless *-edged (same bands as before).
   // "[ab].txt" / "[a-z]*.pdf" / "[!a]*" bracket classes too: literal
   // matching found nothing. A malformed "[" stays literal.
-  const globSrc = frag.replace(/\[(!?)([^\]]+)\]|[*?]|./g, (m, neg, cls) =>
-    cls != null ? '[' + (neg ? '^' : '') +
-        cls.replace(/\\/g, '\\\\').replace(/^\]/, '\\]') + ']'
-      : m === '*' ? '.*' : m === '?' ? '.'
-      : m.replace(/[.+^${}()|[\]\\]/g, '\\$&'));
+  // "*.{pdf,docx}" / "{a,b}.pdf" brace alternation too.
+  const globSrcOf = (s) => s.replace(/\{([^{}]+)\}|\[(!?)([^\]]+)\]|[*?]|./g,
+    (m, brace, neg, cls) =>
+      brace != null && brace.includes(',')
+        ? '(?:' + brace.split(',').map(globSrcOf).join('|') + ')'
+      : cls != null ? '[' + (neg ? '^' : '') +
+          cls.replace(/\\/g, '\\\\').replace(/^\]/, '\\]') + ']'
+        : m === '*' ? '.*' : m === '?' ? '.'
+        : m.replace(/[.+^${}()|[\]\\]/g, '\\$&'));
+  const globSrc = globSrcOf(frag);
   let glob = null;
-  if (/[*?\[]/.test(frag)) {
+  if (/[*?\[]/.test(frag) || frag.includes('{')) {
     try { glob = new RegExp('^' + globSrc + '$'); } catch { glob = null; }
   }
   const globHit = (text) => glob.test(text);
@@ -138,9 +143,10 @@ function find(name, dir) {
       const relPath = fragSlash || entry.isDirectory()
         ? (rel ? rel + '/' + entry.name : entry.name) : '';
       const nameLower = entry.name.toLowerCase(); // once, not per check
+      const relLower = fragSlash ? relPath.toLowerCase() : '';
       if ((glob ? globHit(nameLower) : nameLower.includes(frag)) ||
-          (fragSlash && (glob ? globHit(relPath.toLowerCase())
-            : relPath.toLowerCase().includes(frag))))
+          (fragSlash && (glob ? globHit(relLower)
+            : relLower.includes(frag))))
         hits.push(full);
       const linkDir = entry.isSymbolicLink() && (() => {
         try { return fs.statSync(full).isDirectory(); } catch { return false; }

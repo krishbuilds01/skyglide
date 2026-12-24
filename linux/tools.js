@@ -33,6 +33,13 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   kp_divide: 'KP_Divide', kp_decimal: 'KP_Decimal',
   kp_enter: 'KP_Enter', kp_equal: 'KP_Equal', numpad_equal: 'KP_Equal',
   volume_mute: 'XF86AudioMute', media_play: 'XF86AudioPlay',
+  media_stop: 'XF86AudioStop', media_next: 'XF86AudioNext',
+  media_previous: 'XF86AudioPrev', media_prev: 'XF86AudioPrev',
+  media_pause: 'XF86AudioPause', stop_media: 'XF86AudioStop',
+  browser_back: 'XF86Back', browser_forward: 'XF86Forward',
+  browser_refresh: 'XF86Reload', browser_search: 'XF86Search',
+  browser_home: 'XF86HomePage', browser_stop: 'XF86Stop',
+  mic_mute: 'XF86AudioMicMute', backtick: 'grave',
   minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
   apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
@@ -131,7 +138,14 @@ function regions(layout, wa) {
     lower_left: 'bottom_left', lower_right: 'bottom_right',
     top_left_quarter: 'top_left', top_right_quarter: 'top_right',
     bottom_left_quarter: 'bottom_left',
-    bottom_right_quarter: 'bottom_right' }[layout] || layout;
+    bottom_right_quarter: 'bottom_right',
+    // Compass names people use for corners/halves.
+    north: 'top', south: 'bottom', east: 'right', west: 'left',
+    upper: 'top', lower: 'bottom',
+    nw: 'top_left', ne: 'top_right', sw: 'bottom_left', se: 'bottom_right',
+    north_west: 'top_left', north_east: 'top_right',
+    south_west: 'bottom_left', south_east: 'bottom_right',
+    }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const tw = Math.floor(wa.width / 3), th = Math.floor(wa.height / 3);
   const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
@@ -258,6 +272,11 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   kp_minus: 74, numpad_subtract: 74, kp_multiply: 55, kp_divide: 98,
   kp_decimal: 83, kp_enter: 96, kp_equal: 117, numpad_equal: 117,
   volume_mute: 113, media_play: 164,
+  media_stop: 166, media_next: 163, media_previous: 165,
+  media_prev: 165, media_pause: 119, stop_media: 166,
+  browser_back: 158, browser_forward: 159, browser_refresh: 173,
+  browser_search: 217, browser_home: 172, browser_stop: 128,
+  mic_mute: 248, backtick: 41,
   printscreen: 99, print_screen: 99, sysrq: 99, numlock: 69, num_lock: 69,
   scrolllock: 70, scroll_lock: 70, pause: 119, menu: 139 };
 '1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });

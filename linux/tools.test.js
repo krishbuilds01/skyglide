@@ -239,3 +239,15 @@ test('kp aliases, media names, center tiling', () => {
   assert.deepEqual(regions('top_third', { x: 0, y: 0, width: 900, height: 600 }),
     [[0, 0, 900, 200]]);
 });
+
+test('media/browser keys, compass tiling', () => {
+  assert.equal(keyCombo('media_stop'), 'XF86AudioStop');
+  assert.equal(keyCombo('media_next'), 'XF86AudioNext');
+  assert.equal(keyCombo('browser_back'), 'XF86Back');
+  assert.equal(keyCombo('ctrl+backtick'), 'ctrl+grave');
+  assert.deepEqual(ydKeyArgs('media_stop'), ['key', '166:1', '166:0']);
+  assert.deepEqual(regions('nw', { x: 0, y: 0, width: 900, height: 600 }),
+    [[0, 0, 450, 300]]);
+  assert.deepEqual(regions('north', { x: 0, y: 0, width: 900, height: 600 }),
+    [[0, 0, 900, 300]]);
+});

@@ -76,7 +76,10 @@ const mock = http.createServer((req, res) => {
         '<button onclick="document.title=\'glyph closed\'">✕</button>' +
         '<label for="when">When</label><input id="when" type="datetime-local">' +
         '<label for="amt">Amount</label><input id="amt" type="number">' +
-        '<label for="col">Colour</label><input id="col" type="color">');
+        '<label for="col">Colour</label><input id="col" type="color">' +
+        '<label for="wk">Week</label><input id="wk" type="week">' +
+        '<label for="site">Website</label><input id="site" type="url">' +
+        '<label for="pct">Percent</label><input id="pct" type="number">');
     if (req.url === '/notes.txt') {
       res.setHeader('Content-Type', 'text/plain');
       return res.end('skyglide notes file\n');
@@ -833,6 +836,12 @@ async function main() {
       check('browser_type rupee amount converts', String(amt).includes('100000'), String(amt).slice(0, 60));
       const col = await inv('browser_type', { field: 'Colour', text: 'red' });
       check('browser_type colour name converts', String(col).includes('#ff0000'), String(col).slice(0, 60));
+      const wk = await inv('browser_type', { field: 'Week', text: '24 Dec 2026' });
+      check('browser_type week from date', String(wk).includes('2026-W52'), String(wk).slice(0, 60));
+      const site = await inv('browser_type', { field: 'Website', text: 'example.com' });
+      check('browser_type url bare domain', String(site).includes('https://example.com'), String(site).slice(0, 60));
+      const pct = await inv('browser_type', { field: 'Percent', text: '50 percent' });
+      check('browser_type percent word', String(pct).includes('50'), String(pct).slice(0, 60));
       const gl = await inv('browser_click', { label: 'close' });
       check('browser_click glyph button by word', String(gl).startsWith('clicked'), String(gl).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);

@@ -46,7 +46,7 @@ enum Keys {
         "kpminus": "numpadminus", "numpadsubtract": "numpadminus",
         "kpmultiply": "numpadmultiply", "kpdivide": "numpaddivide",
         "kpdecimal": "numpaddecimal", "kpenter": "numpadenter",
-        "kpequal": "numpadequal",
+        "kpequal": "numpadequal", "backtick": "`",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but

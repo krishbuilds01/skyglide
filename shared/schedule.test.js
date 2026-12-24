@@ -207,3 +207,15 @@ test('tonight, word order, other day, month and fortnight parse', () => {
   assert.equal(nextRun('tonight 21:00', morning).getDate(), 24);
   assert.equal(nextRun('tonight 21:00', new Date(2026, 11, 24, 22, 0)).getDate(), 25);
 });
+
+test('multi-day, ordinal day, bare trailing minutes parse', () => {
+  assert.deepEqual(parseSpec('every monday and friday 9am'),
+    { kind: 'days', days: [1, 5], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('mon, wed, fri 9am'),
+    { kind: 'days', days: [1, 3, 5], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every 2nd day'), { kind: 'every', ms: 172800000 });
+  assert.deepEqual(parseSpec('in 1h15'), { kind: 'once', ms: 4500000 });
+  assert.equal(parseSpec('monday funday 9am'), null);
+  const thu = new Date(2026, 11, 24, 10, 0); // Thursday
+  assert.equal(nextRun('every monday and friday 9am', thu).getDate(), 25);
+});
