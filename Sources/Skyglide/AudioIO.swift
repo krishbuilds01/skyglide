@@ -61,9 +61,14 @@ final class AudioIO {
             // launch or a device change; a fresh engine a moment later works.
             let result = Result { () throws -> Running in
                 var lastError: Error?
-                for attempt in 0..<3 {
+                // -10875 recurs after updates/device changes; keep retrying with
+                // backoff instead of surfacing the error on first refusal.
+                for attempt in 0..<8 {
                     do { return try Self.launch(purpose, id: id, deliver: deliver) }
-                    catch { lastError = error; if attempt < 2 { Thread.sleep(forTimeInterval: 0.6) } }
+                    catch {
+                        lastError = error
+                        if attempt < 7 { Thread.sleep(forTimeInterval: min(0.4 * Double(attempt + 1), 2.0)) }
+                    }
                 }
                 throw lastError!
             }

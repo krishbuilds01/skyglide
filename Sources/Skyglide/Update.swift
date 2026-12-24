@@ -33,11 +33,16 @@ enum Update {
 
 extension Update {
     /// Downloads the latest DMG, swaps the app in place, relaunches. False on any failure.
-    @MainActor static func install() async -> Bool {
+    /// Progress reports "Downloading… 42%" then "Installing…" for live UI.
+    @MainActor static func install(progress: @escaping (String) -> Void = { _ in }) async -> Bool {
         guard let tag = await newer() else { return false }
         let version = String(tag.dropFirst())
         let link = URL(string: "https://github.com/krishbuilds01/skyglide/releases/download/\(tag)/Skyglide-\(version).dmg")!
-        guard let (downloaded, _) = try? await URLSession.shared.download(from: link) else { return false }
+        progress("Downloading… 0%")
+        let delegate = DownloadProgress { pct in Task { @MainActor in progress("Downloading… \(pct)%") } }
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        guard let (downloaded, _) = try? await session.download(from: link) else { return false }
+        progress("Installing…")
         // hdiutil refuses files without a .dmg extension; the download temp file has none.
         let file = URL(fileURLWithPath: "/tmp/Skyglide-update.dmg")
         try? FileManager.default.removeItem(at: file)
@@ -59,4 +64,19 @@ extension Update {
         if ok { AppDelegate.relaunch() }
         return ok
     }
+}
+
+
+/// Reports download percentage for the update UI.
+final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
+    let onPercent: (Int) -> Void
+    init(_ onPercent: @escaping (Int) -> Void) { self.onPercent = onPercent }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        onPercent(Int(totalBytesWritten * 100 / totalBytesExpectedToWrite))
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {}
 }

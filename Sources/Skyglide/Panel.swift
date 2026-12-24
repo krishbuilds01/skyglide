@@ -116,6 +116,7 @@ struct PanelView: View {
     @State private var update: String?
     @State private var showUpdate = false
     @State private var installing = false
+    @State private var updatePhase = ""
     @State private var upToDate = false
     @State private var checking = false
     @State private var recording = false
@@ -128,10 +129,10 @@ struct PanelView: View {
         VStack(spacing: 12) {
             header
             if let update {
-                Button { showUpdate = true } label: {
+                Button { if !installing { showUpdate = true } } label: {
                     HStack {
                         Image(systemName: "arrow.down.circle.fill")
-                        Text(installing ? "Installing update…" : "Update available: \(update) — tap to install").font(.system(size: 12, weight: .semibold))
+                        Text(installing ? (updatePhase.isEmpty ? "Installing…" : updatePhase) : "Update available: \(update) — tap to install").font(.system(size: 12, weight: .semibold))
                         Spacer()
                     }
                     .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 34)
@@ -187,10 +188,7 @@ struct PanelView: View {
             Text("Skyglide v\(Update.current) is the latest version.")
         }
         .alert("New version available", isPresented: $showUpdate) {
-            Button("Install") {
-                installing = true
-                Task { if await !Update.install() { installing = false } }
-            }
+            Button("Install") { startInstall() }
             Button("Later", role: .cancel) {}
         } message: {
             Text("Skyglide \(update ?? "") is out. Install downloads it, replaces this app and relaunches. macOS may ask for permissions again after updating.")
@@ -201,6 +199,18 @@ struct PanelView: View {
             Settings.wakeWord = wakeWord
             if wakeWord, wakeDenied { Permissions.openSettings("Privacy_SpeechRecognition") }
             agent.wakeWordChanged()
+        }
+    }
+
+    private func startInstall() {
+        guard !installing else { return }
+        installing = true
+        updatePhase = "Downloading… 0%"
+        Task {
+            let ok = await Update.install { phase in updatePhase = phase }
+            if !ok { installing = false; updatePhase = "" }
+            // On success the app relaunches; banner stays on Installing, never
+            // flips back to "Update available".
         }
     }
 
@@ -351,10 +361,9 @@ struct PanelView: View {
             .buttonStyle(.plain)
             .help("Type to \(WakeListener.name) instead of talking")
             Spacer()
-            Button(installing ? "Installing…" : checking ? "Checking…" : update != nil ? "Install \(update!)" : "Updates") {
+            Button(installing ? (updatePhase.isEmpty ? "Installing…" : updatePhase) : checking ? "Checking…" : update != nil ? "Install \(update!)" : "Updates") {
                 if update != nil {
-                    installing = true
-                    Task { if await !Update.install() { installing = false } }
+                    startInstall()
                 } else {
                     checking = true
                     Task {

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Combine
 import os
 
@@ -116,7 +117,23 @@ final class Agent: ObservableObject {
     }
 
     private func startMic() {
-        audio.start(for: .call) { [weak self] error in self?.fail("Microphone problem: \(error.localizedDescription)") }
+        // After an update macOS can drop the mic grant; ask again instead of
+        // starting the engine into a -10875 refusal loop.
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            audio.start(for: .call) { [weak self] error in
+                self?.fail("Microphone problem — check System Settings → Privacy → Microphone, then reconnect. (\(error.localizedDescription))")
+            }
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                DispatchQueue.main.async {
+                    if granted { self?.startMic() }
+                    else { self?.fail("Microphone permission denied — enable Skyglide in System Settings → Privacy → Microphone.") }
+                }
+            }
+        default:
+            fail("Microphone permission denied — enable Skyglide in System Settings → Privacy → Microphone.")
+        }
     }
 
     /// Everything off, the mic included.
