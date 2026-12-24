@@ -50,7 +50,11 @@ enum Schedules {
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
         "tisre": "3", "tisra": "3", "chauthhe": "4", "chautha": "4",
         "paanchve": "5", "paanchva": "5", "panchve": "5",
-        "chhathe": "6", "chhatha": "6", "saatve": "7", "saatva": "7"]
+        "chhathe": "6", "chhatha": "6", "saatve": "7", "saatva": "7",
+        "chauthe": "4", "paanchven": "5", "chhathve": "6",
+        "saatven": "7", "aathve": "8", "aathva": "8",
+        "aathven": "8", "nauve": "9", "nauva": "9",
+        "dasve": "10", "dasva": "10"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
@@ -206,11 +210,13 @@ enum Schedules {
                 if part == "baje" || part == "bajey" {
                     // the o'clock word, not part of the spec
                 } else if index + 3 < parts.count,
-                          ["hafte", "hafta", "mahine", "mahina", "saal"]
+                          ["hafte", "hafta", "mahine", "mahina", "saal",
+                           "din", "roz", "ghante", "ghanta", "minute"]
                             .contains(part)
                             || (part == "har"
                                 && ["hafte", "hafta", "mahine",
-                                    "mahina", "saal"]
+                                    "mahina", "saal", "din", "roz",
+                                    "ghante", "ghanta", "minute"]
                                     .contains(parts[index + 1])),
                           parts[index + (part == "har" ? 2 : 1)] == "mein",
                           ["ek", "1"].contains(
@@ -218,10 +224,21 @@ enum Schedules {
                           index + (part == "har" ? 4 : 3) < parts.count,
                           parts[index + (part == "har" ? 4 : 3)] == "baar" {
                     // "hafte mein ek baar somvaar subah 9" is
-                    // weekly that day; mahine/saal the same shape.
+                    // weekly that day; mahine/saal the same shape,
+                    // "din mein ek baar subah 9" daily, and
+                    // ghante/minute mein ek baar is every hour/
+                    // minute.
                     let unit = part == "har" ? parts[index + 1] : part
-                    mapped.append(unit.hasPrefix("haft") ? "weekly"
-                        : unit == "saal" ? "yearly" : "monthly")
+                    if unit.hasPrefix("ghant") || unit == "minute" {
+                        mapped.append("every")
+                        mapped.append(unit == "minute"
+                            ? "minute" : "hour")
+                    } else {
+                        mapped.append(unit.hasPrefix("haft")
+                            ? "weekly" : unit == "saal" ? "yearly"
+                            : ["din", "roz"].contains(unit)
+                            ? "daily" : "monthly")
+                    }
                     index += part == "har" ? 4 : 3
                 } else if part == "har", index + 1 < parts.count,
                           ["roz", "din"].contains(parts[index + 1]) {
@@ -312,15 +329,41 @@ enum Schedules {
                                   ? "month" : "monthly")
                 } else if part == "ki", mapped.last == "monthly" {
                     // the ki in "mahine ki 1 tareekh" is grammar
+                } else if part == "ke",
+                          let last = mapped.last,
+                          ["morning", "afternoon", "evening", "night",
+                           "monthly"].contains(last) {
+                    // "subah ke 9 baje" / "mahine ke aakhri din":
+                    // ke is grammar there.
+                } else if ["aakhri", "akhri"].contains(part),
+                          index + 1 < parts.count,
+                          parts[index + 1] == "din" {
+                    // "mahine ke aakhri din subah 9" is the last
+                    // day of the month.
+                    mapped.append("last"); mapped.append("day")
+                    index += 1
+                } else if let dom = ["pehli": "1st", "pehla": "1st",
+                                     "doosri": "2nd", "dusri": "2nd",
+                                     "teesri": "3rd", "tisri": "3rd",
+                                     "chauthi": "4th",
+                                     "paanchvi": "5th",
+                                     "panchvi": "5th"][part],
+                          index + 1 < parts.count,
+                          ["tareekh", "tarikh"]
+                            .contains(parts[index + 1]) {
+                    // "har mahine ki pehli tareekh subah 9".
+                    mapped.append(dom); index += 1
                 } else if part == "har", index + 2 < parts.count,
                           let n = Self.ordinalEvery[parts[index + 1]],
-                          ["din", "hafte", "hafta"]
+                          ["din", "hafte", "hafta", "mahine", "mahina"]
                             .contains(parts[index + 2]) {
                     // "har doosre din subah 9" is every 2 days,
-                    // "har teesre hafte" every 3 weeks.
+                    // "har teesre hafte" every 3 weeks, "har
+                    // doosre mahine" every 2 months.
                     mapped.append("every"); mapped.append(n)
                     mapped.append(parts[index + 2] == "din"
-                        ? "days" : "weeks"); index += 2
+                        ? "days" : parts[index + 2].hasPrefix("haft")
+                        ? "weeks" : "months"); index += 2
                 } else if part == "har", index + 1 < parts.count,
                           ["minute", "second"].contains(parts[index + 1]) {
                     // "har minute" is every minute, no count said.
