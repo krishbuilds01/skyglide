@@ -3263,4 +3263,53 @@ import Testing
         #expect(!Update.isNewer("v1.8.2-beta.1.1",
                                 than: "1.8.2-beta.01.2"))
     }
+
+    @Test func cont34KoKholoSearchKarDo() throws {
+        // Ko target, open-karo both ways, oblique tab ordinal.
+        #expect(Instant.parseIntents("youtube ko kholo")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("chrome ko khol do")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open karo youtube")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("youtube open karo")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("dusre tab kholo")
+            .first?.args["keys"] == "cmd+2")
+        #expect(Instant.parseIntents("teesre tab")
+            .first?.args["keys"] == "cmd+3")
+        // Search kar do, both word orders.
+        #expect(Instant.parseIntents("cats search kar do")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("search kar do cats")
+            .first?.tool == "browser_open")
+        #expect(Instant.clickCandidate("settings pe click kar do")
+            == "settings")
+        // Reopen/private/find/next-gaana, bare stop spellings.
+        #expect(Instant.parseIntents("tab wapas kholo")
+            .first?.args["keys"] == "cmd+shift+t")
+        #expect(Instant.parseIntents("private window")
+            .first?.args["keys"] == "cmd+shift+n")
+        #expect(Instant.parseIntents("next gaana")
+            .first?.args["key"] == "next_track")
+        #expect(Instant.isStop("ruk jaao"))
+        #expect(Instant.isStop("band kar do"))
+        #expect(Instant.isStop("stop kar do"))
+        // Wake fillers and mishears.
+        #expect(WakeListener.wordsAfterCall(
+            in: "suno na skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey yaar skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "namaskar skyglider open chrome") == ["open", "chrome"])
+        // Schedules: har hafte weekday, ko after daypart, mahine ki,
+        // monthly first monday, sattar/sau counts.
+        #expect(Schedules.parse("har hafte somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse("kal shaam ko 6 baje") != nil)
+        #expect(Schedules.parse("mahine ki 1 tareekh 9am") != nil)
+        #expect(Schedules.parse("monthly first monday 9am") != nil)
+        #expect(Schedules.parse("every month first monday 9am") != nil)
+        #expect(Schedules.parse("sattar minute baad") != nil)
+        #expect(Schedules.parse("sau minute baad") != nil)
+    }
 }

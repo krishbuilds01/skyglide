@@ -43,7 +43,8 @@ enum Schedules {
         "terah": "13", "chaudah": "14", "pandrah": "15",
         "solah": "16", "satrah": "17", "atharah": "18",
         "unnees": "19", "bees": "20", "tees": "30",
-        "chalis": "40", "pachaas": "50", "saath": "60"]
+        "chalis": "40", "pachaas": "50", "saath": "60",
+        "sattar": "70", "assi": "80", "nabbe": "90", "sau": "100"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
@@ -209,8 +210,11 @@ enum Schedules {
                 } else if part == "ko",
                           let last = mapped.last,
                           Self.dayNames.contains(last)
-                            || ["tomorrow", "tonight", "parso"]
-                                .contains(last) {
+                            || ["tomorrow", "tonight", "parso",
+                                // "kal shaam ko 6 baje": ko after
+                                // the daypart is grammar too.
+                                "morning", "afternoon", "evening",
+                                "night"].contains(last) {
                     // "somvaar ko subah 9 baje": ko is grammar.
                 } else if part == "dedh" {
                     mapped.append("1.5") // dedh ghanta = 90 minutes
@@ -226,9 +230,20 @@ enum Schedules {
                     mapped.append("tonight")
                 } else if part == "roz" || part == "rozana" {
                     mapped.append("daily")
+                } else if part == "har", index + 2 < parts.count,
+                          ["hafte", "hafta"].contains(parts[index + 1]),
+                          Self.dayNames.contains(parts[index + 2]) {
+                    // "har hafte somvaar subah 9": weekly that day.
+                    mapped.append("weekly")
+                    mapped.append(parts[index + 2]); index += 2
                 } else if part == "har", index + 1 < parts.count,
                           ["hafte", "hafta"].contains(parts[index + 1]) {
                     mapped.append("weekly"); index += 1
+                } else if ["mahine", "mahina"].contains(part) {
+                    // "mahine ki 1 tareekh 9am" is monthly on the 1st.
+                    mapped.append("monthly")
+                } else if part == "ki", mapped.last == "monthly" {
+                    // the ki in "mahine ki 1 tareekh" is grammar
                 } else if part == "har", index + 1 < parts.count,
                           ["ghante", "ghanta"].contains(parts[index + 1]) {
                     mapped.append("every"); mapped.append("hour")
@@ -646,8 +661,13 @@ enum Schedules {
                    let (hour, minute) = time(rest[0]) {
                     return .monthly(dom: dom, hour: hour, minute: minute)
                 }
-                if parts.first == "monthly"
-                    || (parts.count >= 2 && parts[0] == "every" && parts[1] == "month") {
+                // "monthly first monday 9am" is monthlyDay below,
+                // not a bad monthly: only bail on other shapes.
+                let nthDay = rest.count >= 2
+                    && Self.nthMap[rest[0]] != nil
+                    && Self.dayMap[rest[1]] != nil
+                if !nthDay, (parts.first == "monthly"
+                    || (parts.count >= 2 && parts[0] == "every" && parts[1] == "month")) {
                     return nil
                 }
             }

@@ -399,6 +399,20 @@ enum Instant {
         "wapas jaao": ("go_back", [:]),
         "awaaz badhao": ("system_key", ["key": "volume_up", "times": "2"]),
         "awaaz kam karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        // Reopen/private/find and the next-gaana forms, said plainly.
+        "tab wapas kholo": ("hotkey", ["keys": "cmd+shift+t"]),
+        "band tab kholo": ("hotkey", ["keys": "cmd+shift+t"]),
+        "closed tab kholo": ("hotkey", ["keys": "cmd+shift+t"]),
+        "reopen closed tab": ("hotkey", ["keys": "cmd+shift+t"]),
+        "private window": ("hotkey", ["keys": "cmd+shift+n"]),
+        "private browsing": ("hotkey", ["keys": "cmd+shift+n"]),
+        "find karo": ("hotkey", ["keys": "cmd+f"]),
+        "next gaana": ("system_key", ["key": "next_track"]),
+        "agla song": ("system_key", ["key": "next_track"]),
+        "previous gaana": ("system_key", ["key": "previous_track"]),
+        "pichla song": ("system_key", ["key": "previous_track"]),
+        "gaana change karo": ("system_key", ["key": "next_track"]),
+        "song change karo": ("system_key", ["key": "next_track"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -440,18 +454,28 @@ enum Instant {
                                      "f6", "f7", "f8", "f9", "f10", "f11", "f12"]
     private static let stopPhrases: Set<String> = ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
          "ruk jao", "ruk", "band karo", "bas karo", "ruko", "bas",
-         "stop karo", "cancel karo", "ruk ja"]
+         "stop karo", "cancel karo", "ruk ja",
+         // Jaao/kar-do spellings of the same bare stop.
+         "ruk jaao", "band kar do", "stop kar do",
+         "cancel kar do", "bas kar do", "ruk jao na",
+         "stop na", "band karo na"]
 
-    private static let kholSuffixes = [" khol do", " kholo", " khol"]
+    private static let kholSuffixes = [" khol do", " kholo", " khol",
+                                       // "youtube open karo" too.
+                                       " open kar do", " open karo",
+                                       " launch karo"]
     private static let targetSuffixes = [" app", " website", " site", " page"]
     private static let searchSites = ["youtube", "google"]
-    private static let chalaoSuffixes = [" chalao", " search karo", " lagao"]
+    private static let chalaoSuffixes = [" chalao", " search kar do", " search karo", " lagao"]
     private static let chalaoEndings = [" youtube pe chalao",
                                         " youtube par chalao", " chalao"]
     private static let stripList = ["hey skyglide ", "skyglide ", "please ",
                                     "can you ", "could you ", "just "]
-    private static let dabaoSuffixes = [" pe click karo", " par click karo",
-                                        " click karo", " dabao", " dabado"]
+    private static let dabaoSuffixes = [" pe click kar do",
+                                        " par click kar do",
+                                        " pe click karo", " par click karo",
+                                        " click kar do", " click karo",
+                                        " dabao", " dabado"]
     private static let labelPrefixes = ["the ", "on the ", "on "]
     private static let mergeVerbs = ["search ", "google ", "look up ", "play ",
                                      "search karo ", "google karo "]
@@ -563,6 +587,11 @@ enum Instant {
         "pehla": 1, "doosra": 2, "dusra": 2, "teesra": 3,
         "tisra": 3, "chautha": 4, "paanchva": 5, "panchva": 5,
         "chhatha": 6, "saatva": 7, "aathva": 8, "nauva": 9,
+        // Oblique case, how it is actually said: "dusre tab".
+        "pehle": 1, "dusre": 2, "doosre": 2, "teesre": 3,
+        "tisre": 3, "chauthhe": 4, "chauthay": 4, "paanchve": 5,
+        "panchve": 5, "chhathe": 6, "saatve": 7, "aathve": 8,
+        "nauve": 9,
         "aakhri": 9, "akhri": 9, "last": 9,
     ]
 
@@ -698,12 +727,17 @@ enum Instant {
         }
         // Verb-first Hinglish: "kholo youtube", "khol do chrome"
         // is the same open with the verb up front.
-        for prefix in ["kholo ", "khol do ", "khol "] where seg.hasPrefix(prefix) {
+        for prefix in ["kholo ", "khol do ", "khol ",
+                       // "open karo youtube" is the same open.
+                       "open karo ", "launch karo ", "start karo "]
+        where seg.hasPrefix(prefix) {
             return segmentIntent(cleaned: "open " + String(seg.dropFirst(prefix.count)),
                                  complete: complete, opened: opened)
         }
         // "search karo cats" / "google karo cats": verb first.
-        for (prefix, site) in [("search karo ", opened),
+        for (prefix, site) in [("search kar do ", opened),
+                               ("search karo ", opened),
+                               ("google kar do ", "google"),
                                ("google karo ", "google")]
         where seg.hasPrefix(prefix) {
             let query = String(seg.dropFirst(prefix.count))
@@ -732,6 +766,10 @@ enum Instant {
         for verb in openVerbs where seg.hasPrefix(verb) {
             var target = String(seg.dropFirst(verb.count))
             if target.hasPrefix("the ") { target = String(target.dropFirst(4)) }
+            // "youtube ko kholo" / "kholo youtube ko": ko is grammar.
+            if target.hasSuffix(" ko") {
+                target = String(target.dropLast(3))
+            }
             // "youtube website page": one pass left "youtube website".
             var stripped = true
             while stripped {
@@ -835,7 +873,9 @@ enum Instant {
         }
         // "mr beast search karo" / "cats google karo": verb last,
         // on whatever was just opened, else Google.
-        for (suffix, site) in [(" search karo", opened),
+        for (suffix, site) in [(" search kar do", opened),
+                               (" search karo", opened),
+                               (" google kar do", "google"),
                                (" google karo", "google")]
         where seg.hasSuffix(suffix) {
             let query = String(seg.dropLast(suffix.count))
@@ -1009,7 +1049,8 @@ enum Instant {
             return cleanLabel(String(seg.dropFirst(verb.count)))
         }
         // "click karo settings": verb first, Hinglish.
-        for prefix in ["click karo ", "tap karo ", "dabao ", "dabado "]
+        for prefix in ["click kar do ", "click karo ", "tap karo ",
+                       "dabao ", "dabado "]
         where seg.hasPrefix(prefix) {
             return cleanLabel(String(seg.dropFirst(prefix.count)))
         }
