@@ -61,7 +61,8 @@ function cleanControls(list, cap = 80) {
     if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
     const key = norm(label), bucket = byLabel.get(key) || [];
     if (bucket.some((o) => Math.hypot(o.x - x, o.y - y) < 14)) continue;
-    const entry = { label, x, y, ...(c.at ? { at: c.at } : {}) };
+    const entry = { label, x, y, ...(c.role ? { role: String(c.role).slice(0, 30) } : {}),
+      ...(c.at ? { at: c.at } : {}) };
     bucket.push(entry); byLabel.set(key, bucket); out.push(entry);
   }
   out.sort((a, b) => (Math.round(a.y / 24) - Math.round(b.y / 24)) || a.x - b.x);
@@ -163,6 +164,38 @@ function settleMs(name, mode) {
   return Math.round((SETTLE[name] ?? 80) * scale);
 }
 
+// Tools whose result already describes the outcome (browser page text,
+// file listing, confirm verdict): observing after them only re-sends a
+// picture the model does not need. Panels mirror Mac changesNothing.
+const NO_SHOT = ['write', 'highlight', 'clear_annotations', 'confirm',
+  'save_routine', 'get_routine', 'list_routines', 'get_clipboard',
+  'set_clipboard', 'browser_read', 'browser_open', 'browser_click',
+  'browser_type', 'history', 'undo', 'save_screenshot', 'key_down',
+  'key_up', 'schedule_routine', 'list_schedules', 'cancel_schedule',
+  'demo', 'list_files', 'find_files', 'move_file', 'make_folder',
+  'trash_file', 'read_file', 'list_displays'];
+// Which call (if any) earns the post-batch observe. Only the LAST call
+// counts: [click, browser_click] used to observe anyway because an
+// earlier call acted, re-sending a screenshot after the browser result
+// already verified the page. A failed step always earns the picture.
+function observeAfter(names, failedName) {
+  if (failedName) return failedName;
+  const last = (names || [])[names.length - 1];
+  return last && !NO_SHOT.includes(last) ? last : null;
+}
+// Pause BETWEEN batch steps, only where the next step would race a
+// context change (app/window/page still arriving). Mac settles per tool;
+// panels settled only after the batch, so [open_app, click] clicked the
+// old screen. Ordinary click/type chains pay nothing extra.
+function stepSettleMs(name, args, mode) {
+  const a = args || {};
+  const enter = a.press_enter || /^(enter|return)$/i.test(String(a.key || a.keys || ''));
+  const base = { open_app: 320, navigate: 320, go_back: 160,
+    go_forward: 160, show_desktop: 160, tile_windows: 140 }[name]
+    ?? (enter && ['type', 'press_key', 'hotkey'].includes(name) ? 150 : 0);
+  return Math.round(base * (mode === 'fast' ? 0.45 : 1));
+}
+
 // Different-method second try, appended to unchanged/not-found results so
 // the model switches approach instead of repeating the failed action.
 function retryHint(name, outcome) {
@@ -220,9 +253,14 @@ function toolFailed(result) {
 function webUrl(text) {
   const t = String(text ?? '').trim();
   if (!t || /\s/.test(t)) return null;
-  const full = /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : 'https://' + t;
+  // "localhost:3000" / "example.com:8080" is host:port, not a scheme:
+  // only a colon not followed by a port number starts a scheme.
+  const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t);
+  const full = hasScheme ? t : 'https://' + t;
   try {
     const u = new URL(full);
+    // Embedded credentials would land in history summaries and logs.
+    if (u.username || u.password) return null;
     return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? full : null;
   } catch { return null; }
 }
@@ -328,11 +366,12 @@ function browserClickJs(label) {
   if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:')){
     obs.disconnect();
     return 'clicked '+els[0].n+' (navigating)';}
-  // Wait for change + 35ms quiet; while the button is disabled / page is
-  // aria-busy (async post in flight) keep waiting so the verify text below
+  // Wait for change + 35ms quiet; while the button is disabled / its form
+  // is aria-busy (async post in flight) keep waiting so the verify text below.
+  // A page-wide aria-busy spinner (ads, skeletons) made every click wait 1.5s.
   // shows the result, not the spinner. Caps keep a hung page from hanging us.
   const changed=await new Promise(res=>{const t0=Date.now();
-    const tick=()=>{const busy=h.disabled||document.querySelector('[aria-busy="true"]');
+    const tick=()=>{const busy=h.disabled||h.closest('[aria-busy="true"]');
       const quietFor=Date.now()-Math.max(lastMut,t0);
       if(location.href!==before)return res(true);
       if(mutated&&!busy&&quietFor>=35)return res(true);
@@ -398,4 +437,4 @@ const browserReadJs = (limit = 3000) =>
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
   fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
-  retryHint, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
+  retryHint, NO_SHOT, observeAfter, stepSettleMs, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };

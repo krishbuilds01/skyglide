@@ -214,3 +214,21 @@ test('browser JS: ambiguous fields, observer cleanup, body guard', () => {
   assert.match(p.browserClickJs('Save'), /obs\.disconnect\(\); \/\/ early return/);
   assert.match(p.browserReadJs(), /document\.body\?/);
 });
+
+test('observeAfter: only last call or a failure earns the picture', () => {
+  assert.equal(p.observeAfter(['click', 'browser_click']), null);
+  assert.equal(p.observeAfter(['type', 'confirm']), null);
+  assert.equal(p.observeAfter(['browser_open', 'click']), 'click');
+  assert.equal(p.observeAfter(['click', 'look_again']), 'look_again');
+  assert.equal(p.observeAfter(['click', 'read_file'], 'click'), 'click');
+  assert.equal(p.observeAfter([]), null);
+  assert.equal(p.stepSettleMs('open_app', {}), 320);
+  assert.equal(p.stepSettleMs('click', {}), 0);
+  assert.equal(p.stepSettleMs('type', { press_enter: true }), 150);
+  assert.equal(p.stepSettleMs('open_app', {}, 'fast'), 144);
+  assert.equal(p.webUrl('localhost:3000'), 'https://localhost:3000');
+  assert.equal(p.webUrl('example.com:8080/x'), 'https://example.com:8080/x');
+  assert.equal(p.webUrl('https://user:pass@example.com/'), null);
+  assert.equal(p.cleanControls([{ label: 'Save', x: 1, y: 2, role: 'button' }])[0].role, 'button');
+  assert.match(p.browserClickJs('Save'), /h\.closest\('\[aria-busy/);
+});

@@ -15,7 +15,10 @@ enum LocalBrain {
     /// Ollama speaks /api/chat; everything else is OpenAI-compatible. A
     /// custom Ollama port works by ending the URL in /api.
     static func isOllama(_ base: String) -> Bool {
-        base.contains("11434") || base.hasSuffix("/api")
+        // Port/path parsed for real: "contains 11434" matched any URL
+        // containing those digits anywhere.
+        guard let url = URL(string: base) else { return base.hasSuffix("/api") }
+        return url.port == 11434 || url.path.hasSuffix("/api")
     }
 
     static var base: String {
@@ -44,7 +47,9 @@ enum LocalBrain {
             start = text[text.index(after: s)...].firstIndex(of: "{")
         }
         guard let object else { return nil }
-        let tools = (object["tools"] as? [[String: Any]] ?? []).compactMap { tool -> ToolCall? in
+        // Cap the batch: a looping model returning 500 tools would run them all.
+        let tools = (object["tools"] as? [[String: Any]] ?? []).prefix(20)
+            .compactMap { tool -> ToolCall? in
             guard let name = tool["name"] as? String, !name.isEmpty else { return nil }
             return ToolCall(id: UUID().uuidString, name: name,
                             args: tool["args"] as? [String: Any] ?? [:])

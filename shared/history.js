@@ -52,7 +52,9 @@ function summarize(name, a) {
     case 'set_clipboard': return `copied ${String(a.text ?? '').length} chars to clipboard`;
     case 'save_routine': return `saved routine "${a.name}"`;
     case 'open_app': return `opened ${a.name}`;
-    case 'navigate': case 'browser_open': return `opened ${String(a.url || '').slice(0, 80)}`;
+    case 'navigate': case 'browser_open':
+      // No query/credentials in the log: ?token=... is a secret.
+      return `opened ${String(a.url || '').replace(/^(https?:\/\/)[^/@]+@/i, '$1').split('?')[0].slice(0, 80)}`;
     case 'click_named': return `clicked "${a.label}"`;
     case 'move_file': return `moved ${a.from} -> ${a.to}`;
     case 'trash_file': return `trashed ${a.path}`;
@@ -64,11 +66,17 @@ function summarize(name, a) {
 // Read-only / cosmetic tools are not history; logging them buries real work.
 const SKIP = new Set(['look_again', 'wait', 'get_clipboard', 'get_routine',
   'list_routines', 'browser_read', 'write', 'highlight', 'clear_annotations',
-  'confirm', 'history', 'undo', 'move']);
+  'confirm', 'history', 'undo', 'move', 'list_schedules', 'demo',
+  'look_region', 'list_displays', 'look_display', 'list_files',
+  'find_files', 'read_file', 'save_screenshot']);
 
 function createHistory(file) {
   let entries = [];
-  try { entries = JSON.parse(fs.readFileSync(file, 'utf8')).entries || []; } catch {}
+  try {
+    // Drop corrupt rows: a missing at/summary crashed list() (e.at.slice).
+    entries = (JSON.parse(fs.readFileSync(file, 'utf8')).entries || [])
+      .filter((e) => e && typeof e.at === 'string' && typeof e.summary === 'string');
+  } catch {}
   const save = () => {
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });

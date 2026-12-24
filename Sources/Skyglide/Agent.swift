@@ -340,19 +340,26 @@ final class Agent: ObservableObject {
                 ["role": "user", "content": task],
             ]
             var retried = false
+            var needObserve = true
             var step = 0
             while step < 12 {
                 if Task.isCancelled { return overlay.showCaption("Stopped.", for: 3) }
                 step += 1
                 do {
-                    let (frame, facts, needsPicture) = try await toolbox.observe(
-                        after: ToolCall(id: "local", name: "wait", args: [:]))
-                    let factsJSON = (try? JSONSerialization.data(withJSONObject: facts))
-                        .map { String(decoding: $0, as: UTF8.self) } ?? "\(facts)"
-                    messages.append(["role": "user",
-                                     "content": "Screen: " + factsJSON + ". Next JSON only."])
+                    // After a self-verifying batch (browser/file tools)
+                    // the results already say what happened; capturing
+                    // and reading the AX tree again is pure wait.
+                    var shot: String? = nil
+                    if needObserve {
+                        let (frame, facts, needsPicture) = try await toolbox.observe(
+                            after: ToolCall(id: "local", name: "wait", args: [:]))
+                        let factsJSON = (try? JSONSerialization.data(withJSONObject: facts))
+                            .map { String(decoding: $0, as: UTF8.self) } ?? "\(facts)"
+                        messages.append(["role": "user",
+                                         "content": "Screen: " + factsJSON + ". Next JSON only."])
+                        shot = needsPicture ? try? frame.jpeg().base64EncodedString() : nil
+                    }
                     if messages.count > 12 { messages.removeSubrange(2..<(messages.count - 8)) }
-                    let shot = needsPicture ? try? frame.jpeg().base64EncodedString() : nil
                     let text = try await LocalBrain.chat(messages: messages, shot: shot)
                     guard let reply = LocalBrain.parse(text) else {
                         if retried {
@@ -373,6 +380,7 @@ final class Agent: ObservableObject {
                         return overlay.showCaption(reply.say.isEmpty ? "Done." : reply.say, for: 6)
                     }
                     var results: [String] = []
+                    var batchFailed = false
                     for call in reply.tools {
                         if Task.isCancelled { return overlay.showCaption("Stopped.", for: 3) }
                         if call.name == Toolbox.endCall {
@@ -386,10 +394,22 @@ final class Agent: ObservableObject {
                             if result == "cancelled" {
                                 return overlay.showCaption("Cancelled.", for: 4)
                             }
+                            // Failed step stops the batch, like Gemini:
+                            // the next step must not send/pay/delete anyway.
+                            if result.hasPrefix("error:") || result.hasPrefix("not found")
+                                || result.hasPrefix("ambiguous") || result.hasPrefix("no field")
+                                || result.hasPrefix("partial:") {
+                                batchFailed = true
+                                break
+                            }
                         } catch {
                             results.append("\(call.name): error: \(error.localizedDescription)")
+                            batchFailed = true
+                            break
                         }
                     }
+                    needObserve = batchFailed
+                        || !(reply.tools.last.map { Toolbox.changesNothing.contains($0.name) } ?? true)
                     messages.append(["role": "user",
                                      "content": "Results: " + results.joined(separator: " | ")])
                     if step == 12 { overlay.showCaption("Stopped after 12 steps.", for: 6) }

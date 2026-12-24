@@ -84,9 +84,11 @@ function parseLocalReply(text) {
     }
   }
   if (!j) return null;
+  // Cap the batch: a looping model returning 500 tools would run them all.
   const tools = Array.isArray(j.tools) ? j.tools
-    .filter((t) => t && typeof t.name === 'string')
-    .map((t) => ({ name: t.name, args: (t.args && typeof t.args === 'object') ? t.args : {} })) : [];
+    .filter((t) => t && typeof t.name === 'string').slice(0, 20)
+    .map((t) => ({ name: t.name,
+      args: (t.args && typeof t.args === 'object' && !Array.isArray(t.args)) ? t.args : {} })) : [];
   return { say: typeof j.say === 'string' ? j.say : '', tools, done: !!j.done };
 }
 
@@ -163,5 +165,14 @@ function ydScrollSeq(direction, amount) {
     () => ydKeyArgs(key));
 }
 
-module.exports = { KEY, keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
+// Ollama speaks /api/chat; everything else is OpenAI-compatible. A custom
+// Ollama port works by ending the URL in /api. Port/path parsed for real:
+// "includes 11434" matched any URL containing those digits anywhere.
+function isOllama(base) {
+  try { const u = new URL(String(base || ''));
+    return u.port === '11434' || u.pathname.replace(/\/$/, '').endsWith('/api');
+  } catch { return String(base || '').endsWith('/api'); }
+}
+
+module.exports = { KEY, keyCombo, isOllama, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
   atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq };

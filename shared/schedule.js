@@ -50,13 +50,20 @@ function nextRun(spec, from) {
   return null;
 }
 
+// nextAt is stored ISO/UTC; show local time or "daily 09:00" reads
+// back as 03:30 to a user in IST.
+function localStamp(iso) {
+  const d = new Date(iso), p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
 function createSchedules(file) {
   let entries = [];
   try {
     // Drop corrupt rows on load: a bad nextAt/spec crashed the 30s timer
     // (nextRun null .toISOString) and fired every check until then.
     entries = (JSON.parse(fs.readFileSync(file, 'utf8')).entries || [])
-      .filter((e) => e && e.name && parseSpec(e.spec) &&
+      .filter((e) => e && typeof e.name === 'string' && parseSpec(e.spec) &&
         Number.isFinite(new Date(e.nextAt).getTime()));
   } catch {}
   const save = () => {
@@ -78,7 +85,7 @@ function createSchedules(file) {
       entries = entries.filter((e) => e.name !== entry.name);
       entries.push(entry);
       save();
-      return `scheduled "${entry.name}" (${entry.spec}), next run ${entry.nextAt.slice(0, 16).replace('T', ' ')}`;
+      return `scheduled "${entry.name}" (${entry.spec}), next run ${localStamp(entry.nextAt)}`;
     },
     cancel(name) {
       const before = entries.length;
@@ -91,7 +98,7 @@ function createSchedules(file) {
     list() {
       if (!entries.length) return 'No routines scheduled';
       return entries.map((e) =>
-        `${e.name} — ${e.spec}, next ${e.nextAt.slice(0, 16).replace('T', ' ')}`).join('\n');
+        `${e.name} — ${e.spec}, next ${localStamp(e.nextAt)}`).join('\n');
     },
     // Entries due at `now`; reschedules recurring ones, drops one-shots.
     // A missed run (app closed) fires once on next check, not in a burst.
@@ -113,4 +120,4 @@ function createSchedules(file) {
   };
 }
 
-module.exports = { parseSpec, nextRun, createSchedules };
+module.exports = { parseSpec, nextRun, createSchedules, localStamp };

@@ -169,6 +169,12 @@ async function cdpBench() {
     perf.remapIcons([{ label: 'x', x: 999, y: 999 }],
       { x0: 0.5, y0: 0, x1: 1, y1: 0.5 })[0].y === 500
       ? 'remapped to full-screen' : 'broken', '');
+  row('observe after [click,browser_click]', 'screenshot re-sent',
+    perf.observeAfter(['click', 'browser_click']) === null ? 'skipped, result verified' : 'sent', '');
+  row('inter-step settle [open_app,click]', '0ms (click races app launch)',
+    perf.stepSettleMs('open_app', {}) + 'ms before click', '');
+  row('navigate localhost:3000', 'rejected as a scheme',
+    perf.webUrl('localhost:3000') ? 'opens' : 'rejected', '');
 }
 
 function guiBenches() {

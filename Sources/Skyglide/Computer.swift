@@ -260,8 +260,10 @@ final class Computer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil
         let full = hasScheme ? trimmed : "https://" + trimmed
-        guard let url = URL(string: full), let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme), url.host?.isEmpty == false
+        guard !trimmed.contains(where: { $0.isWhitespace }),
+              let url = URL(string: full), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host?.isEmpty == false,
+              url.user == nil, url.password == nil
         else { throw ActionError("Only http and https links can be opened") }
         guard NSWorkspace.shared.open(url) else { throw ActionError("Couldn't open \(full)") }
         return "Opened \(full) in the default browser"

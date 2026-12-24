@@ -16,6 +16,10 @@ function run(cmd, args, input) {
   });
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Unique temp file per shot: a predictable name in /tmp can be pre-linked
+// by another local process and the screenshot tool would write through it.
+const shotFile = (ext) => path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-mcp-')), 'shot' + ext);
 const clamp999 = (v) => Math.min(999, Math.max(0, Math.round(Number(v) || 0)));
 
 // 1x1 transparent PNG, only for the fake test driver.
@@ -78,11 +82,12 @@ function linuxDriver() {
     const { w, h } = await linuxSize();
     return [Math.round(clamp999(x) / 999 * (w - 1)), Math.round(clamp999(y) / 999 * (h - 1))];
   };
+  let shotTool = null; // winner cached: probing 4 missing tools per shot was pure spawn latency
   async function screenshot() {
     const { w, h } = await linuxSize();
     // First tool that exists wins; ffmpeg x11grab is the common fallback.
     // ffmpeg writes JPEG: measured 162 ms vs 281 ms for PNG in Xvfb.
-    const tries = [
+    const all = [
       ['grim', ['FILE.png'], 'image/png'],
       ['scrot', ['-o', 'FILE.png'], 'image/png'],
       ['gnome-screenshot', ['-f', 'FILE.png'], 'image/png'],
@@ -91,16 +96,19 @@ function linuxDriver() {
         '-video_size', w + 'x' + h, '-i', process.env.DISPLAY || ':0',
         '-frames:v', '1', '-q:v', '6', 'FILE.jpg'], 'image/jpeg'],
     ];
+    const tries = shotTool ? all.filter(([cmd]) => cmd === shotTool) : all;
     for (const [cmd, args, mimeType] of tries) {
-      const file = path.join(os.tmpdir(),
-        'skyglide-mcp-' + process.pid + (mimeType === 'image/jpeg' ? '.jpg' : '.png'));
+      const file = shotFile(mimeType === 'image/jpeg' ? '.jpg' : '.png');
       const realArgs = args.map((x) => x.replace('FILE.png', file).replace('FILE.jpg', file));
       if (await run(cmd, realArgs) !== null && fs.existsSync(file) && fs.statSync(file).size > 0) {
+        shotTool = cmd;
         const data = fs.readFileSync(file).toString('base64');
-        fs.rmSync(file, { force: true });
+        fs.rmSync(path.dirname(file), { recursive: true, force: true });
         return { data, mimeType };
       }
+      fs.rmSync(path.dirname(file), { recursive: true, force: true });
     }
+    shotTool = null; // cached tool broke: re-probe next time
     throw new Error('no screenshot tool found — install grim (Wayland) or scrot (X11)');
   }
   return {
@@ -169,11 +177,11 @@ function macDriver() {
     return sizeCache;
   }
   async function screenshot() {
-    const file = path.join(os.tmpdir(), 'skyglide-mcp-' + process.pid + '.png');
+    const file = shotFile('.png');
     if (await run('screencapture', ['-x', file]) === null)
       throw new Error('screencapture failed — allow Screen Recording for the app running this server');
     const data = fs.readFileSync(file).toString('base64');
-    fs.rmSync(file, { force: true });
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
     return { data, mimeType: 'image/png' };
   }
   return {
@@ -222,8 +230,9 @@ function macDriver() {
         backspace: 51, delete: 117, space: 49, up: 126, down: 125,
         left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121 };
       const using = names.filter((n) => mods[n]).map((n) => mods[n]);
-      const key = names.find((n) => !mods[n]);
-      if (!key) throw new Error('unknown key in "' + keys + '"');
+      const plain = names.filter((n) => !mods[n]);
+      if (plain.length !== 1) throw new Error('unknown key in "' + keys + '"');
+      const key = plain[0];
       const suffix = using.length ? ' using {' + using.join(', ') + '}' : '';
       if (codes[key] != null)
         await osa('tell application "System Events" to key code ' + codes[key] + suffix);
@@ -258,7 +267,7 @@ function windowsDriver() {
       [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i); }
 "@`;
   async function screenshot() {
-    const file = path.join(os.tmpdir(), 'skyglide-mcp-' + process.pid + '.png');
+    const file = shotFile('.png');
     const script = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing;
       $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;
       $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height;
@@ -268,7 +277,7 @@ function windowsDriver() {
     if (await ps(script) === null || !fs.existsSync(file))
       throw new Error('screenshot failed via PowerShell');
     const data = fs.readFileSync(file).toString('base64');
-    fs.rmSync(file, { force: true });
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
     return { data, mimeType: 'image/png' };
   }
   return {
@@ -281,7 +290,7 @@ function windowsDriver() {
         [M]::SetCursorPos([int](${clamp999(x)}/999*($w-1)),[int](${clamp999(y)}/999*($h-1)));
         for($i=0;$i -lt ${clicks};$i++){ [M]::mouse_event(${down},0,0,0,[IntPtr]::Zero);
           Start-Sleep -Milliseconds 40; [M]::mouse_event(${up},0,0,0,[IntPtr]::Zero);
-          Start-Sleep -Milliseconds 80 }`;
+          if($i -lt ${clicks - 1}){ Start-Sleep -Milliseconds 80 } }`;
       if (await ps(script) === null) throw new Error('click failed via PowerShell');
       return `clicked ${clamp999(x)},${clamp999(y)}`;
     },
@@ -320,6 +329,7 @@ function windowsDriver() {
         if (mods[n]) prefix += mods[n];
         else if (n === 'cmd' || n === 'win' || n === 'super')
           throw new Error('win key not supported via MCP hotkey on Windows');
+        else if (key) throw new Error('unknown key in "' + keys + '"');
         else key = special[n] || (/^[a-z0-9]$/.test(n) ? n : null);
       }
       if (!key) throw new Error('unknown key in "' + keys + '"');

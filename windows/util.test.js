@@ -50,3 +50,10 @@ test('parseLocalReply skips prose braces', () => {
   assert.equal(parseLocalReply('use {curly} then {"say":"hi","done":true} }').say, 'hi');
   assert.equal(parseLocalReply('no json here'), null);
 });
+
+test('isOllama digits in path are not the port; batch capped', () => {
+  assert.ok(!isOllama('https://example.com/11434'));
+  const many = JSON.stringify({ tools: Array.from({ length: 30 },
+    () => ({ name: 'click', args: [] })) });
+  assert.equal(parseLocalReply(many).tools.length, 20);
+});

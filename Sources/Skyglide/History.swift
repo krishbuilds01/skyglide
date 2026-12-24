@@ -59,7 +59,10 @@ enum History {
         case "save_routine": return "saved routine \"\(args["name"] as? String ?? "")\""
         case "open_app": return "opened \(args["name"] as? String ?? "")"
         case "navigate", "browser_open":
-            return "opened \(String((args["url"] as? String ?? "").prefix(80)))"
+            // No query/credentials in the log: ?token=... is a secret.
+            let raw = args["url"] as? String ?? ""
+            let clean = raw.split(separator: "?").first.map(String.init) ?? raw
+            return "opened \(String(clean.prefix(80)))"
         case "click_named": return "clicked \"\(args["label"] as? String ?? "")\""
         case "move_file":
             return "moved \(args["from"] as? String ?? "") -> \(args["to"] as? String ?? "")"
@@ -75,7 +78,11 @@ enum History {
     static func record(_ name: String, _ args: [String: Any], result: String,
                        clipboard: String?, routineSteps: String?,
                        movedTo: String?, fieldText: String? = nil) {
-        guard !skip.contains(name), !result.hasPrefix("error:") else { return }
+        // Failed/cancelled steps are not history (shared/history.js parity).
+        guard !skip.contains(name), result != "cancelled",
+              !result.hasPrefix("error:"), !result.hasPrefix("not found"),
+              !result.hasPrefix("ambiguous"), !result.hasPrefix("no field"),
+              !result.hasPrefix("partial:") else { return }
         var entry = Entry(at: ISO8601DateFormatter().string(from: Date()),
                           tool: name, summary: summarize(name, args))
         switch name {

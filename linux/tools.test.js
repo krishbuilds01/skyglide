@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
-  atspiControls, isWayland, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
+  atspiControls, isWayland, isOllama, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
 
 test('keyCombo maps names to xdotool syntax', () => {
   assert.equal(keyCombo('ctrl+shift+t'), 'ctrl+shift+t');
@@ -97,4 +97,15 @@ test('punctuation keys, plus key, dangling plus, odd tiling', () => {
   assert.equal(q[0][2] + q[1][2], 1365);
   assert.equal(q[0][3] + q[2][3], 767);
   assert.equal(parseLocalReply('use {curly} then {"say":"hi","done":true} }').say, 'hi');
+});
+
+test('isOllama parses port/path; local batch capped at 20', () => {
+  assert.ok(isOllama('http://127.0.0.1:11434'));
+  assert.ok(isOllama('http://host:9999/api'));
+  assert.ok(!isOllama('https://example.com/11434'));
+  const many = JSON.stringify({ tools: Array.from({ length: 30 },
+    () => ({ name: 'click', args: [] })) });
+  const r = parseLocalReply(many);
+  assert.equal(r.tools.length, 20);
+  assert.deepEqual(r.tools[0].args, {});
 });

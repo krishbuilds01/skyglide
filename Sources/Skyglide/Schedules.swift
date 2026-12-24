@@ -112,6 +112,15 @@ enum Schedules {
         }
     }
 
+    /// nextAt is stored ISO/UTC; show local time or "daily 09:00" reads
+    /// back as 03:30 to a user in IST (shared/schedule.js localStamp).
+    static func localStamp(_ iso: String) -> String {
+        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.string(from: date)
+    }
+
     static func add(name: String, spec: String, now: Date = Date()) -> String {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
             return "error: schedule needs a routine name"
@@ -127,7 +136,7 @@ enum Schedules {
         entries.append(entry)
         save(entries)
         return "scheduled \"\(entry.name)\" (\(entry.spec)), next run " +
-            String(entry.nextAt.prefix(16)).replacingOccurrences(of: "T", with: " ")
+            localStamp(entry.nextAt)
     }
 
     static func cancel(name: String) -> String {
@@ -145,8 +154,7 @@ enum Schedules {
         let entries = load()
         if entries.isEmpty { return "No routines scheduled" }
         return entries.map { entry in
-            "\(entry.name) — \(entry.spec), next " +
-                String(entry.nextAt.prefix(16)).replacingOccurrences(of: "T", with: " ")
+            "\(entry.name) — \(entry.spec), next " + localStamp(entry.nextAt)
         }.joined(separator: "\n")
     }
 

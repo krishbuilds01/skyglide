@@ -86,3 +86,20 @@ test('emoji undo counts graphemes; cancelled steps are not history', () => {
   assert.equal(h.list(0).split('\n').length, 1);
   fs.rmSync(file, { force: true });
 });
+
+test('corrupt rows dropped; url query never logged; read-only not history', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ entries: [
+    { at: 5, summary: 'bad' }, { summary: 'no at' },
+    { at: '2026-12-24T10:00:00Z', tool: 'click', summary: 'click', undo: null },
+  ] }));
+  const h = createHistory(file);
+  assert.equal(h.entries.length, 1);
+  assert.match(h.list(5), /click/);
+  assert.equal(summarize('navigate', { url: 'https://x.com/a?token=secret' }),
+    'opened https://x.com/a');
+  h.record('read_file', { path: '~/x' }, 'contents', {});
+  h.record('list_files', { path: '~' }, 'a.txt', {});
+  assert.equal(h.entries.length, 1);
+  fs.rmSync(file, { force: true });
+});

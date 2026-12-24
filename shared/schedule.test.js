@@ -73,3 +73,9 @@ test('corrupt stored rows are dropped, never crash or fire', () => {
   assert.deepEqual(s.due(thu(10, 0)).map((e) => e.name), ['ok']);
   fs.rmSync(file, { force: true });
 });
+
+test('next run shown in local time, not UTC', () => {
+  const { localStamp } = require('./schedule');
+  const d = new Date(2026, 11, 25, 9, 0); // local 09:00 in any zone
+  assert.equal(localStamp(d.toISOString()), '2026-12-25 09:00');
+});

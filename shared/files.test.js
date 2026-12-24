@@ -85,3 +85,18 @@ test('existing folder, binary read, missing find root are honest errors', () => 
   assert.equal(files.read(path.join(dir, 'big.txt')).length, 8000);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('relative paths mean home; broken symlink dest never overwritten', () => {
+  assert.equal(files.expand('Downloads/x.txt'),
+    path.join(os.homedir(), 'Downloads', 'x.txt'));
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a');
+  fs.symlinkSync(path.join(dir, 'gone'), path.join(dir, 'link'));
+  assert.match(files.move(path.join(dir, 'a.txt'), path.join(dir, 'link')),
+    /already exists/);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'a');
+  for (let i = 0; i < 105; i++)
+    fs.writeFileSync(path.join(dir, 'f' + String(i).padStart(3, '0')), 'x');
+  assert.match(files.list(dir), /\(\+\d+ more/);
+  fs.rmSync(dir, { recursive: true });
+});

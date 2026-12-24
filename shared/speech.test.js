@@ -48,8 +48,12 @@ test('no server = null, and backoff stops hammering a dead port', async () => {
   let calls = 0;
   const speech = createSpeech({ base, fetch: (...a) => { calls++; return fetch(...a); } });
   assert.equal(await speech.transcribe('UklGRg=='), null);
+  assert.equal(await speech.transcribe('UklGRg=='), null);
+  assert.equal(calls, 1); // repeat served by the 60 s backoff
+  // Backoff is per path: a dead /transcribe must not block /speak.
   assert.equal(await speech.speak('Done.'), null);
-  assert.equal(calls, 1); // second call served by the 60 s backoff
+  assert.equal(await speech.speak('Done.'), null);
+  assert.equal(calls, 2);
 });
 
 test('empty input never hits the network; bad shapes are null', async () => {

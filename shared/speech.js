@@ -14,9 +14,9 @@
 function createSpeech(opts = {}) {
   const base = opts.base || 'http://127.0.0.1:8010';
   const fetchImpl = opts.fetch || fetch;
-  let failedAt = 0;
+  const failedAt = {}; // per path: dead /speak must not block /transcribe
   async function post(path, body, timeoutMs) {
-    if (Date.now() - failedAt < 60000) return null;
+    if (Date.now() - (failedAt[path] || 0) < 60000) return null;
     try {
       const r = await fetchImpl(base + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -24,7 +24,7 @@ function createSpeech(opts = {}) {
       });
       if (!r.ok) throw new Error('speech server ' + r.status);
       return await r.json();
-    } catch { failedAt = Date.now(); return null; }
+    } catch { failedAt[path] = Date.now(); return null; }
   }
   return {
     // -> transcript string, or null when no local server is running.

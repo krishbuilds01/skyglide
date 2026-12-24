@@ -68,7 +68,10 @@ final class Toolbox {
     /// These only look or point and leave the mouse and keyboard alone.
     static let handsOff: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "look_again", "list_displays", "look_display", "save_screenshot", "wait", "browser_open", "browser_read", "browser_click", "browser_type", endCall]
     /// After these the screen is the same, so another picture of it would only cost time and tokens.
-    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "list_displays", "save_screenshot", "key_down", "key_up", "browser_read", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
+    // Browser/file results already describe the outcome, so observing
+    // after them only re-sends a picture (Win/Linux NO_SHOT parity).
+    // look_display is NOT here: the model must see the new display.
+    static let changesNothing: Set<String> = ["highlight", "write", "clear_annotations", "confirm", "list_displays", "save_screenshot", "key_down", "key_up", "browser_read", "browser_open", "browser_click", "browser_type", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule", endCall]
 
     /// Sent along with the prompt on every turn and tool step, hence the short wording.
     static let functions: [[String: Any]] = [

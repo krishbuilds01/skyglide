@@ -5,19 +5,29 @@ enum Files {
     private static let fm = FileManager.default
 
     static func url(_ path: String) -> URL {
-        URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let expanded = (path as NSString).expandingTildeInPath
+        // "Downloads/report.pdf" means the user's Downloads, not the
+        // app's working directory (shared/files.js expand).
+        if expanded.hasPrefix("/") { return URL(fileURLWithPath: expanded) }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(expanded)
     }
 
     static func list(_ path: String) throws -> String {
         let dir = url(path)
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
-        let lines = items.prefix(100).map { item -> String in
+        let rows = items.map { item -> (dir: Bool, line: String) in
             let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let kind = v?.isDirectory == true ? "folder" : "\(v?.fileSize ?? 0) bytes"
-            let date = v?.contentModificationDate.map { ISO8601DateFormatter().string(from: $0) } ?? ""
-            return "\(item.lastPathComponent) (\(kind), \(date))"
-        }
-        return lines.isEmpty ? "Empty folder" : lines.joined(separator: "\n")
+            let date = v?.contentModificationDate.map {
+                String(ISO8601DateFormatter().string(from: $0).prefix(10))
+            } ?? ""
+            return (v?.isDirectory == true,
+                    "\(item.lastPathComponent) (\(kind), \(date))")
+        }.sorted { ($0.dir ? 0 : 1, $0.line) < ($1.dir ? 0 : 1, $1.line) }
+        if rows.isEmpty { return "Empty folder" }
+        let more = rows.count > 100 ? "\n(+\(rows.count - 100) more — find_files to narrow)" : ""
+        return rows.prefix(100).map(\.line).joined(separator: "\n") + more
     }
 
     static func find(_ name: String, in path: String) -> String {
@@ -25,14 +35,20 @@ enum Files {
         let root = url(path)
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return "Cannot read \(path)" }
+        var seen = 0, capped = false
         for case let item as URL in walk {
+            // Whole-home scan with no visit cap froze the app (JS parity).
+            seen += 1
+            if seen > 20000 { capped = true; break }
             if item.path.contains("/Library/") { walk.skipDescendants(); continue }
             if item.lastPathComponent.localizedCaseInsensitiveContains(name) {
                 hits.append(item.path)
                 if hits.count >= 50 { break }
             }
         }
-        return hits.isEmpty ? "Nothing matching \"\(name)\" under \(path)" : hits.joined(separator: "\n")
+        let note = capped ? "\n(search stopped after 20000 entries — narrow the folder)" : ""
+        return (hits.isEmpty ? "Nothing matching \"\(name)\" under \(path)"
+                             : hits.joined(separator: "\n")) + note
     }
 
     static func move(_ from: String, to: String) throws -> String {

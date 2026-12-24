@@ -191,13 +191,18 @@ async function performUndo(u) {
       clipboard.writeText(saved);
       return r.startsWith('error:') ? r : 'field text restored';
     }
-    case 'move_back':
+    case 'move_back': {
+      // u.to is the path as the model said it ("~/Downloads/x"): expand
+      // it or rename targets a literal "~" folder in the cwd.
+      const from = filesMod ? filesMod.expand(u.from) : u.from;
+      const to = filesMod ? filesMod.expand(u.to) : u.to;
       try {
-        if (fs.existsSync(u.to)) return 'error: ' + u.to + ' exists again, not overwriting';
-        fs.renameSync(u.from, u.to); return 'moved back to ' + u.to;
+        if (fs.existsSync(to)) return 'error: ' + to + ' exists again, not overwriting';
+        fs.renameSync(from, to); return 'moved back to ' + to;
       } catch (e) { return 'error: ' + e.message; }
+    }
     case 'remove_empty_folder':
-      try { fs.rmdirSync(u.path); return 'folder removed'; }
+      try { fs.rmdirSync(filesMod ? filesMod.expand(u.path) : u.path); return 'folder removed'; }
       catch (e) { return 'error: ' + e.message; }
     default: return 'error: cannot undo ' + u.kind;
   }

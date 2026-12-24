@@ -472,6 +472,9 @@ import Testing
         #expect(Browser.webURL("data:text/html,hi") == nil)
         #expect(Browser.webURL("") == nil)
         #expect(Browser.webURL("https://exa mple.com") == nil)
+        #expect(Browser.webURL("localhost:3000") == "https://localhost:3000")
+        #expect(Browser.webURL("example.com:8080/x") == "https://example.com:8080/x")
+        #expect(Browser.webURL("https://user:pass@example.com/") == nil)
     }
 
     @Test func pageReadySameURLAndTextless() {
@@ -574,6 +577,7 @@ import Testing
         #expect(LocalBrain.isOllama("http://127.0.0.1:11434"))
         #expect(LocalBrain.isOllama("http://127.0.0.1:9999/api"))
         #expect(!LocalBrain.isOllama("http://127.0.0.1:1234"))
+        #expect(!LocalBrain.isOllama("https://example.com/11434"))
     }
 
     @MainActor @Test func promptListsToolsAndGuard() {

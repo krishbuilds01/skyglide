@@ -109,13 +109,19 @@ enum Browser {
     /// is refused here in code, same as Linux/Windows browser_open.
     static func webURL(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil,
+        if trimmed.isEmpty || trimmed.contains(where: { $0.isWhitespace }) { return nil }
+        // "localhost:3000" is host:port, not a scheme (shared/perf.js webUrl).
+        let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])",
+                                      options: .regularExpression) != nil
+        if hasScheme,
            trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
             return nil
         }
         let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
             ? trimmed : "https://" + trimmed
-        guard let url = URL(string: full), let host = url.host, !host.isEmpty else { return nil }
+        // Embedded credentials would land in history summaries and logs.
+        guard let url = URL(string: full), let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil else { return nil }
         return full
     }
 
@@ -220,7 +226,7 @@ enum Browser {
   // aria-busy (async post in flight) keep waiting so the verify text below
   // shows the result, not the spinner. Caps keep a hung page from hanging us.
   const changed=await new Promise(res=>{const t0=Date.now();
-    const tick=()=>{const busy=h.disabled||document.querySelector('[aria-busy="true"]');
+    const tick=()=>{const busy=h.disabled||h.closest('[aria-busy="true"]');
       const quietFor=Date.now()-Math.max(lastMut,t0);
       if(location.href!==before)return res(true);
       if(mutated&&!busy&&quietFor>=35)return res(true);

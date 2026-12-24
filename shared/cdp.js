@@ -15,10 +15,13 @@ function createCdp(WS, timeoutMs = 10000) {
       }, timeoutMs);
       pending.set(mine, entry); // so a dying socket fails it fast
       const send = () => {
-        if (entry.dead) return;
+        if (entry.dead || !ws || ws.readyState !== 1) return;
         pending.set(mine, entry);
-        ws.send(JSON.stringify({ id: mine, method: 'Runtime.evaluate',
-          params: { expression: expr, returnByValue: true, awaitPromise: true } }));
+        try {
+          ws.send(JSON.stringify({ id: mine, method: 'Runtime.evaluate',
+            params: { expression: expr, returnByValue: true, awaitPromise: true } }));
+        } catch { entry.dead = true; pending.delete(mine);
+          clearTimeout(entry.bail); resolve('error: browser error'); }
       };
       if (ws && ws.url === url && ws.readyState === 1) return send();
       if (ws && ws.url === url && ws.readyState === 0) {
@@ -31,7 +34,7 @@ function createCdp(WS, timeoutMs = 10000) {
       // of leaving them to the 10s bail.
       for (const [pid, p] of pending) {
         if (pid === mine) continue;
-        pending.delete(pid); clearTimeout(p.bail);
+        pending.delete(pid); clearTimeout(p.bail); p.dead = true;
         p.resolve('error: browser error');
       }
       try { ws && ws.close(); } catch {}
@@ -51,7 +54,7 @@ function createCdp(WS, timeoutMs = 10000) {
         if (ws !== sock) return; // a replaced socket dying late is not news
         ws = null;
         for (const p of pending.values()) {
-          clearTimeout(p.bail); p.resolve('error: browser error');
+          clearTimeout(p.bail); p.dead = true; p.resolve('error: browser error');
         }
         pending.clear();
       };

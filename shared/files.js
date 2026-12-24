@@ -8,32 +8,40 @@ const path = require('path');
 
 function expand(p) {
   const s = String(p || '').trim();
+  if (!s) return s;
   if (s === '~') return os.homedir();
   if (s.startsWith('~/') || s.startsWith('~\\'))
     return path.join(os.homedir(), s.slice(2));
-  return s;
+  // "Downloads/report.pdf" means the user's Downloads, not a folder
+  // inside the app install dir (the process cwd).
+  return path.isAbsolute(s) ? s : path.join(os.homedir(), s);
 }
+// existsSync follows links: a broken symlink at the destination looked
+// absent and rename overwrote it, breaking never-overwrite.
+const exists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 
 function list(dir) {
   const root = expand(dir || '~');
   let names;
   try { names = fs.readdirSync(root); }
   catch (e) { return 'error: cannot list ' + root + ' (' + e.code + ')'; }
-  const lines = names.slice(0, 100).map((name) => {
+  const rows = names.map((name) => {
     try {
       const st = fs.statSync(path.join(root, name));
-      const kind = st.isDirectory() ? 'folder' : st.size + ' bytes';
-      return `${name} (${kind}, ${st.mtime.toISOString().slice(0, 10)})`;
-    } catch { return name; }
-  });
-  return lines.length ? lines.join('\n') : 'Empty folder';
+      return { name, dir: st.isDirectory(),
+        line: `${name} (${st.isDirectory() ? 'folder' : st.size + ' bytes'}, ${st.mtime.toISOString().slice(0, 10)})` };
+    } catch { return { name, dir: false, line: name }; }
+  }).sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+  if (!rows.length) return 'Empty folder';
+  const more = rows.length > 100 ? `\n(+${rows.length - 100} more — find_files to narrow)` : '';
+  return rows.slice(0, 100).map((r) => r.line).join('\n') + more;
 }
 
 function find(name, dir) {
   const root = expand(dir || '~');
   const needle = String(name || '').toLowerCase();
   if (!needle) return 'error: find needs a name';
-  if (!fs.existsSync(root)) return 'error: no such folder ' + root;
+  if (!exists(root)) return 'error: no such folder ' + root;
   const hits = [];
   let seen = 0, capped = false;
   const walk = (current, depth) => {
@@ -44,8 +52,10 @@ function find(name, dir) {
     try { entries = fs.readdirSync(current, { withFileTypes: true }); }
     catch { return; }
     for (const entry of entries) {
-      seen++;
-      if (entry.name.startsWith('.')) continue;
+      // Cap inside the loop too: one flat folder with 100k entries
+      // never recursed, so the walk-entry check never fired.
+      if (++seen > 20000) { capped = true; return; }
+      if (entry.name.startsWith('.') && !needle.startsWith('.')) continue;
       const full = path.join(current, entry.name);
       if (entry.name.toLowerCase().includes(needle)) hits.push(full);
       if (entry.isDirectory()) walk(full, depth + 1);
@@ -62,14 +72,14 @@ function move(from, to) {
   const src = expand(from);
   let dest = expand(to);
   if (!src || !dest) return 'error: move needs from and to';
-  if (!fs.existsSync(src)) return 'error: no such file ' + src;
+  if (!exists(src)) return 'error: no such file ' + src;
   if (!fs.existsSync(path.dirname(path.resolve(dest))))
     return 'error: destination folder does not exist: ' + path.dirname(dest);
   try {
-    if (fs.existsSync(dest) && fs.statSync(dest).isDirectory())
+    if (exists(dest) && fs.statSync(dest).isDirectory())
       dest = path.join(dest, path.basename(src));
   } catch {}
-  if (fs.existsSync(dest)) return 'error: ' + dest + ' already exists, not overwriting';
+  if (exists(dest)) return 'error: ' + dest + ' already exists, not overwriting';
   try {
     fs.renameSync(src, dest);
   } catch (e) {
@@ -88,7 +98,7 @@ function makeFolder(dir) {
   if (!target) return 'error: make_folder needs a path';
   // Existing folder reported "Created" and history made it undoable —
   // undo would delete a folder the user already had.
-  if (fs.existsSync(target)) return 'error: ' + target + ' already exists';
+  if (exists(target)) return 'error: ' + target + ' already exists';
   try {
     fs.mkdirSync(target, { recursive: true });
     return 'Created ' + target;
@@ -101,7 +111,7 @@ function makeFolder(dir) {
 function trash(file, trashHome) {
   if (!expand(file)) return 'error: trash needs a path';
   const src = path.resolve(expand(file));
-  if (!fs.existsSync(src)) return 'error: no such file ' + src;
+  if (!exists(src)) return 'error: no such file ' + src;
   const home = trashHome || path.join(os.homedir(), '.local', 'share', 'Trash');
   const filesDir = path.join(home, 'files');
   const infoDir = path.join(home, 'info');
@@ -109,7 +119,7 @@ function trash(file, trashHome) {
     fs.mkdirSync(filesDir, { recursive: true });
     fs.mkdirSync(infoDir, { recursive: true });
     let dest = path.join(filesDir, path.basename(src));
-    for (let i = 1; fs.existsSync(dest); i++) {
+    for (let i = 1; exists(dest); i++) {
       const ext = path.extname(src);
       dest = path.join(filesDir,
         path.basename(src, ext) + ' ' + i + ext);
@@ -132,8 +142,9 @@ function read(file) {
     // Read only the head: a 2GB file used to be loaded whole to slice 8k.
     const fd = fs.openSync(target, 'r');
     const buf = Buffer.alloc(32000);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    fs.closeSync(fd);
+    let n;
+    try { n = fs.readSync(fd, buf, 0, buf.length, 0); }
+    finally { fs.closeSync(fd); }
     const head = buf.subarray(0, n);
     if (head.includes(0)) return 'error: ' + target + ' looks binary, not text';
     return head.toString('utf8').slice(0, 8000);
