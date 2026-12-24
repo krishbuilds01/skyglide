@@ -63,15 +63,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     else { continue }
                     if !self.agent.isOnCall, Settings.brain == .gemini { self.agent.start() }
                     self.agent.submit(
-                        "Run my saved routine \"\(entry.name)\" now: \(steps)")
+                        "Run my saved routine \"\(entry.name)\" now: "
+                        + String(steps.prefix(4000)))
                 }
             }
         }
+        // A 30 s check need not wake the CPU on the exact second.
+        scheduleTimer?.tolerance = 5
         begin()
     }
 
     /// Opening the app again while it runs: finish setup, or show the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Setup already open: begin() re-showed a fresh setup window
+        // and wiped the half-typed key.
+        if settingUp { return false }
         if agent.phase == .off { begin() } else if !panel.isOpen { togglePanel() }
         return false
     }
@@ -104,13 +110,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setup.show(PermissionsView { [weak self] in self?.begin() })
     }
 
+    private static var relaunching = false
     static func relaunch() {
+        // Double tap spawned two copies racing to terminate this one.
+        guard !relaunching else { return }
+        relaunching = true
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { app, _ in
             // Only quit once the new copy is up: a failed open used to
             // terminate the only running Skyglide.
-            guard app != nil else { return }
+            guard app != nil else {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { relaunching = false }
+                }
+                return
+            }
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }

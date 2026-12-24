@@ -2029,4 +2029,63 @@ import Testing
             || WakeListener.wordsAfterCall(
                 in: "hey skyglide open youtube") == ["open", "youtube"])
     }
+
+    @Test func cont16EndpointTiersAndCaps() {
+        #expect(Endpoint.score("open chrome and   \n\n") < 0.3)
+        #expect(Endpoint.score("scroll down now  ") > 0.8)
+        #expect(Endpoint.score(String(repeating: "word ", count: 2000)
+            + "and") < 0.3)
+        #expect(Endpoint.score("   ") == 0)
+        func call(_ name: String, _ args: [String: Any]) -> ToolCall {
+            ToolCall(id: "t", name: name, args: args)
+        }
+        // Whole-word script tiers: mentions no longer gate.
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "tell app \"Notes\" to set deletedItems to 1"]))
+            == .reversible)
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "tell app \"Mail\" to delete message 1"]))
+            == .confirm)
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "set restartCount to 1"])) == .reversible)
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "do  shell\tscript \"ls\""])) == .never)
+        #expect(Tiers.normalizedScript("Do  Shell\tSCRIPT")
+            == "do shell script")
+        #expect(Tiers.isMessagingApp("WhatsApp"))
+        #expect(!Tiers.isMessagingApp("Mailbox"))
+        #expect(Tiers.classify(call("hotkey", ["keys": "ctrl+enter"]),
+            frontApp: "Slack") == .confirm)
+        #expect(Tiers.classify(call("type",
+            ["text": "hi", "press_enter": "yes"]),
+            frontApp: "Mail") == .confirm)
+        #expect(ToolResult.failed("Couldn't open that"))
+        #expect(ToolResult.failed("permission denied"))
+        #expect(!ToolResult.failed("Opened Chrome"))
+        let chunked = Observation.chunk(
+            ["Button " + String(repeating: "x", count: 50000),
+             "Button Save"], budget: 2600)
+        #expect(chunked.kept.first?.count == 2600)
+        #expect(CDPDiff.labels(in: "t | u\nClickable: "
+            + (0..<100).map { "L\($0)" }.joined(separator: " | "))
+            .count == 60)
+        var cache = TransitionCache()
+        cache.record(from: "Chrome|a\nb", to: "Chrome|Compose")
+        cache.record(from: "Chrome|a b", to: "Chrome|Compose")
+        #expect(cache.predict(from: "Chrome|a b") == "Chrome|Compose")
+        #expect(Programmatic.isJXA("  \n//JXA Application('Notes')"))
+        #expect(!Programmatic.isJXA(
+            String(repeating: " ", count: 10) + "tell app"))
+        #expect(Browser.isLocalCDP(
+            URL(string: "ws://127.0.0.1:9222/devtools/page/1")!))
+        #expect(!Browser.isLocalCDP(
+            URL(string: "ws://evil.example:9222/devtools/page/1")!))
+        #expect(!Browser.isLocalCDP(
+            URL(string: "ws://127.0.0.1:9999/devtools/page/1")!))
+        #expect(Browser.webURL(
+            "example.com/" + String(repeating: "a", count: 5000)) == nil)
+        #expect(Overlay.confirmMessage(
+            String(repeating: "x", count: 50000)).count < 1000)
+        #expect(Overlay.tail("hello world", limit: 99999) == "hello world")
+    }
 }

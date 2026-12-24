@@ -27,7 +27,10 @@ enum Permissions {
     }
 
     static func openSettings(_ pane: String) {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
+        guard let url = URL(string:
+            "x-apple.systempreferences:com.apple.preference.security?\(pane)")
+        else { return }
+        NSWorkspace.shared.open(url)
     }
 }
 
@@ -52,7 +55,15 @@ final class SetupWindow {
         window.isReleasedWhenClosed = false
         window.level = .floating
         // The view hasn't been laid out yet, and center() would use an empty size.
-        window.setContentSize(host.view.fittingSize)
+        // Clamp to the visible frame: a zero/oversize fitting size on a
+        // small display put the setup window half off screen.
+        let fitted = host.view.fittingSize
+        let area = NSScreen.main?.visibleFrame ?? .zero
+        window.setContentSize(CGSize(
+            width: min(max(fitted.width.isFinite ? fitted.width : 440, 320),
+                       max(area.width, 320)),
+            height: min(max(fitted.height.isFinite ? fitted.height : 420, 240),
+                        max(area.height, 240))))
         window.center()
         self.window = window
         NSApp.activate(ignoringOtherApps: true)
@@ -129,7 +140,12 @@ struct APIKeyView: View {
                         .focused($focused)
                         .onSubmit(save)
                     if key.isEmpty {
-                        Button("Paste") { key = NSPasteboard.general.string(forType: .string) ?? "" }
+                        Button("Paste") {
+                            // Cap the paste: a copied book landed in
+                            // state whole and re-rendered per keystroke.
+                            key = String((NSPasteboard.general
+                                .string(forType: .string) ?? "").prefix(512))
+                        }
                             .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.accentColor)
                     }
                 }

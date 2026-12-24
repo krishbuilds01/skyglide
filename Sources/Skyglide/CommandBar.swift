@@ -53,8 +53,10 @@ final class CommandBar {
         let fitted = host.fittingSize
         // NaN fitting size made a NaN frame: invisible, unclosable.
         let size = CGSize(
-            width: fitted.width.isFinite ? fitted.width : 616,
-            height: fitted.height.isFinite ? fitted.height : 80)
+            width: fitted.width.isFinite && fitted.width > 0
+                ? fitted.width : 616,
+            height: fitted.height.isFinite && fitted.height > 0
+                ? fitted.height : 80)
         host.sizingOptions = []
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
@@ -151,6 +153,11 @@ struct CommandBarView: View {
             .font(.system(size: 17))
             .focused($focused)
             .onSubmit(send)
+            .onChange(of: text) {
+                // A pasted book sat in state and trimmed per render;
+                // send() already caps at 4000.
+                if text.count > 4000 { text = String(text.prefix(4000)) }
+            }
             .onExitCommand(perform: close)
             .onAppear { focused = true }
         Button(action: toggleMic) {

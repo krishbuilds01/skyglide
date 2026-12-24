@@ -20,6 +20,10 @@ enum Brand {
 /// The Skyglide pointer. Same shape on screen, in the menu bar and in the app icon.
 struct PointerShape: Shape {
     func path(in rect: CGRect) -> Path {
+        // NaN/negative rect: negative arc radii, invisible pointer.
+        guard rect.width.isFinite, rect.height.isFinite,
+              rect.width > 0, rect.height > 0,
+              rect.minX.isFinite, rect.minY.isFinite else { return Path() }
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
         }

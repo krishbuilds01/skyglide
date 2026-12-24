@@ -43,17 +43,27 @@ enum Endpoint {
 
     /// 0 = clearly mid-sentence, 1 = clearly finished.
     static func score(_ text: String) -> Double {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return 0 }
+        // Tail only: trimming + grapheme-counting the whole partial
+        // on every partial to read its last word was the tax
+        // (bench/cont16-mac.js). Walk back over trailing space,
+        // then read at most 64 chars before it.
+        var end = text.endIndex
+        while end > text.startIndex {
+            let prev = text.index(before: end)
+            guard text[prev].isWhitespace else { break }
+            end = prev
+        }
+        guard end > text.startIndex else { return 0 }
+        let start = text.index(end, offsetBy: -64,
+                               limitedBy: text.startIndex)
+            ?? text.startIndex
+        let trimmed = text[start..<end]
         // Trailing off ("open chrome and...") is mid-sentence, however
         // final the punctuation looks.
         if trimmed.hasSuffix("...") || trimmed.hasSuffix("\u{2026}") {
             return 0.1
         }
-        // Only the ending is read: clean the tail, not a 600-char
-        // partial, on every partial (bench/cont12-mac.js).
-        let tail = trimmed.count > 64 ? String(trimmed.suffix(64)) : trimmed
-        let cleaned = Instant.clean(tail)
+        let cleaned = Instant.clean(String(trimmed))
         guard !cleaned.isEmpty else { return 0 }
         let last = cleaned.lastIndex(of: " ")
             .map { cleaned[cleaned.index(after: $0)...] } ?? cleaned[...]
@@ -63,10 +73,11 @@ enum Endpoint {
         if let lastChar = trimmed.last, ".!?".contains(lastChar) {
             return 0.95
         }
-        // Two words or fewer: stop counting at the second space
-        // instead of filtering the whole transcript.
+        // Two words or fewer (tabs/newlines count too): only a
+        // short tail can be that, and the tail is all we read.
+        guard start == text.startIndex else { return 0.7 }
         var spaces = 0
-        for byte in trimmed.utf8 where byte == 32 {
+        for character in trimmed where character.isWhitespace {
             spaces += 1
             if spaces > 1 { break }
         }
@@ -86,7 +97,9 @@ enum Endpoint {
 enum SmartTurn {
     /// Read once: the env lookup + path build ran per probability call.
     static let modelURL: URL = {
-        if let env = ProcessInfo.processInfo.environment["SKYGLIDE_SMART_TURN_MODEL"] {
+        if let env = ProcessInfo.processInfo
+            .environment["SKYGLIDE_SMART_TURN_MODEL"],
+           !env.trimmingCharacters(in: .whitespaces).isEmpty {
             return URL(fileURLWithPath: env)
         }
         return FileManager.default.homeDirectoryForCurrentUser
@@ -94,10 +107,18 @@ enum SmartTurn {
     }()
 
     /// Present and plausibly a model (>1 MB), never downloaded by us.
+    /// Cached 60 s: the stat ran per probability call while absent.
+    private static var availableCache: (value: Bool, at: Date)?
     static var isAvailable: Bool {
+        if let cached = availableCache,
+           Date().timeIntervalSince(cached.at) < 60 {
+            return cached.value
+        }
         let size = (try? FileManager.default.attributesOfItem(
             atPath: modelURL.path)[.size] as? Int) ?? nil
-        return (size ?? 0) > 1_000_000
+        let value = (size ?? 0) > 1_000_000
+        availableCache = (value, Date())
+        return value
     }
 
     #if canImport(CoreML)
@@ -183,17 +204,21 @@ enum Tiers {
         Set(dangerousLabels.filter { $0.filter { $0 == " " }.count == 2 })
     private static let neverScript = [
         "do shell script", "doshellscript", "rm -rf", "rm -fr",
-        "rm -r -f", "rm -f -r", "rm --recursive", "shutdown",
-        "restart", "keychain", "security delete", "diskutil erase",
+        "rm -r -f", "rm -f -r", "rm --recursive", "rm${ifs}",
+        "security delete", "diskutil erase",
         // JXA reaches the same places without AppleScript words:
         // $.NSTask / ObjC.import('Foundation') is a shell by another name.
         "nstask", "objc.import", "objc.bridge", "$.system",
     ]
     /// Driving another app's UI by script bypasses the click tiers.
     private static let confirmScript = [
-        "delete", "send", "empty trash", "move to trash",
+        "empty trash", "move to trash", "keychain",
         "system events", "keystroke", "key code",
     ]
+    /// Single words matched whole: "deleted items" / "sender" /
+    /// "restartCount" in a legit script gated like the real thing.
+    private static let confirmWords = ["delete", "send"]
+    private static let neverWords = ["shutdown", "restart"]
     private static let messagingApps = [
         "mail", "messages", "whatsapp", "telegram", "slack", "discord",
     ]
@@ -221,6 +246,46 @@ enum Tiers {
         return false
     }
 
+    /// Lowercase + collapse whitespace in one byte pass: lowercased()
+    /// + split + joined was three whole-script allocations per call
+    /// (bench/cont16-mac.js). Non-ASCII bytes pass through untouched;
+    /// every pattern matched against it is ASCII.
+    static func normalizedScript(_ script: String) -> String {
+        var out: [UInt8] = []
+        out.reserveCapacity(min(script.utf8.count, 65_536))
+        var pendingSpace = false
+        for byte in script.utf8 {
+            if byte == 32 || byte == 9 || byte == 10 || byte == 13 {
+                pendingSpace = !out.isEmpty
+                continue
+            }
+            if pendingSpace { out.append(32); pendingSpace = false }
+            out.append(byte >= 65 && byte <= 90 ? byte + 32 : byte)
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    static func hasWord(_ text: String, _ word: String) -> Bool {
+        var search = text[...]
+        while let range = search.range(of: word) {
+            let beforeOK = range.lowerBound == text.startIndex
+                || !text[text.index(before: range.lowerBound)]
+                    .isLetter
+            let afterOK = range.upperBound == text.endIndex
+                || !text[range.upperBound].isLetter
+            if beforeOK && afterOK { return true }
+            search = text[range.upperBound...]
+        }
+        return false
+    }
+
+    /// Whole-name match: "Mailbox" is not Mail, "Gmail" is not either.
+    static func isMessagingApp(_ frontApp: String) -> Bool {
+        let app = Instant.clean(String(frontApp.prefix(80)))
+        return messagingApps.contains(app)
+            || messagingApps.contains { app.hasPrefix($0 + " ") }
+    }
+
     static func classify(_ call: ToolCall, frontApp: String = "") -> Tier {
         let label = Instant.clean(
             (call.args["label"] as? String) ?? "")
@@ -228,12 +293,16 @@ enum Tiers {
         case "apple_script":
             // "do  shell\tscript" / "rm\n-rf" dodged the substring
             // lists with doubled whitespace; collapse it first.
-            let script = ((call.args["script"] as? String) ?? "")
-                .lowercased()
-                .split(whereSeparator: { $0.isWhitespace })
-                .joined(separator: " ")
-            if neverScript.contains(where: script.contains) { return .never }
-            if confirmScript.contains(where: script.contains) { return .confirm }
+            let script = Self.normalizedScript(
+                (call.args["script"] as? String) ?? "")
+            if neverScript.contains(where: script.contains)
+                || neverWords.contains(where: { Self.hasWord(script, $0) }) {
+                return .never
+            }
+            if confirmScript.contains(where: script.contains)
+                || confirmWords.contains(where: { Self.hasWord(script, $0) }) {
+                return .confirm
+            }
             return .reversible
         case "trash_file":
             return .confirm
@@ -243,9 +312,10 @@ enum Tiers {
             // Enter in a chat/mail box sends; Enter in a search box
             // just searches. Only the former needs the gate.
             let enters = call.args["press_enter"] as? Bool == true
-                || (call.args["press_enter"] as? String)?.lowercased() == "true"
-            let app = frontApp.lowercased()
-            return enters && messagingApps.contains(where: app.contains)
+                || ["true", "yes", "1"].contains(
+                    (call.args["press_enter"] as? String)?
+                        .lowercased() ?? "")
+            return enters && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
         case "hotkey", "press_key":
             // "cmd + enter" / "command+return" dodged the exact match.
@@ -255,11 +325,11 @@ enum Tiers {
                 .replacingOccurrences(of: " ", with: "")
                 .replacingOccurrences(of: "command", with: "cmd")
                 .replacingOccurrences(of: "return", with: "enter")
-            if keys == "cmd+enter" { return .confirm }
+            if keys == "cmd+enter" || keys == "ctrl+enter" {
+                return .confirm
+            }
             // Plain Enter in a chat/mail box sends, same as type+enter.
-            let app = frontApp.lowercased()
-            return keys == "enter"
-                && messagingApps.contains(where: app.contains)
+            return keys == "enter" && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
         default:
             return .reversible
@@ -275,7 +345,9 @@ enum Tiers {
 enum ToolResult {
     private static let failurePrefixes = ["error:", "failed:", "failure:",
         "not found", "ambiguous", "no field", "partial:", "no fresh",
-        "nothing matching", "no routine named", "cannot read", "overlay gone"]
+        "nothing matching", "no routine named", "cannot read", "overlay gone",
+        "couldn't", "could not", "no such", "permission denied",
+        "timed out", "timeout", "unavailable", "blocked:"]
 
     static func failed(_ raw: String) -> Bool {
         // Head only: this runs on every tool result, and trimming +
@@ -332,6 +404,7 @@ enum Observation {
         // Three ranks only: partition in order, no sort at all
         // (bench/cont7-mac.js). Stable, so in-rank order is kept.
         var buckets: [[String]] = [[], [], []]
+        buckets[0].reserveCapacity(lines.count)
         for line in lines { buckets[rank(line)].append(line) }
         var kept: [String] = []
         var used = 0
@@ -340,7 +413,15 @@ enum Observation {
         for bucket in buckets {
             for line in bucket {
                 // utf8 count is stored; grapheme count walked the line.
-                if used + line.utf8.count > budget, !kept.isEmpty { continue }
+                if used + line.utf8.count > budget {
+                    // A huge first line was kept whole past the budget
+                    // (one 50k AX title blew the observation).
+                    if kept.isEmpty {
+                        kept.append(String(line.prefix(budget)))
+                        used = budget
+                    }
+                    continue
+                }
                 kept.append(line)
                 used += line.utf8.count + 1
             }
@@ -370,7 +451,10 @@ enum CDPDiff {
             while piece.last == " " || piece.last == "\t" || piece.last == "\n" {
                 piece = piece.dropLast()
             }
-            if !piece.isEmpty { out.append(String(piece)) }
+            if !piece.isEmpty {
+                out.append(String(piece.prefix(80)))
+                if out.count >= 60 { return out }
+            }
             guard let cut else { break }
             rest = rest[cut.upperBound...]
         }
@@ -383,8 +467,8 @@ enum CDPDiff {
         let lineEnd = readOutput.firstIndex(of: "\n") ?? readOutput.endIndex
         let line = readOutput[..<lineEnd]
         guard let cut = line.range(of: " | ", options: .backwards)
-        else { return String(line) }
-        return String(line[cut.upperBound...])
+        else { return String(line.prefix(2048)) }
+        return String(line[cut.upperBound...].prefix(2048))
     }
 
     /// Nil when a diff would not save anything (new page, big churn):
@@ -433,7 +517,10 @@ struct TransitionCache {
     private var order: [String] = []
     static let cap = 64
 
-    mutating func record(from: String, to: String) {
+    mutating func record(from rawFrom: String, to rawTo: String) {
+        // Keys are app|window titles: a newline or a 10k title in
+        // the cache forged rows and bloated every lookup.
+        let from = Self.key(rawFrom), to = Self.key(rawTo)
         guard !from.isEmpty, !to.isEmpty, from != to else { return }
         if counts[from] == nil {
             order.append(from)
@@ -443,7 +530,9 @@ struct TransitionCache {
         }
         if var inner = counts[from], inner[to] == nil, inner.count >= 16 {
             // Keep the strongest destinations; inner map was unbounded.
-            if let weakest = inner.min(by: { $0.value < $1.value }) {
+            if let weakest = inner.min(by: {
+                ($0.value, $1.key) < ($1.value, $0.key)
+            }) {
                 inner.removeValue(forKey: weakest.key)
                 counts[from] = inner
             }
@@ -451,10 +540,15 @@ struct TransitionCache {
         counts[from, default: [:]][to, default: 0] += 1
     }
 
+    static func key(_ raw: String) -> String {
+        String(raw.prefix(160)).split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+
     /// Most-seen next state, only once it has happened at least twice:
     /// one coincidence is not a prediction worth keeping cache for.
-    func predict(from: String) -> String? {
-        guard let seen = counts[from],
+    func predict(from rawFrom: String) -> String? {
+        guard let seen = counts[Self.key(rawFrom)],
               // Ties break by name, not dictionary hash order.
               let best = seen.max(by: {
                   ($0.value, $1.key) < ($1.value, $0.key)
@@ -559,7 +653,7 @@ enum Programmatic {
 
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
     static func route(_ name: String) -> URL? {
-        var key = Instant.clean(name)
+        var key = Instant.clean(String(name.prefix(120)))
         if key == "system settings" || key == "settings" { key = "general" }
         // "wifi settings preferences": strip until none is left.
         var stripped = true
@@ -575,8 +669,13 @@ enum Programmatic {
     }
 
     static func isJXA(_ script: String) -> Bool {
-        script.trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased().hasPrefix("//jxa")
+        // Head only: trimming + lowercasing a whole script to read
+        // five characters (bench/cont16-mac.js).
+        var rest = script[...]
+        while let first = rest.first, first.isWhitespace {
+            rest = rest.dropFirst()
+        }
+        return rest.prefix(5).lowercased() == "//jxa"
     }
 
     /// An app is scriptable when its bundle carries an .sdef (the
@@ -589,10 +688,22 @@ enum Programmatic {
         // the app sits there. ".SDEF" counts too.
         if let cached = scriptableCache[appURL.path] { return cached }
         let resources = appURL.appendingPathComponent("Contents/Resources")
-        let names = (try? FileManager.default
-            .contentsOfDirectory(atPath: resources.path)) ?? []
-        let result = names.contains { $0.lowercased().hasSuffix(".sdef") }
-        if scriptableCache.count > 64 { scriptableCache.removeAll() }
+        // Lazy enumerator, stop at the first .sdef: listing a big
+        // app's Resources whole (thousands of names) to find one.
+        var result = false
+        if let walk = FileManager.default.enumerator(
+            at: resources, includingPropertiesForKeys: nil,
+            options: [.skipsSubdirectoryDescendants]) {
+            for case let url as URL in walk
+            where url.pathExtension.lowercased() == "sdef" {
+                result = true
+                break
+            }
+        }
+        if scriptableCache.count >= 64,
+           let oldest = scriptableCache.keys.first {
+            scriptableCache.removeValue(forKey: oldest)
+        }
         scriptableCache[appURL.path] = result
         return result
     }

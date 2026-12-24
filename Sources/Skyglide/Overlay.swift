@@ -181,7 +181,9 @@ final class Overlay {
     static func confirmMessage(_ message: String) -> String {
         // Head+tail only: trimming/counting a huge message whole
         // to keep 880 chars was waste; short ones pass through.
-        if message.count > 2000 {
+        // utf8.count is stored; message.count walked graphemes of
+        // a huge message to decide it was huge (bench/cont16-mac.js).
+        if message.utf8.count > 2000 {
             let head = String(message.prefix(700))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let tail = String(message.suffix(400))
@@ -197,7 +199,9 @@ final class Overlay {
 
     func showCaption(_ text: String, for seconds: Double? = nil) {
         hideCaptionTask?.cancel()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Cap before trim: a streamed book was trimmed whole per token.
+        let trimmed = String(text.suffix(1200))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         startFollowing()
         let tail = Self.tail(trimmed)
@@ -235,8 +239,10 @@ final class Overlay {
             if !showsPointer { stopFollowing() }
             return
         }
+        // Clamp first: UInt64(1e300 * 1e9) traps.
+        let stay = min(seconds, 120)
         hideCaptionTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+            try? await Task.sleep(nanoseconds: UInt64(stay * 1e9))
             guard !Task.isCancelled else { return }
             self?.hideCaption()
         }
@@ -265,6 +271,7 @@ final class Overlay {
     /// Long replies scroll: keep the most recent words.
     static func tail(_ text: String, limit: Int = 280) -> String {
         guard limit > 0 else { return "" }
+        let limit = min(limit, 1000)
         // Walk back from the end: text.count + suffix scanned the whole
         // growing reply on every streamed token.
         guard let start = text.index(text.endIndex, offsetBy: -limit, limitedBy: text.startIndex),
@@ -281,10 +288,16 @@ final class Overlay {
         guard rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.width.isFinite, rect.height.isFinite,
               rect.width > 0, rect.height > 0 else { return }
-        let clamped = CGRect(x: rect.origin.x, y: rect.origin.y,
-                             width: min(rect.width, 4000), height: min(rect.height, 4000))
+        let clamped = CGRect(
+            x: min(max(rect.origin.x, -20000), 20000),
+            y: min(max(rect.origin.y, -20000), 20000),
+            width: min(rect.width, 4000), height: min(rect.height, 4000))
         let frame = Screen.toAppKit(clamped.insetBy(dx: -HighlightView.margin, dy: -HighlightView.margin))
-        let label = label.map { String($0.prefix(80)) }
+        // Flattened: a newline in the label broke the pill layout.
+        let label = label.map {
+            String($0.prefix(80)).split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ")
+        }
         let panel = Self.panel(HighlightView(label: label), size: frame.size)
         panel.setFrameOrigin(frame.origin)
         panel.alphaValue = 0
@@ -304,8 +317,13 @@ final class Overlay {
     /// of the cursor, many at once. `point` is global top-left. Each board
     /// fades on its own; clicks pass through.
     func write(_ text: String, at point: CGPoint, color: String = "black", size sizeName: String = "normal", seconds: Double = 0) {
-        let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+        // Cap before trim, and normalize colour/size once: the view
+        // lowercased both on every render.
+        let text = String(String(text.prefix(2000))
+            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
         guard !text.isEmpty, point.x.isFinite, point.y.isFinite else { return }
+        let color = String(color.prefix(16)).lowercased()
+        let sizeName = String(sizeName.prefix(16)).lowercased()
         let view = WriteView(text: text, color: color, sizeName: sizeName)
         var size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)

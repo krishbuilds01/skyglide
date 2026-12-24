@@ -8,8 +8,21 @@ enum Browser {
     private static func targets() async -> [[String: Any]]? {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/json/list")!)
         request.timeoutInterval = 2
-        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        guard let (data, response) = try? await URLSession.shared
+                .data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              // Something else squatting on 9222 could answer with a
+              // megabyte of JSON; a target list is a few KB.
+              data.count <= 262_144 else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+    }
+
+    /// The socket must be our own Chrome's debug port: a squatter on
+    /// 9222 handing back ws://elsewhere would receive every eval.
+    static func isLocalCDP(_ url: URL) -> Bool {
+        url.scheme == "ws" && url.port == port
+            && ["127.0.0.1", "localhost", "::1"].contains(url.host ?? "")
+            && url.user == nil && url.password == nil
     }
 
     private static func launch() {
@@ -40,7 +53,8 @@ enum Browser {
 
         private func socketURL() async throws -> URL {
             if let cached = cachedWS, Date().timeIntervalSince(cached.at) < 4,
-               let url = URL(string: cached.url) {
+               let url = URL(string: cached.url),
+               Browser.isLocalCDP(url) {
                 return url
             }
             // 200 attempts x 2 s target timeouts could stall a
@@ -53,7 +67,8 @@ enum Browser {
                     !(($0["url"] as? String) ?? "").hasPrefix("devtools:") &&
                     !(($0["url"] as? String) ?? "").hasPrefix("chrome")
                 }),
-                   let ws = page["webSocketDebuggerUrl"] as? String, let url = URL(string: ws) {
+                   let ws = page["webSocketDebuggerUrl"] as? String,
+                   let url = URL(string: ws), Browser.isLocalCDP(url) {
                     cachedWS = (ws, Date())
                     return url
                 }
@@ -73,7 +88,11 @@ enum Browser {
             catch {
                 // Retry only a stale socket that failed before sending:
                 // re-running a click that already landed could toggle it off.
-                if sent { task = nil; cachedWS = nil; throw ActionError("Browser connection lost") }
+                if sent {
+                    task?.cancel(with: .goingAway, reason: nil)
+                    task = nil; cachedWS = nil
+                    throw ActionError("Browser connection lost")
+                }
                 task?.cancel(with: .goingAway, reason: nil)
                 task = nil
                 cachedWS = nil
@@ -95,18 +114,44 @@ enum Browser {
             sent = true
             try await task!.send(.string(String(decoding: data, as: UTF8.self)))
             for _ in 0..<50 {
-                let message = try await task!.receive()
+                // No receive timeout: a page whose promise never
+                // resolves parked the tool (and every later browser
+                // call behind busy) forever.
+                let message = try await Self.receive(task!)
                 guard case .string(let text) = message,
                       let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
                       (json["id"] as? Int) == id else { continue }
                 // A protocol error has no result: it used to return "done".
                 if json["error"] != nil { throw ActionError("Browser error — browser_read to see the page") }
                 let result = (json["result"] as? [String: Any])?["result"] as? [String: Any]
-                if let value = result?["value"] as? String { return value }
-                if let desc = result?["description"] as? String { throw ActionError(desc) }
+                if let value = result?["value"] as? String {
+                    return String(value.prefix(20_000))
+                }
+                if let desc = result?["description"] as? String {
+                    throw ActionError(String(desc.prefix(500)))
+                }
                 return "done"
             }
             throw ActionError("Browser did not answer")
+        }
+
+        private static func receive(
+            _ task: URLSessionWebSocketTask
+        ) async throws -> URLSessionWebSocketTask.Message {
+            try await withThrowingTaskGroup(
+                of: URLSessionWebSocketTask.Message.self
+            ) { group in
+                group.addTask { try await task.receive() }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                    throw ActionError("Browser did not answer")
+                }
+                defer { group.cancelAll() }
+                guard let message = try await group.next() else {
+                    throw ActionError("Browser did not answer")
+                }
+                return message
+            }
         }
     }
     private static let connection = Connection()
@@ -169,6 +214,8 @@ enum Browser {
     }
 
     static func webURL(_ text: String) -> String? {
+        // No real URL is longer; the regexes ran over a pasted book.
+        guard text.utf8.count <= 4096 else { return nil }
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Copied from chat/markdown: "<example.com>" / "(example.com)"
         // is the URL inside the wrapping (JS parity); a trailing
@@ -367,6 +414,7 @@ enum Browser {
     }
 
     private static var lastWarm = Date.distantPast
+    private static let warmLock = NSLock()
     private static var lastRead: (url: String, labels: [String])?
     private static let readLock = NSLock()
 
@@ -374,8 +422,13 @@ enum Browser {
     /// the user is still naming a site, so browser_open/read does not
     /// pay connect + target-list on the command. Throttled, fail-soft.
     static func warm() {
-        guard Date().timeIntervalSince(lastWarm) > 5 else { return }
-        lastWarm = Date()
+        // Called from speech partials off the main actor; the
+        // throttle stamp was an unsynchronised static.
+        warmLock.lock()
+        let due = Date().timeIntervalSince(lastWarm) > 5
+        if due { lastWarm = Date() }
+        warmLock.unlock()
+        guard due else { return }
         Task { _ = try? await eval("location.href") }
     }
 

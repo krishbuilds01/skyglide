@@ -942,11 +942,15 @@ enum Schedules {
     static func due(now: Date = Date()) -> [Entry] {
         var fired: [Entry] = []
         var kept: [Entry] = []
+        var droppedInvalid = false
         for var entry in load() {
             // Parsed once: due() used to parse every spec twice,
             // once to validate and again to reschedule.
             guard let next = isoFormatter.date(from: entry.nextAt),
-                  let parsed = parse(entry.spec) else { continue }
+                  let parsed = parse(entry.spec) else {
+                droppedInvalid = true
+                continue
+            }
             if next > now {
                 kept.append(entry)
                 continue
@@ -965,7 +969,9 @@ enum Schedules {
                 }
             }
         }
-        if !fired.isEmpty { save(kept) }
+        // Save also when invalid entries were dropped, or due()
+        // re-parsed and re-dropped them every 30 s forever.
+        if !fired.isEmpty || droppedInvalid { save(kept) }
         return fired
     }
 }

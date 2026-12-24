@@ -22,7 +22,14 @@ struct Glass: NSViewRepresentable {
         return blur
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) {
+        // Radius changes were ignored after first render.
+        if view.className == "NSGlassEffectView" {
+            view.setValue(cornerRadius, forKey: "cornerRadius")
+        } else {
+            view.layer?.cornerRadius = cornerRadius
+        }
+    }
 }
 
 /// The panel that drops down from the menu bar icon.
@@ -48,12 +55,19 @@ final class MenuPanel {
         // shrink without moving the window. Clicks on the empty part go to what is behind.
         let host = NSHostingView(rootView: view.fixedSize().padding(Self.margin).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         // Measure before switching sizing off; after that the fitting size is zero.
-        let width = host.fittingSize.width, visible = screen.visibleFrame
+        let fitted = host.fittingSize.width
+        let visible = screen.visibleFrame
+        // Zero/NaN fitting width or a short display made a negative
+        // content rect: invisible, unclosable panel.
+        let width = min(max(fitted.isFinite ? fitted : 388, 200),
+                        max(visible.width, 200))
         host.sizingOptions = []
-        let x = min(max(anchor.midX - width / 2, visible.minX + 8 - Self.margin), visible.maxX - width - 8 + Self.margin)
+        let x = min(max(anchor.midX - width / 2, visible.minX + 8 - Self.margin),
+                    max(visible.minX + 8 - Self.margin,
+                        visible.maxX - width - 8 + Self.margin))
         // With a hidden menu bar, as in full screen, the icon reports a place off screen.
         let top = anchor.minY > visible.midY ? min(anchor.minY, screen.frame.maxY) : visible.maxY
-        let height = min(640, top - visible.minY)
+        let height = max(min(640, top - visible.minY), 120)
         let window = Window(contentRect: CGRect(x: x, y: top - height - 6 + Self.margin, width: width, height: height),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = host
@@ -115,7 +129,6 @@ struct PanelView: View {
     @State private var voice = Settings.voice
     @State private var showsVoices = false
     @State private var previewing: Voice?
-    @State private var loadingVoice: Voice?
     @State private var cursorColor = Settings.cursorColor
     @State private var speedMode = Settings.speedMode
     @State private var brain = Settings.brain
@@ -291,8 +304,18 @@ struct PanelView: View {
         .onChange(of: cursorColor) { Settings.cursorColor = cursorColor; agent.cursorColorChanged() }
         .onChange(of: speedMode) { Settings.speedMode = speedMode }
         .onChange(of: brain) { Settings.brain = brain }
-        .onChange(of: localURL) { Settings.localURL = localURL }
-        .onChange(of: localModel) { Settings.localModel = localModel }
+        .onChange(of: localURL) {
+            if localURL.count > 300 {
+                localURL = String(localURL.prefix(300))
+            }
+            Settings.localURL = localURL
+        }
+        .onChange(of: localModel) {
+            if localModel.count > 120 {
+                localModel = String(localModel.prefix(120))
+            }
+            Settings.localModel = localModel
+        }
         .onChange(of: shareStats) { Counter.setEnabled(shareStats) }
         .onChange(of: echoCancelling) { Settings.echoCancellation = echoCancelling }
         .onChange(of: wakeWord) {
@@ -329,7 +352,12 @@ struct PanelView: View {
             // Modifier-only presses keep waiting for the real key.
             if (54...63).contains(event.keyCode) { return nil }
             let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
-            guard !flags.isEmpty, event.keyCode != 53 else {
+            // F-keys work bare; shift-only would fire on every capital.
+            let bareFunctionKey = flags.isEmpty
+                && Self.functionKeyCodes.contains(event.keyCode)
+            guard bareFunctionKey
+                || (!flags.isEmpty && flags != [.shift]),
+                  event.keyCode != 53 else {
                 stopRecording()
                 return nil
             }
@@ -346,6 +374,10 @@ struct PanelView: View {
             return nil
         }
     }
+
+    private static let functionKeyCodes: Set<UInt16> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
+    ]
 
     /// Arrows and F-keys report private-use characters; name them.
     private static func keyName(_ event: NSEvent) -> String {
@@ -478,7 +510,15 @@ struct PanelView: View {
                         if previews.isCached(option) {
                             Button {
                                 previewing = option
-                                Task { await VoicePreview.play(option); previewing = nil }
+                                Task {
+                                    await VoicePreview.play(option)
+                                    // Only clear our own preview: a
+                                    // slower earlier tap cleared the
+                                    // spinner of the voice now playing.
+                                    if previewing == option {
+                                        previewing = nil
+                                    }
+                                }
                             } label: {
                                 Image(systemName: previewing == option ? "speaker.wave.2.fill" : "play.circle.fill")
                                     .font(.system(size: 16))
