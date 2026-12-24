@@ -112,7 +112,7 @@ async function captureBefore(name, a) {
     if (name === 'save_routine' && a.name) {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
+      return { routineSteps: all[String(a.name).trim().toLowerCase()] ?? null };
     }
     if (name === 'type' && !a.clear_first && !WAYLAND) {
       const win = await xdo(['getactivewindow']);
@@ -122,6 +122,11 @@ async function captureBefore(name, a) {
       // Read the field we are about to replace: select-all + copy, then put
       // the user's clipboard back. The type tool re-selects before typing.
       const saved = clipboard.readText();
+      // Sentinel: if copy fails (no selection), clipboard still holds the
+      // sentinel, not the user's old clipboard — undo must not paste that
+      // into the field as if it were the replaced text.
+      const sentinel = ' skyglide-capture-' + Date.now();
+      clipboard.writeText(sentinel);
       if (WAYLAND) {
         // xdotool cannot read the field here; ydotool keys can.
         const seq = [];
@@ -143,7 +148,7 @@ async function captureBefore(name, a) {
       }
       const fieldText = clipboard.readText();
       clipboard.writeText(saved);
-      return { fieldText };
+      return fieldText === sentinel ? {} : { fieldText };
     }
   } catch {}
   return {};
@@ -209,7 +214,7 @@ async function tool(name, a) {
     let all = {};
     try { all = JSON.parse(fs.readFileSync(
       path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8')); } catch {}
-    if (!all[String(a.name || '').toLowerCase()])
+    if (!all[String(a.name || '').trim().toLowerCase()])
       return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
     return schedules.add(a.name, a.spec);
   }
@@ -300,6 +305,8 @@ async function toolInner(name, a) {
   if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
       ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y))))
     return 'error: ' + name + ' x/y must be numbers (0-999)';
+  if (name === 'type' && !String(a.text ?? '') && !a.clear_first && !a.press_enter)
+    return 'error: type needs text';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   const d = activeDisplay().bounds;
@@ -351,7 +358,7 @@ async function toolInner(name, a) {
       return ok(await xdo(args), 'typed');
     }
     case 'hotkey': case 'press_key': {
-      const times = Math.min(50, Math.max(1, a.times || 1));
+      const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));
       if (WAYLAND) {
         const args = ydKeyArgs(a.keys || a.key);
         if (!args) return 'error: unknown key in "' + (a.keys || a.key) + '"';
@@ -378,7 +385,11 @@ async function toolInner(name, a) {
       const name = String(a.name || '').trim();
       if (!name) return 'error: no app name given';
       // "Firefox" is how people say it; the binary is lowercase firefox.
-      for (const bin of [name, name.toLowerCase()]) {
+      // Spoken names for common apps map to their binary, like Windows.
+      const alias = { 'google chrome': 'google-chrome', chrome: 'google-chrome',
+        'visual studio code': 'code', vscode: 'code', 'file explorer': 'nautilus',
+        files: 'nautilus', terminal: 'gnome-terminal' }[name.toLowerCase()];
+      for (const bin of [alias, name, name.toLowerCase()].filter(Boolean)) {
         const inPath = await run('sh', ['-c', 'command -v -- "$1"', 'sh', bin]);
         if (inPath && !inPath.startsWith('error:')) {
           spawn(bin, [], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
@@ -390,10 +401,8 @@ async function toolInner(name, a) {
       return 'error: no app "' + name + '" found — use its binary or .desktop name (e.g. firefox, org.gnome.Nautilus)';
     }
     case 'navigate': {
-      if (!String(a.url || '').trim()) return 'error: navigate needs a url';
-      if (/^[a-z][a-z0-9+.-]*:/i.test(a.url) && !/^https?:\/\//i.test(a.url)) return 'error: only http and https links can be opened';
-      const url = /^https?:\/\//i.test(a.url) ? a.url : 'https://' + a.url;
-      if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
+      const url = perf.webUrl(a.url);
+      if (!url) return 'error: only http and https links can be opened';
       shell.openExternal(url);
       return 'opening ' + url;
     }
@@ -421,7 +430,7 @@ async function toolInner(name, a) {
       const key = String(a.key || '');
       if (!['volume_up','volume_down','mute','play_pause','next_track','previous_track','brightness_up','brightness_down'].includes(key))
         return 'error: unknown system key "' + a.key + '"';
-      const times = Math.min(16, Math.max(1, a.times || 1));
+      const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));
       return ok(WAYLAND ? await ydSeq(Array.from({ length: times }, () => ydKeyArgs(key)))
         : await xdo(['key', '--repeat', String(times), '--delay', '30', keyCombo(key)]),
         'pressed ' + key);
@@ -452,7 +461,9 @@ async function toolInner(name, a) {
     case 'save_screenshot': return saveScreenshot(a);
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
-    case 'set_clipboard': clipboard.writeText(String(a.text ?? '')); return 'Copied';
+    case 'set_clipboard':
+      if (a.text == null) return 'error: set_clipboard needs text';
+      clipboard.writeText(String(a.text)); return 'Copied';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
     case 'save_routine': case 'get_routine': case 'list_routines': {
@@ -462,13 +473,14 @@ async function toolInner(name, a) {
         return 'error: routine needs a name';
       if (name === 'save_routine') {
         if (!String(a.steps || '').trim()) return 'error: routine needs steps';
-        all[a.name.toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
+        all[String(a.name).trim().toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
-      if (all[a.name.toLowerCase()]) return all[a.name.toLowerCase()];
-      const q = new Set(String(a.name).toLowerCase().split(/[^a-z]+/).filter(Boolean));
+      const key = String(a.name).trim().toLowerCase();
+      if (all[key]) return all[key];
+      const q = new Set(String(a.name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
       let best = null, bestScore = 0;
       for (const [key, value] of Object.entries(all)) {
-        const words = new Set((key + ' ' + value).toLowerCase().split(/[^a-z]+/).filter(Boolean));
+        const words = new Set((key + ' ' + value).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
         const score = [...q].filter((w) => words.has(w)).length / Math.max(1, q.size);
         if (score > bestScore) { bestScore = score; best = [key, value]; }
       }
@@ -476,7 +488,7 @@ async function toolInner(name, a) {
         ? `Closest saved routine '${best[0]}': ${best[1]}`
         : 'No routine named ' + a.name + '. Saved: ' + Object.keys(all).join(', ');
     }
-    case 'wait': await sleep(Math.min(10, Math.max(0.5, a.seconds || 1)) * 1000); return 'waited';
+    case 'wait': await sleep(Math.min(10, Math.max(0.5, Number(a.seconds) || 1)) * 1000); return 'waited';
     case 'list_files': return filesMod ? filesMod.list(a.path) : 'error: file tools unavailable';
     case 'find_files': return filesMod ? filesMod.find(a.name, a.path) : 'error: file tools unavailable';
     case 'move_file': return filesMod ? filesMod.move(a.from, a.to) : 'error: file tools unavailable';
@@ -513,13 +525,12 @@ async function browser(name, a) {
   if (name === 'browser_click' && !String(a.label || '').trim())
     return 'error: browser_click needs a label'; // empty matched first icon
   if (name === 'browser_open') {
-    if (!String(a.url || '').trim()) return 'error: browser_open needs a url';
-    if (/^[a-z][a-z0-9+.-]*:/i.test(a.url || '') && !/^https?:\/\//i.test(a.url || ''))
-      return 'error: only http and https links can be opened';
-    const url = /^https?:\/\//i.test(a.url || '') ? a.url : 'https://' + a.url;
-    if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
+    const url = perf.webUrl(a.url);
+    if (!url) return 'error: only http and https links can be opened';
     a = { ...a, url };
   }
+  if (name === 'browser_type' && a.text == null)
+    return 'error: browser_type needs text';
   const list = async () => { try {
     return await (await fetch('http://127.0.0.1:9222/json/list',
       { signal: AbortSignal.timeout(2000) })).json();
@@ -568,8 +579,8 @@ async function browser(name, a) {
     // Wait for the URL to actually change (the old poll saw the previous
     // page 'complete' and returned it); same-URL reloads finish by grace.
     for (let i = 0; i < 80; i++) {
-      await sleep(50);
       if (perf.pageReady(await runJs(perf.pageStateJs), beforeUrl, i)) break;
+      await sleep(50);
     }
     return runJs(perf.browserReadJs(3000));
   }
@@ -578,8 +589,8 @@ async function browser(name, a) {
       return result + '\n' + perf.retryHint('browser_click', 'error');
     if (String(result).includes('(navigating)')) {
       for (let i = 0; i < 80; i++) {
-        await sleep(50);
         if (perf.pageReady(await runJs(perf.pageStateJs), beforeUrl, i)) break;
+        await sleep(50);
       }
       return result + '\n' + await runJs(perf.browserReadJs(800));
     }
@@ -679,10 +690,11 @@ async function observe(opts = {}) {
       : 'Screen unchanged since the last picture.' };
   }
   let text = pic?.note || '';
-  // Icons were parsed from the (possibly cropped) picture: remap to
-  // full-screen coords, and drop ones sitting on a known AT-SPI control.
-  const icons = perf.remapIcons(
-    perf.cleanControls(await omniElements(pic?.shot)), pic?.crop);
+  // Rich exact AT-SPI controls already skip the picture below; paying an
+  // OmniParser round-trip (1.5s when absent) for icons nobody will read
+  // was pure wait. Windows already gates this on sparse controls.
+  const icons = (!opts.force && !opts.shot && atspi.length >= 6) ? []
+    : perf.remapIcons(perf.cleanControls(await omniElements(pic?.shot)), pic?.crop);
   const named = perf.mergeIcons(atspi, icons);
   if (named.length) {
     controlCache = new Map(named.map((c, i) =>

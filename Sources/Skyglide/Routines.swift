@@ -19,7 +19,7 @@ enum Routines {
         guard !steps.trimmingCharacters(in: .whitespaces).isEmpty else {
             return "error: routine needs steps"
         }
-        var all = load(); all[name.lowercased()] = steps
+        var all = load(); all[name.trimmingCharacters(in: .whitespaces).lowercased()] = steps
         if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file) }
         return "saved: \(name)"
     }
@@ -28,7 +28,7 @@ enum Routines {
             return "error: routine needs a name"
         }
         let all = load()
-        if let exact = all[name.lowercased()] { return exact }
+        if let exact = all[name.trimmingCharacters(in: .whitespaces).lowercased()] { return exact }
         // Smart memory: find the routine by meaning, not exact name, using
         // Apple's on-device sentence embeddings. "that morning thing I
         // taught you" finds "morning setup" without the exact words.
@@ -63,13 +63,14 @@ enum Routines {
     }
     /// Current steps for a routine, for history/undo capture.
     static func peek(_ name: String) -> String? {
-        load()[name.lowercased()]
+        load()[name.trimmingCharacters(in: .whitespaces).lowercased()]
     }
 
     /// Put a routine back to earlier steps (nil deletes it), for undo.
     static func restore(_ name: String, steps: String?) {
         var all = load()
-        if let steps { all[name.lowercased()] = steps } else { all[name.lowercased()] = nil }
+        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        if let steps { all[key] = steps } else { all[key] = nil }
         if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file) }
     }
 

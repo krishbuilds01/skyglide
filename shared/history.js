@@ -19,13 +19,19 @@ function inverseFor(name, a, before) {
     case 'set_clipboard':
       return before.clipboard == null ? null : { kind: 'clipboard', text: before.clipboard };
     case 'save_routine':
-      return a.name ? { kind: 'routine', name: String(a.name).toLowerCase(),
+      return a.name ? { kind: 'routine', name: String(a.name).trim().toLowerCase(),
         steps: before.routineSteps ?? null } : null;
-    case 'type':
+    case 'type': {
       if (a.clear_first)
         return before.fieldText == null ? null : { kind: 'restore_text', text: before.fieldText };
-      return { kind: 'backspace', window: before.window || null,
-        count: String(a.text ?? '').length + (a.press_enter ? 1 : 0) };
+      // Backspace deletes graphemes, not UTF-16 units: "👨‍👩‍👧" is 8 units
+      // but 1 backspace. Counting units deleted text before the typing.
+      const text = String(a.text ?? '');
+      const count = (typeof Intl !== 'undefined' && Intl.Segmenter
+        ? [...new Intl.Segmenter().segment(text)].length
+        : [...text].length) + (a.press_enter ? 1 : 0);
+      return { kind: 'backspace', window: before.window || null, count };
+    }
     case 'move_file':
       return before.movedTo ? { kind: 'move_back', from: before.movedTo, to: String(a.from || '') } : null;
     case 'trash_file':
@@ -72,7 +78,10 @@ function createHistory(file) {
   return {
     // Log one finished call. Failed calls (error: ...) are not history.
     record(name, a, result, before) {
-      if (SKIP.has(name) || String(result).startsWith('error:')) return null;
+      // Failed/cancelled steps are not history (and carry no undo).
+      const r = String(result ?? '');
+      if (SKIP.has(name) || r.startsWith('error:') || r === 'cancelled' ||
+          /^(not found|ambiguous|no field|partial:)/.test(r)) return null;
       const entry = {
         at: new Date().toISOString(),
         tool: name,
@@ -85,7 +94,8 @@ function createHistory(file) {
       return entry;
     },
     list(n) {
-      const rows = entries.slice(-(n || 20)).reverse();
+      const count = Math.min(100, Math.max(1, Math.round(Number(n)) || 20));
+      const rows = entries.slice(-count).reverse();
       if (!rows.length) return 'No actions yet this session';
       return rows.map((e) =>
         `${e.at.slice(11, 19)} ${e.summary}${e.undo ? ' (undoable)' : ''}`).join('\n');

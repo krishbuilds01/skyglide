@@ -15,7 +15,7 @@ function expand(p) {
 }
 
 function list(dir) {
-  const root = expand(dir);
+  const root = expand(dir || '~');
   let names;
   try { names = fs.readdirSync(root); }
   catch (e) { return 'error: cannot list ' + root + ' (' + e.code + ')'; }
@@ -33,13 +33,18 @@ function find(name, dir) {
   const root = expand(dir || '~');
   const needle = String(name || '').toLowerCase();
   if (!needle) return 'error: find needs a name';
+  if (!fs.existsSync(root)) return 'error: no such folder ' + root;
   const hits = [];
+  let seen = 0, capped = false;
   const walk = (current, depth) => {
+    // A whole-home scan with no visit cap froze the app (sync walk).
     if (hits.length >= 50 || depth > 8) return;
+    if (seen > 20000) { capped = true; return; }
     let entries;
     try { entries = fs.readdirSync(current, { withFileTypes: true }); }
     catch { return; }
     for (const entry of entries) {
+      seen++;
       if (entry.name.startsWith('.')) continue;
       const full = path.join(current, entry.name);
       if (entry.name.toLowerCase().includes(needle)) hits.push(full);
@@ -48,14 +53,18 @@ function find(name, dir) {
     }
   };
   walk(root, 0);
-  return hits.length ? hits.join('\n')
-    : `Nothing matching "${name}" under ${root}`;
+  const note = capped ? '\n(search stopped after 20000 entries — narrow the folder)' : '';
+  return (hits.length ? hits.join('\n')
+    : `Nothing matching "${name}" under ${root}`) + note;
 }
 
 function move(from, to) {
   const src = expand(from);
   let dest = expand(to);
   if (!src || !dest) return 'error: move needs from and to';
+  if (!fs.existsSync(src)) return 'error: no such file ' + src;
+  if (!fs.existsSync(path.dirname(path.resolve(dest))))
+    return 'error: destination folder does not exist: ' + path.dirname(dest);
   try {
     if (fs.existsSync(dest) && fs.statSync(dest).isDirectory())
       dest = path.join(dest, path.basename(src));
@@ -77,6 +86,9 @@ function move(from, to) {
 function makeFolder(dir) {
   const target = expand(dir);
   if (!target) return 'error: make_folder needs a path';
+  // Existing folder reported "Created" and history made it undoable —
+  // undo would delete a folder the user already had.
+  if (fs.existsSync(target)) return 'error: ' + target + ' already exists';
   try {
     fs.mkdirSync(target, { recursive: true });
     return 'Created ' + target;
@@ -87,8 +99,9 @@ function makeFolder(dir) {
 // path, so the desktop Trash UI can restore it too. Returns the
 // destination in the result text for history/undo, like Mac.
 function trash(file, trashHome) {
-  const src = expand(file);
-  if (!src || !fs.existsSync(src)) return 'error: no such file ' + src;
+  if (!expand(file)) return 'error: trash needs a path';
+  const src = path.resolve(expand(file));
+  if (!fs.existsSync(src)) return 'error: no such file ' + src;
   const home = trashHome || path.join(os.homedir(), '.local', 'share', 'Trash');
   const filesDir = path.join(home, 'files');
   const infoDir = path.join(home, 'info');
@@ -102,7 +115,7 @@ function trash(file, trashHome) {
         path.basename(src, ext) + ' ' + i + ext);
     }
     fs.writeFileSync(path.join(infoDir, path.basename(dest) + '.trashinfo'),
-      '[Trash Info]\nPath=' + encodeURI(src) + '\n' +
+      '[Trash Info]\nPath=' + src.split('/').map(encodeURIComponent).join('/') + '\n' +
       'DeletionDate=' + new Date().toISOString().slice(0, 19) + '\n');
     const moved = move(src, dest);
     if (moved.startsWith('error:')) return moved;
@@ -112,9 +125,19 @@ function trash(file, trashHome) {
 
 function read(file) {
   const target = expand(file);
+  if (!target) return 'error: read_file needs a path';
   try {
-    return fs.readFileSync(target, 'utf8').slice(0, 8000);
-  } catch (e) { return 'error: cannot read ' + target + ' (' + e.code + ')'; }
+    if (fs.statSync(target).isDirectory())
+      return 'error: ' + target + ' is a folder — list_files it';
+    // Read only the head: a 2GB file used to be loaded whole to slice 8k.
+    const fd = fs.openSync(target, 'r');
+    const buf = Buffer.alloc(32000);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    const head = buf.subarray(0, n);
+    if (head.includes(0)) return 'error: ' + target + ' looks binary, not text';
+    return head.toString('utf8').slice(0, 8000);
+  } catch (e) { return 'error: cannot read ' + target + ' (' + (e.code || e.message) + ')'; }
 }
 
 module.exports = { expand, list, find, move, makeFolder, trash, read };

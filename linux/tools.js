@@ -71,7 +71,8 @@ function regions(layout, wa) {
 function parseLocalReply(text) {
   // Prose may contain braces before/after the JSON; try each '{' as the
   // start until one parses as an object with say/tools/done.
-  const str = String(text || '');
+  // Cap the brace scan: it is quadratic on long prose with many braces.
+  const str = String(text || '').slice(0, 65536);
   let j = null;
   for (let start = str.indexOf('{'); start >= 0 && !j; start = str.indexOf('{', start + 1)) {
     for (let end = str.lastIndexOf('}'); end > start; end = str.lastIndexOf('}', end - 1)) {

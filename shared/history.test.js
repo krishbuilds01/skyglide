@@ -73,3 +73,16 @@ test('failed undo keeps the entry for retry; cap holds', async () => {
   assert.equal(await h.undoLast(async () => 'done'), 'undid: typed 3 chars');
   fs.rmSync(file, { force: true });
 });
+
+test('emoji undo counts graphemes; cancelled steps are not history', () => {
+  assert.equal(inverseFor('type', { text: 'a👨‍👩‍👧b' }, {}).count, 3);
+  const file = tmpFile();
+  const h = createHistory(file);
+  h.record('confirm', { message: 'send?' }, 'cancelled', {});
+  h.record('browser_click', { label: 'Like' }, 'not found: Like', {});
+  assert.equal(h.entries.length, 0);
+  h.record('click', { x: 1, y: 1 }, 'clicked', {});
+  assert.equal(h.list(-5).split('\n').length, 1); // clamped, not slice(5)
+  assert.equal(h.list(0).split('\n').length, 1);
+  fs.rmSync(file, { force: true });
+});

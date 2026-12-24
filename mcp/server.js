@@ -90,9 +90,13 @@ async function callTool(name, args) {
       return { content };
     }
     case 'click': {
-      if (a.x == null || a.y == null) throw new Error('click needs x and y (0-999)');
-      const clicks = Math.min(3, Math.max(1, Math.round(a.clicks || 1)));
-      const button = ['left', 'right', 'middle'].includes(a.button) ? a.button : 'left';
+      // NaN used to clamp to 0,0 and click the corner.
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y))
+        throw new Error('click needs x and y (0-999)');
+      const clicks = Math.min(3, Math.max(1, Math.round(Number(a.clicks)) || 1));
+      if (a.button != null && !['left', 'right', 'middle'].includes(a.button))
+        throw new Error('button must be left, right or middle');
+      const button = a.button || 'left';
       return text(await driver.click(clamp999(a.x), clamp999(a.y), button, clicks));
     }
     case 'type': {
@@ -102,8 +106,11 @@ async function callTool(name, args) {
       return text(await driver.type(t, !!a.press_enter));
     }
     case 'scroll': {
-      const direction = ['up', 'down', 'left', 'right'].includes(a.direction)
-        ? a.direction : 'down';
+      if ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y)))
+        throw new Error('scroll x/y must be numbers (0-999)');
+      if (a.direction != null && !['up', 'down', 'left', 'right'].includes(a.direction))
+        throw new Error('direction must be up, down, left or right');
+      const direction = a.direction || 'down';
       return text(await driver.scroll(
         clamp999(a.x ?? 500), clamp999(a.y ?? 500), direction, a.amount));
     }
@@ -150,12 +157,15 @@ async function handle(msg) {
 
 if (require.main === module) {
   const rl = readline.createInterface({ input: process.stdin });
-  rl.on('line', async (line) => {
+  let queue = Promise.resolve();
+  rl.on('line', (line) => {
     if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    const out = await handle(msg);
-    if (out) process.stdout.write(JSON.stringify(out) + '\n');
+    queue = queue.then(async () => {
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      const out = await handle(msg);
+      if (out) process.stdout.write(JSON.stringify(out) + '\n');
+    }).catch(() => {});
   });
 }
 

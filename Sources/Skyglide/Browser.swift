@@ -8,8 +8,9 @@ enum Browser {
     // /json/list was fetched on every eval; cache the page socket 4s.
     private static var cachedWS: (url: String, at: Date)?
     private static func targets() async -> [[String: Any]]? {
-        let url = URL(string: "http://127.0.0.1:\(port)/json/list")!
-        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/json/list")!)
+        request.timeoutInterval = 2
+        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
     }
 
@@ -29,14 +30,14 @@ enum Browser {
            let url = URL(string: cached.url) {
             return url
         }
-        for attempt in 0..<40 {
+        for attempt in 0..<100 {
             if let page = await targets()?.first(where: { ($0["type"] as? String) == "page" }),
                let ws = page["webSocketDebuggerUrl"] as? String, let url = URL(string: ws) {
                 cachedWS = (ws, Date())
                 return url
             }
             if attempt == 0 { launch() }
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
         throw ActionError("Chrome did not open. Is Google Chrome installed?")
     }
@@ -141,9 +142,11 @@ enum Browser {
         // Wait for the URL to actually change: polling readyState alone saw
         // the previous page 'complete' and returned it (Linux/Windows race).
         for poll in 0..<80 {
-            try await Task.sleep(nanoseconds: 50_000_000)
-            guard let state = try? await eval(pageStateJs) else { continue }
+            guard let state = try? await eval(pageStateJs) else {
+                try await Task.sleep(nanoseconds: 50_000_000); continue
+            }
             if pageReady(state, before: before, poll: poll) { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
         return try await read()
     }
@@ -152,11 +155,13 @@ enum Browser {
         try await eval("""
         (() => {
           const els = [...document.querySelectorAll('a,button,input,textarea,select,[role=button]')]
-            .filter(e => e.offsetParent !== null)
-            .map(e => (e.innerText || e.value || e.getAttribute('aria-label') || e.placeholder || '').trim().slice(0,60))
+            .filter(e => e.offsetParent !== null && e.type !== 'password')
+            .map(e => (e.innerText || e.getAttribute('aria-label') || e.placeholder ||
+              (e.type === 'submit' || e.type === 'button' ? e.value : '') || '').trim().slice(0,60))
             .filter(Boolean).slice(0, 80);
           return document.title + ' | ' + location.href + '\\n' +
-            document.body.innerText.slice(0, 3000) + '\\nClickable: ' + [...new Set(els)].join(' | ');
+            (document.body ? document.body.innerText.slice(0, 3000) : '') +
+            '\\nClickable: ' + [...new Set(els)].join(' | ');
         })()
         """)
     }
@@ -184,13 +189,14 @@ enum Browser {
     if((' '+c).includes(' '+w))return 72-p;
     const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
-    .filter(vis).map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
+    .map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
         .filter(Boolean).map(norm);
-      const r=e.getBoundingClientRect();
-      return{e,n:names[0]||'',s:Math.max(0,...names.map(score)),
-        v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
+      const best=names.map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
+      return{e,n:best[1],s:best[0]};})
+    .filter(o=>o.s>=42&&vis(o.e))
+    .map(o=>{const r=o.e.getBoundingClientRect();
+      return{...o,v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
         cx:r.left+r.width/2,cy:r.top+r.height/2,a:r.width*r.height};})
-    .filter(o=>o.s>=42)
     .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+\#(quoted(label));
   if(els[1]&&els[1].s>=els[0].s-2&&!els[0].v&&!els[1].v&&
@@ -201,13 +207,15 @@ enum Browser {
   const before=location.href;
   let mutated=false,lastMut=0;
   const obs=new MutationObserver(()=>{mutated=true;lastMut=Date.now();});
-  obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+  if(document.body)obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
   h.focus&&h.focus();h.click();
   if(h.hasAttribute('download')||h.target==='_blank'||
-      /\.(pdf|zip|txt|csv|docx?|xlsx?|png|jpe?g|mp[34]|exe|dmg|deb)(\?|$)/i.test(href))
-    return 'clicked '+els[0].n+(h.target==='_blank'?' (new tab)':' (download)');
-  if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:'))
-    return 'clicked '+els[0].n+' (navigating)';
+      /\.(pdf|zip|txt|csv|docx?|xlsx?|png|jpe?g|mp[34]|exe|dmg|deb)(\?|$)/i.test(href)){
+    obs.disconnect();
+    return 'clicked '+els[0].n+(h.target==='_blank'?' (new tab)':' (download)');}
+  if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:')){
+    obs.disconnect();
+    return 'clicked '+els[0].n+' (navigating)';}
   // Wait for change + 35ms quiet; while the button is disabled / page is
   // aria-busy (async post in flight) keep waiting so the verify text below
   // shows the result, not the spinner. Caps keep a hung page from hanging us.
@@ -224,16 +232,18 @@ enum Browser {
   const pressed=h.getAttribute('aria-pressed')??h.getAttribute('aria-checked');
   return 'clicked '+els[0].n+(pressed!=null?' (pressed='+pressed+')':'')+
     (did?'':' (no page change seen)')+'\n'+document.title+' | '+location.href+
-    '\n'+document.body.innerText.slice(0,600);})()
+    '\n'+(document.body?document.body.innerText.slice(0,600):'');})()
 """#)
         if result.hasPrefix("not found") || result.hasPrefix("ambiguous") {
             return result + "\nbrowser_read to see the exact labels, then click the exact text or use the keyboard (Tab/Enter)."
         }
         if result.contains("(navigating)") {
             for poll in 0..<80 {
-                try await Task.sleep(nanoseconds: 50_000_000)
-                guard let state = try? await eval(pageStateJs) else { continue }
+                guard let state = try? await eval(pageStateJs) else {
+                    try await Task.sleep(nanoseconds: 50_000_000); continue
+                }
                 if pageReady(state, before: before, poll: poll) { break }
+                try await Task.sleep(nanoseconds: 50_000_000)
             }
             return result + "\n" + (try await read())
         }
@@ -254,9 +264,13 @@ enum Browser {
   if(w){const lab=e=>{const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]');
       return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
     const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
-      .filter(e=>(editable(e)||e.type==='password')&&vis(e)).map(e=>{const n=lab(e);
+      .filter(e=>editable(e)||e.type==='password').map(e=>{const n=lab(e);
         const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
-        return{e,s};}).filter(o=>o.s>=72).sort((a,b)=>b.s-a.s);
+        return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
+    if(scored[1]&&scored[1].s>=scored[0].s-2){
+      const r1=scored[0].e.getBoundingClientRect(),r2=scored[1].e.getBoundingClientRect();
+      if(Math.hypot(r1.left-r2.left,r1.top-r2.top)>80)
+        return 'ambiguous: two fields match "'+w+'" — click the right one first, then browser_type with no field';}
     f=scored.length?scored[0].e:null;
     if(f&&f.type==='password')
       return 'error: that is a password field — ask the user to type it themselves';

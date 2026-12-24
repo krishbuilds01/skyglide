@@ -47,6 +47,10 @@ enum Files {
     }
 
     static func makeFolder(_ path: String) throws -> String {
+        // Existing folder reported "Created" and became undoable.
+        guard !fm.fileExists(atPath: url(path).path) else {
+            throw ActionError("\(url(path).path) already exists")
+        }
         try fm.createDirectory(at: url(path), withIntermediateDirectories: true)
         return "Created \(url(path).path)"
     }
@@ -61,7 +65,13 @@ enum Files {
     }
 
     static func read(_ path: String) throws -> String {
-        let text = try String(contentsOf: url(path), encoding: .utf8)
+        // Head only: a huge file was loaded whole to take 8000 chars.
+        let handle = try FileHandle(forReadingFrom: url(path))
+        defer { try? handle.close() }
+        let data = handle.readData(ofLength: 32000)
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            throw ActionError("\(url(path).path) looks binary, not text")
+        }
         return String(text.prefix(8000))
     }
 }

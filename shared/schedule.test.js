@@ -60,3 +60,16 @@ test('store: add, list, due fires once, one-shot drops, cancel', () => {
   assert.equal(s2.list(), 'No routines scheduled');
   fs.rmSync(file, { force: true });
 });
+
+test('corrupt stored rows are dropped, never crash or fire', () => {
+  const file = path.join(os.tmpdir(), 'skyglide-sched-' + process.pid + '.json');
+  fs.writeFileSync(file, JSON.stringify({ entries: [
+    { name: 'bad-date', spec: 'daily 09:00', nextAt: 'garbage' },
+    { name: 'bad-spec', spec: 'whenever', nextAt: new Date().toISOString() },
+    { name: 'ok', spec: 'daily 09:00', nextAt: thu(9, 0).toISOString() },
+  ] }));
+  const s = createSchedules(file);
+  assert.deepEqual(s.entries.map((e) => e.name), ['ok']);
+  assert.deepEqual(s.due(thu(10, 0)).map((e) => e.name), ['ok']);
+  fs.rmSync(file, { force: true });
+});

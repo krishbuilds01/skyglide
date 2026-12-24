@@ -50,7 +50,7 @@ enum Schedules {
         func time(_ value: String) -> (Int, Int)? {
             let bits = value.split(separator: ":").map(String.init)
             guard bits.count == 2, let hour = Int(bits[0]),
-                  let minute = Int(bits[1]), hour <= 23, minute <= 59
+                  let minute = Int(bits[1]), (0...23).contains(hour), (0...59).contains(minute)
             else { return nil }
             return (hour, minute)
         }
@@ -120,7 +120,7 @@ enum Schedules {
             return "error: schedule format is \"daily 09:00\", \"weekdays 09:30\", " +
                 "\"weekly mon 18:00\", \"every 2h\" or \"in 30m\""
         }
-        let entry = Entry(name: name.lowercased(),
+        let entry = Entry(name: name.trimmingCharacters(in: .whitespaces).lowercased(),
                           spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),
                           nextAt: ISO8601DateFormatter().string(from: next))
         var entries = load().filter { $0.name != entry.name }
@@ -132,12 +132,13 @@ enum Schedules {
 
     static func cancel(name: String) -> String {
         let entries = load()
-        let kept = entries.filter { $0.name != name.lowercased() }
+        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        let kept = entries.filter { $0.name != key }
         guard kept.count != entries.count else {
             return "error: no schedule named \(name)"
         }
         save(kept)
-        return "cancelled schedule \"\(name.lowercased())\""
+        return "cancelled schedule \"\(key)\""
     }
 
     static func list() -> String {
@@ -155,8 +156,9 @@ enum Schedules {
         var fired: [Entry] = []
         var kept: [Entry] = []
         for var entry in load() {
-            let next = ISO8601DateFormatter().date(from: entry.nextAt)
-            if let next, next > now {
+            guard let next = ISO8601DateFormatter().date(from: entry.nextAt),
+                  parse(entry.spec) != nil else { continue }
+            if next > now {
                 kept.append(entry)
                 continue
             }

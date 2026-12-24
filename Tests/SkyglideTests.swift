@@ -471,6 +471,7 @@ import Testing
         #expect(Browser.webURL("file:///etc/passwd") == nil)
         #expect(Browser.webURL("data:text/html,hi") == nil)
         #expect(Browser.webURL("") == nil)
+        #expect(Browser.webURL("https://exa mple.com") == nil)
     }
 
     @Test func pageReadySameURLAndTextless() {
@@ -539,6 +540,7 @@ import Testing
         let fri10 = calendar.date(from: DateComponents(
             year: 2026, month: 12, day: 25, hour: 10))!
         #expect(Schedules.parse("daily 25:00") == nil)
+        #expect(Schedules.parse("daily -1:00") == nil)
         #expect(Schedules.parse("whenever") == nil)
         #expect(Schedules.parse("every 0m") == nil)
         let daily = Schedules.nextRun(Schedules.parse("daily 09:00")!, after: thu8)!

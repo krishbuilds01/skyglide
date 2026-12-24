@@ -175,3 +175,42 @@ test('browser JS: ambiguous duplicates and password fields refused', () => {
   assert.match(p.browserClickJs('Save'), /ambiguous: two/);
   assert.match(p.browserTypeJs('password', 'x'), /password field/);
 });
+
+test('toolFailed stops batches on cancelled/not-found/ambiguous', () => {
+  for (const r of ['cancelled', 'error: x', 'not found: Like',
+    'ambiguous: two "Save"', 'no field found', 'partial: tiled 1',
+    'No routine named x', 'Nothing matching "x"', 'overlay gone'])
+    assert.equal(p.toolFailed(r), true, r);
+  for (const r of ['clicked', 'approved', 'typed', 'tiled 4 window(s): quadrants',
+    'cancelled schedule "morning"', 'No routines scheduled', ''])
+    assert.equal(p.toolFailed(r), false, r);
+});
+
+test('webUrl parses for real, http(s) only', () => {
+  assert.equal(p.webUrl('example.com'), 'https://example.com');
+  assert.equal(p.webUrl('https://example.com/a?b=c'), 'https://example.com/a?b=c');
+  assert.equal(p.webUrl('http://127.0.0.1:8000/x'), 'http://127.0.0.1:8000/x');
+  for (const bad of ['javascript:alert(1)', 'file:///etc/passwd',
+    'https://exa mple.com', 'https://example.com/a b', '', '  ', null])
+    assert.equal(p.webUrl(bad), null, String(bad));
+});
+
+test('cdpTargetCache invalidate during fetch does not repopulate stale', async () => {
+  let n = 0;
+  const cache = p.cdpTargetCache(async () => {
+    const mine = ++n;
+    await new Promise((r) => setTimeout(r, 20));
+    return mine;
+  });
+  const first = cache.get();
+  cache.invalidate(); // Chrome restarted mid-fetch
+  assert.equal(await first, 1);
+  assert.equal(await cache.get(), 2); // stale 1 was not cached
+  assert.equal(await cache.get(), 2);
+});
+
+test('browser JS: ambiguous fields, observer cleanup, body guard', () => {
+  assert.match(p.browserTypeJs('email', 'a@b.c'), /ambiguous: two fields/);
+  assert.match(p.browserClickJs('Save'), /obs\.disconnect\(\); \/\/ early return/);
+  assert.match(p.browserReadJs(), /document\.body\?/);
+});

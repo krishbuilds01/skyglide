@@ -70,3 +70,18 @@ test('expand handles tilde', () => {
   assert.equal(files.expand('~/Downloads'), path.join(os.homedir(), 'Downloads'));
   assert.equal(files.expand('/tmp/x'), '/tmp/x');
 });
+
+test('existing folder, binary read, missing find root are honest errors', () => {
+  const dir = tmp();
+  assert.match(files.makeFolder(dir), /already exists/);
+  fs.writeFileSync(path.join(dir, 'bin.dat'), Buffer.from([0x89, 0x00, 0x01]));
+  assert.match(files.read(path.join(dir, 'bin.dat')), /binary/);
+  assert.match(files.read(dir), /is a folder/);
+  assert.match(files.find('x', path.join(dir, 'nope')), /^error: no such folder/);
+  assert.match(files.move(path.join(dir, 'ghost'), dir), /^error: no such file/);
+  assert.match(files.trash('', path.join(dir, 'Trash')), /^error:/);
+  // Big file: only the head is read, still returns first 8000 chars.
+  fs.writeFileSync(path.join(dir, 'big.txt'), 'a'.repeat(100000));
+  assert.equal(files.read(path.join(dir, 'big.txt')).length, 8000);
+  fs.rmSync(dir, { recursive: true });
+});

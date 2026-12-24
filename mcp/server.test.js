@@ -106,3 +106,12 @@ test('bad calls come back as tool errors, session survives', async () => {
     assert.deepEqual(ping.result, {});
   } finally { s.child.kill(); }
 });
+
+test('click/scroll guards: NaN and bad enums never act', async () => {
+  process.env.SKYGLIDE_MCP_FAKE = '1';
+  const { callTool } = require('./server');
+  await assert.rejects(callTool('click', { x: NaN, y: 5 }), /needs x and y/);
+  await assert.rejects(callTool('click', { x: 5, y: 5, button: 'side' }), /button/);
+  await assert.rejects(callTool('scroll', { direction: 'sideways' }), /direction/);
+  await assert.rejects(callTool('scroll', { x: 'left' }), /must be numbers/);
+});

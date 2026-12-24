@@ -185,18 +185,46 @@ function retryHint(name, outcome) {
 // CDP target list cache: /json/list was fetched on every browser tool call.
 // Cache a few seconds, invalidate on error so a restarted Chrome is found.
 function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
-  let at = -1e9, value = null, inflight = null;
+  let at = -1e9, value = null, inflight = null, gen = 0;
   return {
     async get() {
       if (value && now() - at < ttl) return value;
       // Concurrent callers share one /json/list fetch, not one each.
-      if (!inflight) inflight = fetchList()
-        .then((v) => { value = v; at = now(); return v; })
-        .finally(() => { inflight = null; });
+      if (!inflight) {
+        const mine = gen;
+        inflight = fetchList()
+          // Invalidate during a fetch (Chrome restarted) must not let the
+          // stale in-flight list repopulate the cache afterwards.
+          .then((v) => { if (mine === gen) { value = v; at = now(); } return v; })
+          .finally(() => { inflight = null; });
+      }
       return inflight;
     },
-    invalidate() { value = null; at = -1e9; },
+    invalidate() { value = null; at = -1e9; gen++; },
   };
+}
+
+// Did this tool result mean the step did not happen? Batches stop on these:
+// a confirm the user cancelled, a label/field that was not found, or an
+// ambiguous target must never let the next step (send/pay/delete/type)
+// run anyway. Mac mirrors this list in Agent.swift.
+function toolFailed(result) {
+  const r = String(result ?? '').trimStart();
+  return r === 'cancelled' ||
+    /^(error:|not found|ambiguous|no field|partial:|No routine named|Nothing matching|overlay gone)/.test(r);
+}
+
+// Only http/https, parsed for real: the old regex accepted
+// "https://exa mple.com" (host check matched a prefix) and reported
+// "opening" for a URL no browser could load.
+function webUrl(text) {
+  const t = String(text ?? '').trim();
+  if (!t || /\s/.test(t)) return null;
+  const full = /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : 'https://' + t;
+  try {
+    const u = new URL(full);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? full : null;
+  } catch { return null; }
 }
 
 // Is a browser_open / navigating click done loading? URL changed + parsed,
@@ -268,14 +296,17 @@ function browserClickJs(label) {
     const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
   // Score aria-label AND visible text (they often differ); rect read once
   // per element, never inside the sort comparator (layout thrash).
+  // Score by name first: getComputedStyle+rect on every control of a rich
+  // page was the click latency; only label matches pay for layout now.
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
-    .filter(vis).map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
+    .map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
         .filter(Boolean).map(norm);
-      const r=e.getBoundingClientRect();
-      return{e,n:names[0]||'',s:Math.max(0,...names.map(score)),
-        v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
+      const best=names.map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
+      return{e,n:best[1],s:best[0]};})
+    .filter(o=>o.s>=42&&vis(o.e))
+    .map(o=>{const r=o.e.getBoundingClientRect();
+      return{...o,v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
         cx:r.left+r.width/2,cy:r.top+r.height/2,a:r.width*r.height};})
-    .filter(o=>o.s>=42)
     .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+${JSON.stringify(String(label ?? ''))};
   // Two equally good, both on screen, far apart: guessing clicks the wrong
@@ -288,13 +319,15 @@ function browserClickJs(label) {
   const before=location.href;
   let mutated=false,lastMut=0;
   const obs=new MutationObserver(()=>{mutated=true;lastMut=Date.now();});
-  obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+  if(document.body)obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
   h.focus&&h.focus();h.click();
   if(h.hasAttribute('download')||h.target==='_blank'||
-      /\\.(pdf|zip|txt|csv|docx?|xlsx?|png|jpe?g|mp[34]|exe|dmg|deb)(\\?|$)/i.test(href))
-    return 'clicked '+els[0].n+(h.target==='_blank'?' (new tab)':' (download)');
-  if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:'))
-    return 'clicked '+els[0].n+' (navigating)';
+      /\\.(pdf|zip|txt|csv|docx?|xlsx?|png|jpe?g|mp[34]|exe|dmg|deb)(\\?|$)/i.test(href)){
+    obs.disconnect(); // early return used to leak an observer per click
+    return 'clicked '+els[0].n+(h.target==='_blank'?' (new tab)':' (download)');}
+  if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:')){
+    obs.disconnect();
+    return 'clicked '+els[0].n+' (navigating)';}
   // Wait for change + 35ms quiet; while the button is disabled / page is
   // aria-busy (async post in flight) keep waiting so the verify text below
   // shows the result, not the spinner. Caps keep a hung page from hanging us.
@@ -311,7 +344,7 @@ function browserClickJs(label) {
   const pressed=h.getAttribute('aria-pressed')??h.getAttribute('aria-checked');
   return 'clicked '+els[0].n+(pressed!=null?' (pressed='+pressed+')':'')+
     (did?'':' (no page change seen)')+'\\n'+document.title+' | '+location.href+
-    '\\n'+document.body.innerText.slice(0,600);})()`;
+    '\\n'+(document.body?document.body.innerText.slice(0,600):'');})()`;
 }
 
 // Type: scored field match (aria-label, label text, placeholder, name, id),
@@ -329,9 +362,15 @@ function browserTypeJs(field, text) {
       return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
     // Word bands only: mid-word contains typed into "username" for "name".
     const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
-      .filter(e=>(editable(e)||e.type==='password')&&vis(e)).map(e=>{const n=lab(e);
+      .filter(e=>editable(e)||e.type==='password').map(e=>{const n=lab(e);
         const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
-        return{e,s};}).filter(o=>o.s>=72).sort((a,b)=>b.s-a.s);
+        return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
+    // Two equally-good fields (billing vs shipping Email): typing into a
+    // guessed one is worse than saying so, like ambiguous browser_click.
+    if(scored[1]&&scored[1].s>=scored[0].s-2){
+      const r1=scored[0].e.getBoundingClientRect(),r2=scored[1].e.getBoundingClientRect();
+      if(Math.hypot(r1.left-r2.left,r1.top-r2.top)>80)
+        return 'ambiguous: two fields match "'+w+'" — click the right one first, then browser_type with no field';}
     f=scored.length?scored[0].e:null;
     if(f&&f.type==='password')
       return 'error: that is a password field — ask the user to type it themselves';
@@ -355,8 +394,8 @@ function browserTypeJs(field, text) {
 }
 
 const browserReadJs = (limit = 3000) =>
-  `document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,${Math.max(0, limit | 0)})`;
+  `document.title+' | '+location.href+'\\n'+(document.body?document.body.innerText.slice(0,${Math.max(0, limit | 0)}):'')`;
 
 module.exports = { norm, scoreLabel, matchControl, cleanControls, mergeIcons,
   fingerprint, gridFor, diffBitmap, toPx, fromPx, regions, SETTLE, settleMs,
-  retryHint, cdpTargetCache, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };
+  retryHint, cdpTargetCache, toolFailed, webUrl, pageStateJs, pageReady, remapIcons, normalizeIcons, ytSearchUrl, browserClickJs, browserTypeJs, browserReadJs };

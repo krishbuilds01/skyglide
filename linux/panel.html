@@ -177,7 +177,8 @@ async function fetchPreviewRetry(name){
  // voices never loaded. One at a time, up to 3 tries.
  for(let attempt=0;attempt<3;attempt++){
   try{return await fetchPreviewOnce(name);}
-  catch(e){if(attempt===2)throw e;await new Promise(r=>setTimeout(r,2000*(attempt+1)));}
+  catch(e){if(attempt===2||/tts (400|401|403)/.test(e.message))throw e;
+   await new Promise(r=>setTimeout(r,2000*(attempt+1)));}
  }
 }
 async function fetchPreviewOnce(name){
@@ -224,7 +225,7 @@ paintSwatches();
 ipcRenderer.send('cursor-color',CURSORS[localStorage.cursorColor]?localStorage.cursorColor:'black');
 let prefetching=false;
 async function prefetchPreviews(){
- if(prefetching||!$('key').value.trim())return;
+ if(prefetching||!$('key').value.trim()||!$('voice').checked)return;
  prefetching=true;
  const first=localStorage.voiceName;
  const names=[first,...['Charon','Orus','Puck','Kore','Aoede','Zephyr'].filter(n=>n!==first)];
@@ -396,7 +397,8 @@ async function runBatchInner(calls,gen){
   if(gen!==batchGen)return;
   const result=failed?'error: not done, because the step before it failed'
    :await ipcRenderer.invoke('tool',call.name,call.args||{});
-  if(String(result).startsWith('error:'))failed=true;
+  // Cancelled confirm / not found / ambiguous: later steps must not run.
+  if(perf?perf.toolFailed(result):String(result).startsWith('error:'))failed=true;
   responses.push({id:call.id,name:call.name,response:{result}});}
  if(gen!==batchGen)return; // Esc stopped it: no observe, no reply
  const acting=[...calls].reverse().find(c=>!NO_SHOT.includes(c.name));
@@ -530,11 +532,14 @@ async function runLocal(task){
    if(reply.say)speakLocal(reply.say);
    messages.push({role:'assistant',content:JSON.stringify(reply)});
    if(reply.done||!reply.tools.length){setStatus(reply.say||'Done');break;}
-   const results=[];
+   const results=[];let cancelled=false;
    for(const t of reply.tools){
     if(localStop)break;
-    results.push(t.name+': '+await ipcRenderer.invoke('tool',t.name,t.args||{}));
+    const r=await ipcRenderer.invoke('tool',t.name,t.args||{});
+    results.push(t.name+': '+r);
+    if(perf&&perf.toolFailed(r)){cancelled=r==='cancelled';break;}
    }
+   if(cancelled){setStatus('Cancelled');break;}
    needShot=reply.tools.some(t=>!NO_SHOT.includes(t.name));
    const settle=perf?Math.max(0,...reply.tools.map(t=>perf.settleMs(t.name,localStorage.speed||'balanced')))
     :250*speedScale();

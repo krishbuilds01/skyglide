@@ -26,6 +26,14 @@ function createCdp(WS, timeoutMs = 10000) {
         ws.onopen = () => { if (open) open(); send(); };
         return;
       }
+      // Replacing the socket (Chrome restarted / new tab): calls still
+      // pending on the old one can never answer — fail them now instead
+      // of leaving them to the 10s bail.
+      for (const [pid, p] of pending) {
+        if (pid === mine) continue;
+        pending.delete(pid); clearTimeout(p.bail);
+        p.resolve('error: browser error');
+      }
       try { ws && ws.close(); } catch {}
       const sock = new WS(url);
       ws = sock;

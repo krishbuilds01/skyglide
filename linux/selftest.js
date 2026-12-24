@@ -426,6 +426,11 @@ async function main() {
       const r = await inv('browser_open', { url });
       check('browser_open refuses ' + url.split(':')[0] + ':', String(r).startsWith('error: only http'), r);
     }
+    check('navigate refuses space host',
+      String(await inv('navigate', { url: 'https://exa mple.com' })).startsWith('error: only http'));
+    check('type empty errors', String(await inv('type', { text: '' })).startsWith('error: type needs'));
+    check('set_clipboard missing text errors',
+      String(await inv('set_clipboard', {})).startsWith('error: set_clipboard'));
     // Routines / smart memory: round-trip, list, fuzzy, overwrite, disk,
     // corrupt-file recovery, honest errors on missing name/steps.
     check('routine save', (await inv('save_routine', { name: 'morning', steps: 'open mail' })) === 'saved: morning');

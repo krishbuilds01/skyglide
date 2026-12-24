@@ -128,7 +128,7 @@ async function captureBefore(name, a) {
     if (name === 'save_routine' && a.name) {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
+      return { routineSteps: all[String(a.name).trim().toLowerCase()] ?? null };
     }
     if (name === 'type' && !a.clear_first) {
       const win = await ps('[In]::GetForegroundWindow().ToInt64()');
@@ -136,12 +136,16 @@ async function captureBefore(name, a) {
     }
     if (name === 'type' && a.clear_first) {
       const saved = clipboard.readText();
+      // Sentinel: copy failure must not capture the old clipboard as the
+      // field text (undo would paste it into the field). See Linux.
+      const sentinel = 'skyglide-capture-' + Date.now();
+      clipboard.writeText(sentinel);
       if (a.x != null && a.y != null) await toolInner('click', { x: a.x, y: a.y });
       await toolInner('hotkey', { keys: 'ctrl+a' }); await sleepMs(60);
       await toolInner('hotkey', { keys: 'ctrl+c' }); await sleepMs(60);
       const fieldText = clipboard.readText();
       clipboard.writeText(saved);
-      return { fieldText };
+      return fieldText === sentinel ? {} : { fieldText };
     }
   } catch {}
   return {};
@@ -197,7 +201,7 @@ async function tool(name, a) {
     let all = {};
     try { all = JSON.parse(fs.readFileSync(
       path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8')); } catch {}
-    if (!all[String(a.name || '').toLowerCase()])
+    if (!all[String(a.name || '').trim().toLowerCase()])
       return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
     return schedules.add(a.name, a.spec);
   }
@@ -278,6 +282,8 @@ async function toolInner(name, a) {
   if (['scroll','type','mouse_down','mouse_up'].includes(name) &&
       ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y))))
     return 'error: ' + name + ' x/y must be numbers (0-999)';
+  if (name === 'type' && !String(a.text ?? '') && !a.clear_first && !a.press_enter)
+    return 'error: type needs text';
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop','mouse_down','mouse_up'].includes(name) && a.x != null) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
@@ -321,19 +327,20 @@ async function toolInner(name, a) {
     case 'hotkey': case 'press_key': {
       const keys = vkKeys(a.keys || a.key);
       if (!keys) return 'error: unknown key in "' + (a.keys || a.key) + '"';
-      const times = Math.min(50, Math.max(1, a.times || 1));
+      const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));
       const once = keys.map((k) => `[In]::keybd_event(${k},0,0,0);`).join('') +
         [...keys].reverse().map((k) => `[In]::keybd_event(${k},0,2,0);`).join('');
       return done(await ps(`1..${times} | % { ${once} Start-Sleep -m 20 }`), 'pressed');
     }
     case 'scroll': {
-      if (!['up','down','left','right'].includes(String(a.direction || 'down').toLowerCase()))
+      const dir = String(a.direction || 'down').toLowerCase();
+      if (!['up','down','left','right'].includes(dir))
         return 'error: scroll direction must be up/down/left/right, not "' + a.direction + '"';
       // amount is points like on Mac (~500 = half a screen), not wheel notches:
       // the old (amount * 120) sent a 500-point scroll 60,000 wheel units.
-      const amount = Math.min(5000, Math.max(20, a.amount || 500));
-      const horiz = a.direction === 'left' || a.direction === 'right';
-      const sign = a.direction === 'up' || a.direction === 'right' ? 1 : -1;
+      const amount = Math.min(5000, Math.max(20, Number(a.amount) || 500));
+      const horiz = dir === 'left' || dir === 'right';
+      const sign = dir === 'up' || dir === 'right' ? 1 : -1;
       return done(await ps(`[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); Start-Sleep -m 10; ` +
         `[In]::mouse_event(${horiz ? 4096 : 2048},0,0,${sign * amount},0)`), 'scrolled');
     }
@@ -353,12 +360,8 @@ async function toolInner(name, a) {
         : 'opening ' + name;
     }
     case 'navigate': {
-      if (!String(a.url || '').trim()) return 'error: no URL given';
-      if (/^[a-z][a-z0-9+.-]*:/i.test(a.url) && !/^https?:\/\//i.test(a.url)) {
-        return 'error: only http and https links can be opened';
-      }
-      const url = /^https?:\/\//i.test(a.url) ? a.url : 'https://' + a.url;
-      if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
+      const url = perf.webUrl(a.url);
+      if (!url) return 'error: only http and https links can be opened';
       shell.openExternal(url);
       return 'opening ' + url;
     }
@@ -386,7 +389,7 @@ async function toolInner(name, a) {
       const vk = { volume_up: 175, volume_down: 174, mute: 173, play_pause: 179,
         next_track: 176, previous_track: 177 }[String(a.key || '')];
       if (!vk) return 'error: "' + a.key + '" is not a Windows system key (brightness has no key here)';
-      const times = Math.min(16, Math.max(1, a.times || 1));
+      const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));
       return done(await ps(`1..${times} | % { [In]::keybd_event(${vk},0,0,0); ` +
         `[In]::keybd_event(${vk},0,2,0); Start-Sleep -m 30 }`), 'pressed ' + a.key);
     }
@@ -408,7 +411,9 @@ async function toolInner(name, a) {
     case 'save_screenshot': return saveScreenshot(a);
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
-    case 'set_clipboard': clipboard.writeText(String(a.text ?? '')); return 'Copied';
+    case 'set_clipboard':
+      if (a.text == null) return 'error: set_clipboard needs text';
+      clipboard.writeText(String(a.text)); return 'Copied';
     case 'browser_open': case 'browser_read': case 'browser_click': case 'browser_type':
       return browser(name, a);
     case 'save_routine': case 'get_routine': case 'list_routines': {
@@ -418,14 +423,15 @@ async function toolInner(name, a) {
         return 'error: routine needs a name';
       if (name === 'save_routine') {
         if (!String(a.steps || '').trim()) return 'error: routine needs steps';
-        all[a.name.toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
+        all[String(a.name).trim().toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
-      if (all[a.name.toLowerCase()]) return all[a.name.toLowerCase()];
+      const key = String(a.name).trim().toLowerCase();
+      if (all[key]) return all[key];
       // Smart memory: find by meaning (word overlap), not exact name.
-      const q = new Set(String(a.name).toLowerCase().split(/[^a-z]+/).filter(Boolean));
+      const q = new Set(String(a.name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
       let best = null, bestScore = 0;
       for (const [key, value] of Object.entries(all)) {
-        const words = new Set((key + ' ' + value).toLowerCase().split(/[^a-z]+/).filter(Boolean));
+        const words = new Set((key + ' ' + value).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
         const score = [...q].filter((w) => words.has(w)).length / Math.max(1, q.size);
         if (score > bestScore) { bestScore = score; best = [key, value]; }
       }
@@ -433,7 +439,7 @@ async function toolInner(name, a) {
         ? `Closest saved routine '${best[0]}': ${best[1]}`
         : 'No routine named ' + a.name + '. Saved: ' + Object.keys(all).join(', ');
     }
-    case 'wait': await new Promise((r) => setTimeout(r, Math.min(10, Math.max(0.5, a.seconds || 1)) * 1000)); return 'waited';
+    case 'wait': await new Promise((r) => setTimeout(r, Math.min(10, Math.max(0.5, Number(a.seconds) || 1)) * 1000)); return 'waited';
     case 'list_files': return filesMod ? filesMod.list(a.path) : 'error: file tools unavailable';
     case 'find_files': return filesMod ? filesMod.find(a.name, a.path) : 'error: file tools unavailable';
     case 'move_file': return filesMod ? filesMod.move(a.from, a.to) : 'error: file tools unavailable';
@@ -507,13 +513,12 @@ async function browser(name, a) {
   if (name === 'browser_click' && !String(a.label || '').trim())
     return 'error: browser_click needs a label'; // empty matched first icon
   if (name === 'browser_open') {
-    if (!String(a.url || '').trim()) return 'error: browser_open needs a url';
-    if (/^[a-z][a-z0-9+.-]*:/i.test(a.url || '') && !/^https?:\/\//i.test(a.url || ''))
-      return 'error: only http and https links can be opened';
-    const url = /^https?:\/\//i.test(a.url || '') ? a.url : 'https://' + a.url;
-    if (!/^https?:\/\/[^/\s]+/i.test(url)) return 'error: only http and https links can be opened';
+    const url = perf.webUrl(a.url);
+    if (!url) return 'error: only http and https links can be opened';
     a = { ...a, url };
   }
+  if (name === 'browser_type' && a.text == null)
+    return 'error: browser_type needs text';
   const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list', { signal: AbortSignal.timeout(1500) })).json(); } catch { return null; } };
   if (!browser.cache) browser.cache = perf.cdpTargetCache(list);
   let targets = await browser.cache.get();
@@ -555,8 +560,8 @@ async function browser(name, a) {
     // Wait for the URL to actually change (the old 200ms poll saw the
     // previous page 'complete' and returned it), then interactive + text.
     for (let i = 0; i < 80; i++) {
-      await sleep(50);
       if (perf.pageReady(await run(perf.pageStateJs), beforeUrl, i)) break;
+      await sleep(50);
     }
     return run(perf.browserReadJs(3000));
   }
@@ -565,8 +570,8 @@ async function browser(name, a) {
       return result + '\n' + perf.retryHint('browser_click', 'error');
     if (String(result).includes('(navigating)')) {
       for (let i = 0; i < 80; i++) {
-        await sleep(50);
         if (perf.pageReady(await run(perf.pageStateJs), beforeUrl, i)) break;
+        await sleep(50);
       }
       return result + '\n' + await run(perf.browserReadJs(800));
     }

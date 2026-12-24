@@ -26,14 +26,21 @@ const FAKE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw
 const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   esc: 'Escape', backspace: 'BackSpace', delete: 'Delete', space: 'space',
   up: 'Up', down: 'Down', left: 'Left', right: 'Right', home: 'Home',
-  end: 'End', pageup: 'Prior', pagedown: 'Next', ctrl: 'ctrl',
+  end: 'End', pageup: 'Prior', pagedown: 'Next', insert: 'Insert', ctrl: 'ctrl',
   control: 'ctrl', alt: 'alt', shift: 'shift', win: 'super', cmd: 'super',
-  super: 'super' };
+  super: 'super', minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
+  comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
+  apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
+  bracketleft: 'bracketleft', bracketright: 'bracketright',
+  '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash',
+  ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
+  '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
 function keyCombo(keys) {
-  const names = String(keys || '').toLowerCase().split('+')
-    .map((k) => k.trim()).filter(Boolean);
-  if (!names.length) return null;
+  const text = String(keys || '').trim().toLowerCase();
+  const names = text.split('+').map((k) => k.trim());
+  if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
+  if (!names.length || names.some((k) => !k)) return null;
   const mapped = names.map((k) => KEY[k] || (k.length === 1 ? k : null));
   return mapped.includes(null) ? null : mapped.join('+');
 }
@@ -151,11 +158,15 @@ function macDriver() {
     if (await run('osascript', ['-e', script]) === null)
       throw new Error('osascript failed — allow Accessibility for the app running this server');
   };
+  let sizeCache = null, sizeAt = 0;
   async function size() {
+    if (sizeCache && Date.now() - sizeAt < 60000) return sizeCache;
     const out = await run('osascript', ['-e',
       'tell application "Finder" to get bounds of window of desktop']);
     const m = String(out || '').match(/\d+,\s*\d+,\s*(\d+),\s*(\d+)/);
-    return m ? { w: +m[1], h: +m[2] } : { w: 1440, h: 900 };
+    sizeCache = m ? { w: +m[1], h: +m[2] } : { w: 1440, h: 900 };
+    sizeAt = Date.now();
+    return sizeCache;
   }
   async function screenshot() {
     const file = path.join(os.tmpdir(), 'skyglide-mcp-' + process.pid + '.png');
@@ -171,10 +182,12 @@ function macDriver() {
       const { w, h } = await size();
       const pxX = Math.round(clamp999(x) / 999 * (w - 1));
       const pxY = Math.round(clamp999(y) / 999 * (h - 1));
+      if (button === 'middle')
+        throw new Error('middle click not supported via MCP on Mac');
       const kind = button === 'right' ? 'right click' : 'click';
       for (let i = 0; i < clicks; i++) {
         await osa(`tell application "System Events" to ${kind} at {${pxX}, ${pxY}}`);
-        if (clicks > 1) await sleep(120);
+        if (i < clicks - 1) await sleep(120);
       }
       return `clicked ${clamp999(x)},${clamp999(y)}`;
     },
@@ -214,7 +227,7 @@ function macDriver() {
       const suffix = using.length ? ' using {' + using.join(', ') + '}' : '';
       if (codes[key] != null)
         await osa('tell application "System Events" to key code ' + codes[key] + suffix);
-      else if (key.length === 1)
+      else if (/^[a-z0-9]$/.test(key))
         await osa('tell application "System Events" to keystroke "' + key + '"' + suffix);
       else throw new Error('unknown key in "' + keys + '"');
       return 'pressed ' + keys;
@@ -307,7 +320,7 @@ function windowsDriver() {
         if (mods[n]) prefix += mods[n];
         else if (n === 'cmd' || n === 'win' || n === 'super')
           throw new Error('win key not supported via MCP hotkey on Windows');
-        else key = special[n] || (n.length === 1 ? n : null);
+        else key = special[n] || (/^[a-z0-9]$/.test(n) ? n : null);
       }
       if (!key) throw new Error('unknown key in "' + keys + '"');
       const script = `Add-Type -AssemblyName System.Windows.Forms;

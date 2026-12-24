@@ -52,7 +52,13 @@ function nextRun(spec, from) {
 
 function createSchedules(file) {
   let entries = [];
-  try { entries = JSON.parse(fs.readFileSync(file, 'utf8')).entries || []; } catch {}
+  try {
+    // Drop corrupt rows on load: a bad nextAt/spec crashed the 30s timer
+    // (nextRun null .toISOString) and fired every check until then.
+    entries = (JSON.parse(fs.readFileSync(file, 'utf8')).entries || [])
+      .filter((e) => e && e.name && parseSpec(e.spec) &&
+        Number.isFinite(new Date(e.nextAt).getTime()));
+  } catch {}
   const save = () => {
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -66,7 +72,7 @@ function createSchedules(file) {
       if (!parsed) return 'error: schedule format is "daily 09:00", "weekdays 09:30", ' +
         '"weekly mon 18:00", "every 2h" or "in 30m"';
       const entry = {
-        name: String(name).toLowerCase(), spec: String(spec).trim().toLowerCase(),
+        name: String(name).trim().toLowerCase(), spec: String(spec).trim().toLowerCase(),
         nextAt: nextRun(parsed, now || new Date()).toISOString(),
       };
       entries = entries.filter((e) => e.name !== entry.name);
@@ -76,10 +82,11 @@ function createSchedules(file) {
     },
     cancel(name) {
       const before = entries.length;
-      entries = entries.filter((e) => e.name !== String(name || '').toLowerCase());
+      const key = String(name || '').trim().toLowerCase();
+      entries = entries.filter((e) => e.name !== key);
       if (entries.length === before) return 'error: no schedule named ' + name;
       save();
-      return 'cancelled schedule "' + String(name).toLowerCase() + '"';
+      return 'cancelled schedule "' + key + '"';
     },
     list() {
       if (!entries.length) return 'No routines scheduled';
@@ -94,7 +101,9 @@ function createSchedules(file) {
         if (new Date(e.nextAt) > now) return true;
         fired.push(e);
         if (parseSpec(e.spec)?.kind === 'once') return false;
-        e.nextAt = nextRun(e.spec, now).toISOString();
+        const next = nextRun(e.spec, now);
+        if (!next) return false;
+        e.nextAt = next.toISOString();
         return true;
       });
       if (fired.length) save();

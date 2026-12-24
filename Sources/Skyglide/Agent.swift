@@ -770,6 +770,14 @@ final class Agent: ObservableObject {
                 if hasFailed { throw ActionError("Not done, because the step before it failed.") }
                 lastTried = call
                 body = try await toolbox.run(call)
+                // Cancelled confirm / not found / ambiguous: the next
+                // step (send/pay/delete) must not run anyway.
+                if let result = body["result"] as? String,
+                   result == "cancelled" || result.hasPrefix("error:") ||
+                   result.hasPrefix("not found") || result.hasPrefix("ambiguous") ||
+                   result.hasPrefix("no field") || result.hasPrefix("partial:") {
+                    hasFailed = true
+                }
             } catch is CancellationError {
                 toolbox.computer.releaseAll()
                 body = ["error": "Cancelled"]

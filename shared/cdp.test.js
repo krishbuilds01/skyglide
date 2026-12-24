@@ -52,3 +52,17 @@ test('page exception is an honest error', async () => {
   FakeWS.all[0].open();
   assert.match(await a, /^error: page script failed/);
 });
+
+test('replaced socket fails its pending calls fast, not at the bail', async () => {
+  class Silent extends FakeWS { send(data) { this.sent.push(JSON.parse(data)); } }
+  FakeWS.all = [];
+  const run = createCdp(Silent, 5000);
+  const a = run('ws://old', '1');
+  FakeWS.all[0].open(); // sent, never answered
+  const b = run('ws://new', '2'); // new tab: replaces socket
+  assert.equal(await a, 'error: browser error');
+  FakeWS.all[1].open();
+  assert.equal(FakeWS.all.length, 2);
+  FakeWS.all[1].close();
+  assert.equal(await b, 'error: browser error');
+});

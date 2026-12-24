@@ -160,6 +160,11 @@ async function cdpBench() {
   while (!perf.pageReady(st, 'https://a/', polls)) polls++;
   row('browser_open same-URL wait', '4000ms (full poll)',
     (polls + 1) * 50 + 'ms (grace then ready)', '');
+  row('cancelled confirm in batch', 'later steps still ran',
+    perf.toolFailed('cancelled') && perf.toolFailed('ambiguous: two "Save"')
+      ? 'batch stops, nothing sent' : 'broken', '');
+  row('navigate URL with space host', 'reported opening, never loaded',
+    perf.webUrl('https://exa mple.com') === null ? 'honest error' : 'broken', '');
   row('omni icons on diff crop', 'crop coords clicked as full-screen',
     perf.remapIcons([{ label: 'x', x: 999, y: 999 }],
       { x0: 0.5, y0: 0, x1: 1, y1: 0.5 })[0].y === 500
