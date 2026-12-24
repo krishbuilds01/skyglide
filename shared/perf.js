@@ -13,7 +13,7 @@ const normCache = new Map();
 // Icon-only controls are labelled with a glyph ("✕", "☰", "▶"): normed
 // away to "" they could never match click_named "close"/"menu"/"play".
 // Whole-label glyphs only — "2 × 3" must not become "2 close 3".
-const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file'};
+const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark'};
 const norm = (s) => {
   const key = String(s ?? '');
   let v = normCache.get(key);
@@ -53,9 +53,18 @@ const wordHit = (c, q) => {
 function scoreLabel(candidate, query) {
   return scoreNormed(norm(candidate), norm(query));
 }
+const SYN = { star: 'favorite', stars: 'favorite', favourite: 'favorite',
+  favourites: 'favorite', favorites: 'favorite', heart: 'like',
+  mic: 'microphone', notification: 'notifications', message: 'messages',
+  setting: 'settings' };
 function scoreNormed(c, q, words) {
   if (!c || !q) return 0;
   if (c === q) return 100;
+  // Whole-label synonyms: the \u2605 button is "favorite", people say
+  // "star"; \ud83d\udd14 is "notifications", people say "notification". 90 sits
+  // under exact/prefix so a real "Star" still beats the \u2605 beside it.
+  if (SYN[c] === q || SYN[q] === c ||
+      (SYN[c] && SYN[c] === SYN[q])) return 90;
   // Spaceless compare only when a space exists: two replaces per control
   // on every match was the hot path for single-word labels.
   if ((c.includes(' ') || q.includes(' ')) &&
@@ -249,6 +258,14 @@ function regions(layout, wa) {
     nw: 'top_left', ne: 'top_right', sw: 'bottom_left', se: 'bottom_right',
     north_west: 'top_left', north_east: 'top_right',
     south_west: 'bottom_left', south_east: 'bottom_right',
+    northwest: 'top_left', northeast: 'top_right',
+    southwest: 'bottom_left', southeast: 'bottom_right',
+    // "left 2/3" / "right 1/3" is how people write the thirds.
+    'left_2/3': 'left_two_thirds', 'right_2/3': 'right_two_thirds',
+    'left_1/3': 'left_third', 'center_1/3': 'center_third',
+    'centre_1/3': 'center_third', 'right_1/3': 'right_third',
+    'top_1/3': 'top_third', 'bottom_1/3': 'bottom_third',
+    'top_2/3': 'top_two_thirds', 'bottom_2/3': 'bottom_two_thirds',
     }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const tw = Math.floor(wa.width / 3), th = Math.floor(wa.height / 3);
@@ -272,6 +289,8 @@ function regions(layout, wa) {
     top_third: [[wa.x, wa.y, wa.width, th]],
     middle_third: [[wa.x, wa.y + th, wa.width, th]],
     bottom_third: [[wa.x, wa.y + 2 * th, wa.width, wa.height - 2 * th]],
+    top_two_thirds: [[wa.x, wa.y, wa.width, 2 * th]],
+    bottom_two_thirds: [[wa.x, wa.y + th, wa.width, wa.height - th]],
     // Centered half-size window (Rectangle-style "center").
     center: [[wa.x + Math.floor(hw / 2), wa.y + Math.floor(hh / 2),
       hw, hh]],
@@ -419,11 +438,17 @@ function webUrl(text) {
   // only a colon not followed by a port number starts a scheme.
   // "tel:123" is a phone link, not host "tel" port 123 (same sms/callto).
   if (/^(tel|sms|callto|fax):/i.test(t)) return null;
+  // Bare IPv6 loopback has colons but no scheme: "::1" / "::1:3000" is a
+  // local dev server, not a scheme to reject (port included).
+  if (/^::1(:\d+)?([/?#].*)?$/.test(t)) return webUrl('[::1]' + t.slice(3));
+  // Bare IPv6 ("fe80::1", "2606:4700::6810:85e5") has colons but no
+  // scheme: bracket it or the scheme check below refuses a real host.
+  const v6 = t.match(/^([0-9a-f:.]+?)([/?#].*)?$/i);
+  if (v6 && (v6[1].includes('::') ||
+      (v6[1].match(/:/g) || []).length === 7))
+    return webUrl('[' + v6[1] + ']' + (v6[2] || ''));
   const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t);
   if (hasScheme && !/^https?:\/\//i.test(t)) return null; // https:example.com is not a URL to open
-  // Bare IPv6 loopback has colons but no scheme: "::1" / "::1:3000" is a
-  // local dev server, not a scheme to reject.
-  if (/^::1(:\d+)?([/?#].*)?$/.test(t)) return webUrl('[::1]' + t.slice(3));
   const bare = t.replace(/^\/\//, ''); // //example.com means https://example.com
   // A local dev server is http, not https: "localhost:3000" opened as
   // https://localhost:3000 just fails TLS against the dev server.
@@ -439,6 +464,9 @@ function webUrl(text) {
     // Embedded credentials would land in history summaries and logs.
     if (u.username || u.password) return null;
     if (u.port === '0') return null; // port 0 is not a place a browser can go
+    // An explicit :80 is a plain-http server: https://host:80 fails TLS
+    // against it exactly like https://localhost:3000 did.
+    if (!hasScheme && u.port === '80') u.protocol = 'http:';
     // URL accepts "example..com" / "-bad.com" and the browser then fails:
     // reported "opening" for a host that can never resolve. Labels must
     // be non-empty (one trailing dot is a real FQDN), not start/end with
@@ -541,7 +569,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/\\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
+const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/\\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}
@@ -554,7 +582,9 @@ function browserClickJs(label) {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
   const wFlat=w.replace(/ /g,'');
+  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'like',mic:'microphone',notification:'notifications',message:'messages',setting:'settings'};
   const score=c=>{if(!c)return 0;if(c===w)return 100;
+    if(SYN[c]===w||SYN[w]===c||(SYN[c]&&SYN[c]===SYN[w]))return 90;
     if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
@@ -788,6 +818,13 @@ function browserTypeJs(field, text) {
     // refuse the rest with the format instead of a vague mismatch.
     // 24/12/2026 is dd/mm in most of the world; only convert when the
     // first number cannot be a month, else it is ambiguous, not a guess.
+    // "tomorrow" / "today" is how people say a date out loud.
+    const rel=text.trim().toLowerCase();
+    const relD={today:0,tomorrow:1,yesterday:-1}[rel];
+    const relIso=relD!=null?(()=>{const t2=new Date();
+      t2.setDate(t2.getDate()+relD);
+      return t2.getFullYear()+'-'+String(t2.getMonth()+1).padStart(2,'0')+
+        '-'+String(t2.getDate()).padStart(2,'0');})():null;
     const dm=text.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4}|\\d{2})$/);
     const dmy=dm&&+dm[1]>12&&+dm[2]>=1&&+dm[2]<=12
       ?(dm[3].length===2?'20'+dm[3]:dm[3])+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
@@ -832,9 +869,15 @@ function browserTypeJs(field, text) {
       const w=1+Math.round((t2-first)/(7*864e5));
       return y+'-W'+String(w).padStart(2,'0');};
     const week=wk&&+wkN>=1&&+wkN<=53?wkY+'-W'+String(+wkN).padStart(2,'0')
-      :(dmy||ymd||iso)?isoWeek(dmy||ymd||iso):null;
+      :(relIso||dmy||ymd||iso)?isoWeek(relIso||dmy||ymd||iso):null;
     // "50 percent" / "(1,000)" accounting / "₹500/-" / "500 rupees".
-    const num=(()=>{let s=text.trim()
+    const num=(()=>{let s=text.trim();
+      // "1.5 lakh" / "50k" / "2 million": the amount people say out loud.
+      const mag=s.match(/^[\\u20b9$\\u20ac\\u00a3]?\\s*([+-]?[\\d,]*\\.?\\d+)\\s*(lakhs?|crores?|k|thousand|million|billion)$/i);
+      if(mag){const mult={lakh:1e5,lakhs:1e5,crore:1e7,crores:1e7,k:1e3,
+          thousand:1e3,million:1e6,billion:1e9}[mag[2].toLowerCase()];
+        return String(Math.round(parseFloat(mag[1].replace(/,/g,''))*mult*100)/100);}
+      s=s
         .replace(/\\s*(percent|%)$/i,'')
         .replace(/\\s*(rupees?|rs\\.?|inr)$/i,'').replace(/\\/-$/,'');
       const neg=/^\\(.*\\)$/.test(s);
@@ -844,14 +887,17 @@ function browserTypeJs(field, text) {
       if(/^https?:\\/\\//i.test(s))return s;
       if(/^localhost([:\\/?#]|$)/i.test(s))return 'http://'+s;
       return /^[^\\s]+\\.[^\\s]+$/.test(s)?'https://'+s:null;})();
-    const conv=f.type==='date'?(dmy||ymd||iso)
+    const conv=f.type==='date'?(relIso||dmy||ymd||iso)
       :f.type==='month'?(ymd?ymd.slice(0,7):my?my[2]+'-'+my[1].padStart(2,'0')
-        :iso?iso.slice(0,7):null)
+        :(relIso||iso)?(relIso||iso).slice(0,7):null)
       :f.type==='week'?week
-      :f.type==='email'?text.replace(/\\s+/g,'')
+      // "john at gmail dot com" is how an address is said out loud.
+      :f.type==='email'?text.trim().replace(/\\s+at\\s+/gi,'@')
+          .replace(/\\s+dot\\s+/gi,'.').replace(/\\s+/g,'')
       :f.type==='url'?urlConv
       :f.type==='datetime-local'?dtIso
-      :f.type==='time'?(tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
+      :f.type==='time'?(rel==='noon'?'12:00':rel==='midnight'?'00:00'
+        :tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
           .padStart(2,'0')+':'+(tm[2]||'00')
         :t24?t24[1].padStart(2,'0')+':'+t24[2]:null)
       :f.type==='color'?color

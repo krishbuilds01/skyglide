@@ -530,3 +530,40 @@ test('more glyphs, compass tiling, week/url typing JS', () => {
   new Function('return ' + p.browserClickJs('cart'));
   new Function('return ' + p.browserReadJs());
 });
+
+test('warning glyphs, synonyms, compass words, fraction tiling, :80 and bare IPv6', () => {
+  assert.equal(p.norm('⚠️'), 'warning');
+  assert.equal(p.norm('ℹ️'), 'info');
+  assert.equal(p.norm('👍'), 'like');
+  assert.equal(p.norm('👎'), 'dislike');
+  assert.equal(p.norm('🛑'), 'stop');
+  assert.equal(p.norm('✚'), 'add');
+  assert.equal(p.norm('＋'), 'add');
+  assert.equal(p.norm('📌'), 'pin');
+  assert.equal(p.scoreLabel('★', 'star'), 90);
+  assert.equal(p.scoreLabel('Star', 'favorite'), 90);
+  assert.equal(p.scoreLabel('♥', 'heart'), 90);
+  assert.equal(p.scoreLabel('🎤', 'mic'), 90);
+  assert.equal(p.scoreLabel('🔔', 'notification'), 90);
+  assert.equal(p.scoreLabel('like', 'Unlike'), 0); // synonyms never loosen bounds
+  assert.equal(p.matchControl(
+    [{ label: '★', x: 10, y: 10 }, { label: 'Star', x: 900, y: 10 }],
+    'star').control.x, 900); // exact beats synonym
+  const wa = { x: 0, y: 0, width: 900, height: 600 };
+  assert.deepEqual(p.regions('southwest', wa), [[0, 300, 450, 300]]);
+  assert.deepEqual(p.regions('northwest', wa), [[0, 0, 450, 300]]);
+  assert.deepEqual(p.regions('left 2/3', wa), [[0, 0, 600, 600]]);
+  assert.deepEqual(p.regions('right 1/3', wa), [[600, 0, 300, 600]]);
+  assert.deepEqual(p.regions('top 2/3', wa), [[0, 0, 900, 400]]);
+  assert.deepEqual(p.regions('bottom 2/3', wa), [[0, 200, 900, 400]]);
+  assert.equal(p.webUrl('example.com:80'), 'http://example.com/');
+  assert.equal(p.webUrl('example.com:8080'), 'https://example.com:8080/');
+  assert.equal(p.webUrl('fe80::1'), 'http://[fe80::1]/');
+  assert.equal(p.webUrl('2606:4700::6810:85e5'),
+    'https://[2606:4700::6810:85e5]/');
+  const js = p.browserTypeJs('amount', '1.5 lakh');
+  assert.ok(js.includes('relIso') && js.includes('lakhs'));
+  new Function('return ' + js);
+  new Function('return ' + p.browserClickJs('star'));
+  assert.ok(p.browserClickJs('star').includes('SYN'));
+});

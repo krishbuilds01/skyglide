@@ -219,3 +219,22 @@ test('multi-day, ordinal day, bare trailing minutes parse', () => {
   const thu = new Date(2026, 11, 24, 10, 0); // Thursday
   assert.equal(nextRun('every monday and friday 9am', thu).getDate(), 25);
 });
+
+test('day ranges, slash days and bare single day parse', () => {
+  assert.deepEqual(parseSpec('mon-fri 9am'),
+    { kind: 'days', days: [1, 2, 3, 4, 5], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('monday to friday 9am'),
+    { kind: 'days', days: [1, 2, 3, 4, 5], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every mon-fri 9am'),
+    { kind: 'days', days: [1, 2, 3, 4, 5], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('tue/thu 9am'),
+    { kind: 'days', days: [2, 4], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('fri-mon 9am'),
+    { kind: 'days', days: [5, 6, 0, 1], h: 9, min: 0 });
+  assert.deepEqual(parseSpec('monday 9am'),
+    { kind: 'weekly', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('fri 5pm'),
+    { kind: 'weekly', day: 5, h: 17, min: 0 });
+  assert.equal(parseSpec('mon-funday 9am'), null);
+  assert.equal(parseSpec('funday 9am'), null);
+});

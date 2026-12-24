@@ -842,6 +842,20 @@ async function main() {
       check('browser_type url bare domain', String(site).includes('https://example.com'), String(site).slice(0, 60));
       const pct = await inv('browser_type', { field: 'Percent', text: '50 percent' });
       check('browser_type percent word', String(pct).includes('50'), String(pct).slice(0, 60));
+      const lakh = await inv('browser_type', { field: 'Amount', text: '1.5 lakh' });
+      check('browser_type lakh amount', String(lakh).includes('150000'), String(lakh).slice(0, 60));
+      const noon = await inv('browser_type', { field: 'Time', text: 'noon' });
+      check('browser_type noon converts', String(noon).includes('12:00'), String(noon).slice(0, 60));
+      const spoken = await inv('browser_type', { field: 'Email', text: 'john at gmail dot com' });
+      check('browser_type spoken email', String(spoken).includes('john@gmail.com'), String(spoken).slice(0, 60));
+      const tmr = await inv('browser_type', { field: 'Date', text: 'tomorrow' });
+      const want = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      const wantLocal = (() => { const d = new Date(); d.setDate(d.getDate() + 1);
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+          '-' + String(d.getDate()).padStart(2, '0'); })();
+      check('browser_type tomorrow date',
+        String(tmr).includes(wantLocal) || String(tmr).includes(want),
+        String(tmr).slice(0, 60) + ' want ' + wantLocal);
       const gl = await inv('browser_click', { label: 'close' });
       check('browser_click glyph button by word', String(gl).startsWith('clicked'), String(gl).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);

@@ -77,13 +77,33 @@ function parseSpec(spec) {
   }
   // "every monday and friday 9am" / "mon, wed, fri 9am": a set of
   // weekdays, not one weekly day. All tokens must be day names.
-  if ((m = s.match(/^(?:every )?([a-z, ]+?) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
-    const toks = m[1].split(/[ ,]+/).filter((x) => x && x !== 'and');
-    if (toks.length >= 2 && toks.every((x) => DAYS[x] != null)) {
+  // "mon-fri" / "monday to friday" / "tue/thu" are the same set said
+  // shorter; a bare "monday 9am" is weekly (rejecting it burned a turn
+  // teaching "weekly monday" for nothing).
+  if ((m = s.match(/^(?:every )?([a-z, \/-]+?) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const toks = m[1].split(/[ ,\/]+/).filter((x) => x && x !== 'and');
+    const days = [];
+    let ok = toks.length > 0;
+    for (let i = 0; i < toks.length && ok; i++) {
+      const range = toks[i].match(/^([a-z]+)-([a-z]+)$/);
+      const to = toks[i + 1] === 'to' && toks[i + 2];
+      const a = range ? range[1] : toks[i];
+      const b = range ? range[2] : to ? toks[i + 2] : null;
+      if (DAYS[a] == null || (b && DAYS[b] == null)) { ok = false; break; }
+      if (b) {
+        for (let d = DAYS[a]; ; d = (d + 1) % 7) {
+          days.push(d); if (d === DAYS[b]) break;
+        }
+        if (to) i += 2;
+      } else days.push(DAYS[a]);
+    }
+    if (ok && days.length) {
       const t = parseTime(m[2], m[3], m[4]);
       if (!t) return null;
-      return { kind: 'days', days: [...new Set(toks.map((x) => DAYS[x]))],
-        h: t[0], min: t[1] };
+      const uniq = [...new Set(days)];
+      return uniq.length === 1
+        ? { kind: 'weekly', day: uniq[0], h: t[0], min: t[1] }
+        : { kind: 'days', days: uniq, h: t[0], min: t[1] };
     }
   }
   if ((m = s.match(/^(tomorrow|tonight) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {

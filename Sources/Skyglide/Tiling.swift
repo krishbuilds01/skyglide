@@ -75,14 +75,17 @@ enum Tiling {
         case "right", "right_half", "half_right", "east": return [CGRect(x: area.minX + w, y: area.minY, width: w, height: area.height)]
         case "top", "top_half", "half_top", "north", "upper": return [CGRect(x: area.minX, y: area.minY, width: area.width, height: h)]
         case "bottom", "bottom_half", "half_bottom", "south", "lower": return [CGRect(x: area.minX, y: area.minY + h, width: area.width, height: h)]
-        case "top_left", "topleft", "nw", "north_west": return [tl]
-        case "top_right", "topright", "ne", "north_east": return [tr]
-        case "bottom_left", "bottomleft", "sw", "south_west": return [bl]
-        case "bottom_right", "bottomright", "se", "south_east": return [br]
+        case "top_left", "topleft", "nw", "north_west", "northwest": return [tl]
+        case "top_right", "topright", "ne", "north_east", "northeast": return [tr]
+        case "bottom_left", "bottomleft", "sw", "south_west", "southwest": return [bl]
+        case "bottom_right", "bottomright", "se", "south_east", "southeast": return [br]
         case "thirds", "left_third", "third_left", "center_third",
              "centre_third", "third_center", "right_third", "third_right",
              "left_two_thirds", "two_thirds_left",
-             "right_two_thirds", "two_thirds_right":
+             "right_two_thirds", "two_thirds_right",
+             // "left 2/3" / "right 1/3" is how people write the thirds.
+             "left_2/3", "right_2/3", "left_1/3", "center_1/3",
+             "centre_1/3", "right_1/3":
             let tw = area.width / 3
             let third = { (i: CGFloat, n: CGFloat) in
                 CGRect(x: area.minX + tw * i, y: area.minY,
@@ -91,24 +94,34 @@ enum Tiling {
             case "thirds": return [third(0, 1), third(1, 1),
                 CGRect(x: area.minX + 2 * tw, y: area.minY,
                        width: area.width - 2 * tw, height: area.height)]
-            case "left_third", "third_left": return [third(0, 1)]
-            case "center_third", "centre_third", "third_center":
+            case "left_third", "third_left", "left_1/3": return [third(0, 1)]
+            case "center_third", "centre_third", "third_center",
+                 "center_1/3", "centre_1/3":
                 return [third(1, 1)]
-            case "right_third", "third_right":
+            case "right_third", "third_right", "right_1/3":
                 return [CGRect(x: area.minX + 2 * tw, y: area.minY,
                                width: area.width - 2 * tw, height: area.height)]
-            case "left_two_thirds", "two_thirds_left": return [third(0, 2)]
+            case "left_two_thirds", "two_thirds_left", "left_2/3":
+                return [third(0, 2)]
             default:
                 return [CGRect(x: area.minX + tw, y: area.minY,
                                width: area.width - tw, height: area.height)]
             }
-        case "top_third", "middle_third", "bottom_third":
+        case "top_third", "middle_third", "bottom_third",
+             "top_1/3", "bottom_1/3":
             let th = area.height / 3
-            let i: CGFloat = layout == "top_third" ? 0
+            let i: CGFloat = layout.hasPrefix("top") ? 0
                 : layout == "middle_third" ? 1 : 2
             return [CGRect(x: area.minX, y: area.minY + th * i,
                            width: area.width,
                            height: i == 2 ? area.height - 2 * th : th)]
+        case "top_two_thirds", "top_2/3":
+            return [CGRect(x: area.minX, y: area.minY, width: area.width,
+                           height: area.height / 3 * 2)]
+        case "bottom_two_thirds", "bottom_2/3":
+            let th = area.height / 3
+            return [CGRect(x: area.minX, y: area.minY + th,
+                           width: area.width, height: area.height - th)]
         // "put it in the center": centered half-size window.
         case "center", "centre", "middle", "centered", "centred":
             return [CGRect(x: area.minX + w / 2, y: area.minY + h / 2,

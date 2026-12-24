@@ -97,6 +97,12 @@ async function main() {
     fs.writeFileSync(path.join(fdir, 'file' + i + '.txt'), 'x');
   bench('files list 2000 entries', 20, () => files.list(fdir));
   bench('files find miss 2000 entries', 20, () => files.find('report-zzz', fdir));
+  // A plain "*.pdf" must not walk hidden trees (~/.cache): with 2000
+  // hidden junk files it used to cost double the plain miss above.
+  fs.mkdirSync(path.join(fdir, '.cache'));
+  for (let i = 0; i < 2000; i++)
+    fs.writeFileSync(path.join(fdir, '.cache', 'junk' + i + '.txt'), 'x');
+  bench('files find *.pdf hidden junk', 20, () => files.find('*.pdf', fdir));
   fs.rmSync(fdir, { recursive: true, force: true });
   const region = require(path.join(root, 'shared/region'));
   bench('region clamp+toPixels', 50000, () =>

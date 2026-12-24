@@ -140,6 +140,20 @@ enum Browser {
            trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
             return nil
         }
+        // Bare IPv6 ("fe80::1", "2606:4700::6810:85e5") has colons but
+        // no scheme: bracket it or the scheme check refuses a real host.
+        if let v6 = trimmed.range(of: "^([0-9a-fA-F:.]+?)([/?#].*)?$",
+                                  options: .regularExpression) {
+            let host = String(trimmed[v6])
+                .components(separatedBy: CharacterSet(charactersIn: "/?#"))
+                .first ?? ""
+            // "::1:3000" is loopback+port, handled below, not a host.
+            if (host.contains("::") || host.filter({ $0 == ":" }).count == 7),
+               trimmed.range(of: "^::1(:[0-9]+)?([/?#].*)?$",
+                             options: .regularExpression) == nil {
+                return webURL("[" + host + "]" + String(trimmed.dropFirst(host.count)))
+            }
+        }
         // Bare IPv6 loopback: "::1" / "::1:3000" is a local dev server.
         if trimmed.range(of: "^::1(:[0-9]+)?([/?#].*)?$",
                          options: .regularExpression) != nil {
@@ -204,7 +218,9 @@ enum Browser {
                         || (o[0] == 192 && o[1] == 168)))
                 }
             }
-            if priv || priv6 || (!host.contains(".") && !host.contains(":")) {
+            // An explicit :80 is a plain-http server (JS parity).
+            if priv || priv6 || url.port == 80
+                || (!host.contains(".") && !host.contains(":")) {
                 full = "http://" + String(full.dropFirst(8))
             }
         }
@@ -285,7 +301,7 @@ enum Browser {
         // Same scored, visible-only, wait-for-change JS as shared/perf.js:
         // returns in ~50ms with verify text instead of a fixed 400ms sleep.
         let result = try await eval(#"""
-(async()=>{const norm=s=>{const k=String(s??'').trim().replace(/\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
+(async()=>{const norm=s=>{const k=String(s??'').trim().replace(/\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label)));
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
@@ -295,7 +311,9 @@ enum Browser {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
   const wFlat=w.replace(/ /g,'');
+  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'like',mic:'microphone',notification:'notifications',message:'messages',setting:'settings'};
   const score=c=>{if(!c)return 0;if(c===w)return 100;
+    if(SYN[c]===w||SYN[w]===c||(SYN[c]&&SYN[c]===SYN[w]))return 90;
     if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
@@ -429,7 +447,7 @@ enum Browser {
     static func type(_ text: String, into label: String?) async throws -> String {
         // Same scored field match + React-safe set + verify as shared/perf.js.
         try await eval(#"""
-(()=>{const norm=s=>{const k=String(s??'').trim().replace(/\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
+(()=>{const norm=s=>{const k=String(s??'').trim().replace(/\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label ?? "")));
   const text=\#(quoted(text));
   const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset)$/.test(e.type||'')
@@ -518,6 +536,13 @@ enum Browser {
     // "24 Dec 2026" / "2:30 pm" / "1,000": convert what is unambiguous,
     // refuse the rest with the format instead of a vague mismatch.
     // 24/12/2026 is dd/mm in most of the world; only when unambiguous.
+    // "tomorrow" / "today" is how people say a date out loud.
+    const rel=text.trim().toLowerCase();
+    const relD={today:0,tomorrow:1,yesterday:-1}[rel];
+    const relIso=relD!=null?(()=>{const t2=new Date();
+      t2.setDate(t2.getDate()+relD);
+      return t2.getFullYear()+'-'+String(t2.getMonth()+1).padStart(2,'0')+
+        '-'+String(t2.getDate()).padStart(2,'0');})():null;
     const dm=text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})$/);
     const dmy=dm&&+dm[1]>12&&+dm[2]>=1&&+dm[2]<=12
       ?(dm[3].length===2?'20'+dm[3]:dm[3])+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
@@ -561,8 +586,14 @@ enum Browser {
       const w=1+Math.round((t2-first)/(7*864e5));
       return y+'-W'+String(w).padStart(2,'0');};
     const week=wk&&+wkN>=1&&+wkN<=53?wkY+'-W'+String(+wkN).padStart(2,'0')
-      :(dmy||ymd||iso)?isoWeek(dmy||ymd||iso):null;
-    const num=(()=>{let s=text.trim()
+      :(relIso||dmy||ymd||iso)?isoWeek(relIso||dmy||ymd||iso):null;
+    const num=(()=>{let s=text.trim();
+      // "1.5 lakh" / "50k" / "2 million": the amount people say out loud.
+      const mag=s.match(/^[₹$€£]?\s*([+-]?[\d,]*\.?\d+)\s*(lakhs?|crores?|k|thousand|million|billion)$/i);
+      if(mag){const mult={lakh:1e5,lakhs:1e5,crore:1e7,crores:1e7,k:1e3,
+          thousand:1e3,million:1e6,billion:1e9}[mag[2].toLowerCase()];
+        return String(Math.round(parseFloat(mag[1].replace(/,/g,''))*mult*100)/100);}
+      s=s
         .replace(/\s*(percent|%)$/i,'')
         .replace(/\s*(rupees?|rs\.?|inr)$/i,'').replace(/\/-$/,'');
       const neg=/^\(.*\)$/.test(s);
@@ -572,14 +603,17 @@ enum Browser {
       if(/^https?:\/\//i.test(s))return s;
       if(/^localhost([:\/?#]|$)/i.test(s))return 'http://'+s;
       return /^[^\s]+\.[^\s]+$/.test(s)?'https://'+s:null;})();
-    const conv=f.type==='date'?(dmy||ymd||iso)
+    const conv=f.type==='date'?(relIso||dmy||ymd||iso)
       :f.type==='month'?(ymd?ymd.slice(0,7):my?my[2]+'-'+my[1].padStart(2,'0')
-        :iso?iso.slice(0,7):null)
+        :(relIso||iso)?(relIso||iso).slice(0,7):null)
       :f.type==='week'?week
-      :f.type==='email'?text.replace(/\s+/g,'')
+      // "john at gmail dot com" is how an address is said out loud.
+      :f.type==='email'?text.trim().replace(/\s+at\s+/gi,'@')
+          .replace(/\s+dot\s+/gi,'.').replace(/\s+/g,'')
       :f.type==='url'?urlConv
       :f.type==='datetime-local'?dtIso
-      :f.type==='time'?(tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
+      :f.type==='time'?(rel==='noon'?'12:00':rel==='midnight'?'00:00'
+        :tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
           .padStart(2,'0')+':'+(tm[2]||'00')
         :t24?t24[1].padStart(2,'0')+':'+t24[2]:null)
       :f.type==='color'?color

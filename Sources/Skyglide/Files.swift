@@ -55,6 +55,7 @@ enum Files {
             return "error: find needs a name"
         }
         var hits: [String] = []
+        var literalHits: [String] = []
         let root = url(path)
         var rootIsDir: ObjCBool = false
         guard fm.fileExists(atPath: root.path, isDirectory: &rootIsDir) else {
@@ -63,17 +64,15 @@ enum Files {
         guard rootIsDir.boolValue else {
             return "error: \(root.path) is a file, not a folder — read_file it"
         }
-        // Searching ".env" must see hidden files (JS find parity); other
-        // searches skip them so home scans stay fast and clean.
+        // Searching ".env" must see hidden files (JS find parity).
+        // A plain "*.pdf" must not descend ~/.cache: that walk doubled
+        // the scan and junk-capped the hits. Hidden files still match
+        // ("*.env" finds ".env"); hidden folders need asking (".config/").
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        // "sub/*.pdf" / ".config/*.json" asks for hidden explicitly (JS).
         let wantHidden = trimmedName.replacingOccurrences(of: "\\", with: "/")
-            .split(separator: "/").contains {
-                $0.hasPrefix(".") || $0.hasPrefix("*.") || $0.hasPrefix("?.") }
-        let hidden: FileManager.DirectoryEnumerationOptions =
-            wantHidden ? [] : [.skipsHiddenFiles]
+            .split(separator: "/").contains { $0.hasPrefix(".") }
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
-                                       options: hidden.union([.skipsPackageDescendants])) else { return "Cannot read \(path)" }
+                                       options: [.skipsPackageDescendants]) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
         // "sub\\report" / "/sub/report" / "sub/" are the same fragment
         // as "sub/report" (JS find parity); a leading slash never
@@ -88,6 +87,11 @@ enum Files {
         needle = needle.replacingOccurrences(of: "/**/", with: "/")
         if needle.hasSuffix("/**") { needle = String(needle.dropLast(2)) + "*" }
         if needle.isEmpty || needle == "*" { return "error: find needs a name" }
+        // Accent-fold ("resume" finds "résumé.pdf", JS find parity).
+        let fold = { (x: String) in
+            x.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                      locale: nil) }
+        needle = fold(needle)
         // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
         // matching found nothing. Glob-lite compiled once: * any run,
         // ? one char, anchored unless *-edged (JS parity).
@@ -97,11 +101,11 @@ enum Files {
             needle.contains("*") || needle.contains("?") || needle.contains("[")
                 || needle.contains("{")
             ? try? NSRegularExpression(pattern: "^" + Self.globSource(
-                needle.lowercased()) + "$")
+                needle) + "$")
             : nil
         func globHit(_ text: String) -> Bool {
             guard let glob else { return false }
-            let text = text.lowercased()
+            let text = fold(text)
             return glob.firstMatch(in: text,
                 range: NSRange(text.startIndex..., in: text)) != nil
         }
@@ -109,6 +113,15 @@ enum Files {
             // Whole-home scan with no visit cap froze the app (JS parity).
             seen += 1
             if seen > 20000 { capped = true; break }
+            // Hidden folders are not descended unless asked (JS parity);
+            // hidden files still match.
+            if !wantHidden, item.lastPathComponent.hasPrefix(".") {
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: item.path, isDirectory: &isDir),
+                   isDir.boolValue {
+                    walk.skipDescendants(); continue
+                }
+            }
             // Skip ~/Library on a home scan (huge), but not when the
             // user asked to search inside Library itself.
             if item.path.contains("/Library/"),
@@ -121,19 +134,25 @@ enum Files {
             let rel = item.path.hasPrefix(root.path + "/")
                 ? String(item.path.dropFirst(root.path.count + 1))
                 : item.lastPathComponent
-            if (glob != nil ? globHit(item.lastPathComponent)
-                : item.lastPathComponent.localizedCaseInsensitiveContains(needle)) ||
+            // A file literally named "data[1].csv": the bracket glob
+            // matched "data1" instead. Literal wins below (JS parity).
+            if glob != nil, fold(item.lastPathComponent).contains(needle)
+                || (needle.contains("/") && fold(rel).contains(needle)) {
+                literalHits.append(item.path)
+            } else if (glob != nil ? globHit(item.lastPathComponent)
+                : fold(item.lastPathComponent).contains(needle)) ||
                 (needle.contains("/") &&
                  (glob != nil ? globHit(rel)
-                  : rel.localizedCaseInsensitiveContains(needle))) {
+                  : fold(rel).contains(needle))) {
                 hits.append(item.path)
-                if hits.count >= 50 { break }
             }
+            if hits.count >= 50 || literalHits.count >= 50 { break }
         }
+        let found = literalHits.isEmpty ? hits : literalHits
         let note = capped ? "\n(search stopped after 20000 entries — narrow the folder)"
-            : hits.count >= 50 ? "\n(first 50 matches — narrow the name or folder)" : ""
-        return (hits.isEmpty ? "Nothing matching \"\(name)\" under \(path)"
-                             : hits.joined(separator: "\n")) + note
+            : found.count >= 50 ? "\n(first 50 matches — narrow the name or folder)" : ""
+        return (found.isEmpty ? "Nothing matching \"\(name)\" under \(path)"
+                             : found.joined(separator: "\n")) + note
     }
 
     /// Glob-lite to regex source: * ? [ab]/[!a]/[a-z] and {a,b}.

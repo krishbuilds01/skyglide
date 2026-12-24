@@ -302,3 +302,23 @@ test('find brace glob alternation', () => {
   assert.ok(both.includes('a.pdf') && both.includes('b.docx') && !both.includes('c.txt'));
   assert.ok(files.find('{a,c}.txt', dir).includes('c.txt'));
 });
+
+test('find accent fold, literal brackets, hidden files not folders', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'résumé.pdf'), 'x');
+  fs.writeFileSync(path.join(dir, 'data[1].csv'), 'x');
+  fs.writeFileSync(path.join(dir, 'data1'), 'x');
+  fs.writeFileSync(path.join(dir, '.env'), 'x');
+  fs.mkdirSync(path.join(dir, '.cache'));
+  fs.writeFileSync(path.join(dir, '.cache', 'junk.txt'), 'x');
+  fs.writeFileSync(path.join(dir, 'real.txt'), 'x');
+  assert.ok(files.find('resume', dir).includes('résumé.pdf'));
+  assert.ok(files.find('résumé', dir).includes('résumé.pdf'));
+  const lit = files.find('data[1]', dir);
+  assert.ok(lit.includes('data[1].csv') && !lit.includes('data1\n'));
+  assert.ok(files.find('*.env', dir).includes('.env'));
+  const txt = files.find('*.txt', dir);
+  assert.ok(txt.includes('real.txt') && !txt.includes('junk.txt'));
+  assert.ok(files.find('.cache/*.txt', dir).includes('junk.txt'));
+  fs.rmSync(dir, { recursive: true });
+});

@@ -627,28 +627,30 @@ $regions = switch ($layout) {
   { $_ -in 'right','east' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   { $_ -in 'top','north','upper' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
   { $_ -in 'bottom','south','lower' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
-  { $_ -in 'top_left','topleft','nw','north_west' } { @($tl) }
-  { $_ -in 'top_right','topright','ne','north_east' } { @($tr) }
-  { $_ -in 'bottom_left','bottomleft','sw','south_west' } { @($bl) }
-  { $_ -in 'bottom_right','bottomright','se','south_east' } { @($br) }
+  { $_ -in 'top_left','topleft','nw','north_west','northwest' } { @($tl) }
+  { $_ -in 'top_right','topright','ne','north_east','northeast' } { @($tr) }
+  { $_ -in 'bottom_left','bottomleft','sw','south_west','southwest' } { @($bl) }
+  { $_ -in 'bottom_right','bottomright','se','south_east','southeast' } { @($br) }
   { $_ -in 'left_half','half_left' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
   { $_ -in 'right_half','half_right' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   { $_ -in 'top_half','half_top' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
   { $_ -in 'bottom_half','half_bottom' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
   { $_ -in 'thirds' } { @( @($wa.X, $wa.Y, $tw, $wa.Height), @(($wa.X + $tw), $wa.Y, $tw, $wa.Height), @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
-  { $_ -in 'left_third','third_left' } { @( @($wa.X, $wa.Y, $tw, $wa.Height) ) }
-  { $_ -in 'center_third','centre_third','third_center' } { @( @(($wa.X + $tw), $wa.Y, $tw, $wa.Height) ) }
-  { $_ -in 'right_third','third_right' } { @( @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
-  { $_ -in 'left_two_thirds','two_thirds_left' } { @( @($wa.X, $wa.Y, (2 * $tw), $wa.Height) ) }
-  { $_ -in 'top_third' } { @( @($wa.X, $wa.Y, $wa.Width, $th) ) }
+  { $_ -in 'left_third','third_left','left_1/3' } { @( @($wa.X, $wa.Y, $tw, $wa.Height) ) }
+  { $_ -in 'center_third','centre_third','third_center','center_1/3','centre_1/3' } { @( @(($wa.X + $tw), $wa.Y, $tw, $wa.Height) ) }
+  { $_ -in 'right_third','third_right','right_1/3' } { @( @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
+  { $_ -in 'left_two_thirds','two_thirds_left','left_2/3' } { @( @($wa.X, $wa.Y, (2 * $tw), $wa.Height) ) }
+  { $_ -in 'top_third','top_1/3' } { @( @($wa.X, $wa.Y, $wa.Width, $th) ) }
   { $_ -in 'middle_third' } { @( @($wa.X, ($wa.Y + $th), $wa.Width, $th) ) }
-  { $_ -in 'bottom_third' } { @( @($wa.X, ($wa.Y + 2 * $th), $wa.Width, ($wa.Height - 2 * $th)) ) }
+  { $_ -in 'bottom_third','bottom_1/3' } { @( @($wa.X, ($wa.Y + 2 * $th), $wa.Width, ($wa.Height - 2 * $th)) ) }
+  { $_ -in 'top_two_thirds','top_2/3' } { @( @($wa.X, $wa.Y, $wa.Width, (2 * $th)) ) }
+  { $_ -in 'bottom_two_thirds','bottom_2/3' } { @( @($wa.X, ($wa.Y + $th), $wa.Width, ($wa.Height - $th)) ) }
   { $_ -in 'center','centre','middle','centered','centred' } { @( @(($wa.X + [int][Math]::Floor($hw / 2)), ($wa.Y + [int][Math]::Floor($hh / 2)), $hw, $hh) ) }
   { $_ -in 'upper_left','top_left_quarter' } { @($tl) }
   { $_ -in 'upper_right','top_right_quarter' } { @($tr) }
   { $_ -in 'lower_left','bottom_left_quarter' } { @($bl) }
   { $_ -in 'lower_right','bottom_right_quarter' } { @($br) }
-  { $_ -in 'right_two_thirds','two_thirds_right' } { @( @(($wa.X + $tw), $wa.Y, ($wa.Width - $tw), $wa.Height) ) }
+  { $_ -in 'right_two_thirds','two_thirds_right','right_2/3' } { @( @(($wa.X + $tw), $wa.Y, ($wa.Width - $tw), $wa.Height) ) }
   { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }

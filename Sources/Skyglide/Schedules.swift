@@ -162,18 +162,51 @@ enum Schedules {
                 : .tomorrow(hour: hour, minute: minute)
         }
         // "every monday and friday 9am" / "mon, wed, fri 9am" (JS parity).
-        if parts.count >= 3, let (hour, minute) = time(parts.last ?? "") {
+        // "mon-fri" / "monday to friday" / "tue/thu" are the same set
+        // said shorter; a bare "monday 9am" is weekly.
+        if parts.count >= 2, let (hour, minute) = time(parts.last ?? "") {
             let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
                           "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
                           "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
                           "thursday": 5, "fri": 6, "friday": 6,
                           "sat": 7, "saturday": 7]
-            let toks = parts.dropLast()
-                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ",")) }
-                .filter { $0 != "every" && $0 != "and" && !$0.isEmpty }
-            if toks.count >= 2, toks.allSatisfy({ dayMap[$0] != nil }) {
-                return .days(Array(Set(toks.compactMap { dayMap[$0] })),
-                             hour: hour, minute: minute)
+            var toks: [String] = []
+            for part in parts.dropLast() {
+                toks += part.split(whereSeparator: { $0 == "," || $0 == "/" })
+                    .map(String.init)
+            }
+            toks = toks.filter { $0 != "every" && $0 != "and" && !$0.isEmpty }
+            var days: [Int] = []
+            var ok = !toks.isEmpty
+            var i = 0
+            while ok && i < toks.count {
+                let range = toks[i].split(separator: "-").map(String.init)
+                let isRange = range.count == 2
+                let to = i + 2 < toks.count && toks[i + 1] == "to"
+                let a = isRange ? range[0] : toks[i]
+                let b: String? = isRange ? range[1] : (to ? toks[i + 2] : nil)
+                guard let da = dayMap[a],
+                      b == nil || dayMap[b ?? ""] != nil else {
+                    ok = false; break
+                }
+                if let b, let db = dayMap[b] {
+                    var d = da
+                    while true {
+                        days.append(d)
+                        if d == db { break }
+                        d = d % 7 + 1
+                    }
+                    if to { i += 2 }
+                } else {
+                    days.append(da)
+                }
+                i += 1
+            }
+            if ok && !days.isEmpty {
+                let uniq = Array(Set(days))
+                return uniq.count == 1
+                    ? .weekly(day: uniq[0], hour: hour, minute: minute)
+                    : .days(uniq, hour: hour, minute: minute)
             }
         }
         switch parts.count {

@@ -73,7 +73,7 @@ function find(name, dir) {
     if (!fs.statSync(root).isDirectory())
       return 'error: ' + root + ' is a file, not a folder — read_file it';
   } catch { return 'error: no such folder ' + root; }
-  const hits = [];
+  const hits = [], literalHits = [];
   // Fragment match is against the path RELATIVE to the search root:
   // matching the absolute path made "Downloads" (or the username, or
   // "tmp") hit every file under it and junk-cap at 50. Separators are
@@ -82,10 +82,14 @@ function find(name, dir) {
   // the leading slash never appears in a relative path, so it missed.
   // "**/*.pdf" is how people write find-anywhere; the ** segment never
   // appears in a relative path, so it missed top-level files.
-  const frag = needle.replace(/[/\\]+/g, '/').replace(/^(?:\.\/)+/, '')
+  // Accent-fold the needle ("resume" finds "résumé.pdf", Mac
+  // localizedCaseInsensitiveContains parity); names fold only when
+  // non-ASCII, so the common walk pays nothing.
+  const fold = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const frag = fold(needle.replace(/[/\\]+/g, '/').replace(/^(?:\.\/)+/, '')
     .replace(/^\/+|\/+$/g, '')
     .replace(/^(?:\*\*\/)+/, '').replace(/\/\*\*\//g, '/')
-    .replace(/\/\*\*$/, '/*');
+    .replace(/\/\*\*$/, '/*'));
   if (!frag || frag === '*') return 'error: find needs a name'; // "/" alone matched everything
   // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
   // matching found nothing. Glob-lite compiled once: * any run, ?
@@ -108,10 +112,10 @@ function find(name, dir) {
   }
   const globHit = (text) => glob.test(text);
   const fragSlash = frag.includes('/');
-  // "sub/*.pdf" / ".config/*.json" asks for hidden folders explicitly;
-  // skipping them said nothing matching. Plain names still skip hidden.
-  const wantHidden = frag.split('/').some((seg) =>
-    seg.startsWith('.') || seg.startsWith('*.') || seg.startsWith('?.'));
+  // ".config/*.json" / ".env" asks for hidden folders explicitly;
+  // skipping them said nothing matching. A plain "*.pdf" does NOT:
+  // walking ~/.cache for it doubled the scan and junk-capped the hits.
+  const wantHidden = frag.split('/').some((seg) => seg.startsWith('.'));
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
   // Track each folder's real path as we go: a symlink to a sibling
@@ -135,16 +139,29 @@ function find(name, dir) {
       // Cap inside the loop too: one flat folder with 100k entries
       // never recursed, so the walk-entry check never fired.
       if (++seen > 20000) { capped = true; return; }
-      if (entry.name.startsWith('.') && !wantHidden) continue;
+      // Hidden files still match ("*.env" finds ".env"); hidden folders
+      // are not descended unless asked — that walk was the slow part.
+      if (entry.name.startsWith('.') && !wantHidden &&
+          (entry.isDirectory() || (entry.isSymbolicLink() &&
+            (() => { try {
+              return fs.statSync(path.join(current, entry.name)).isDirectory();
+            } catch { return false; } })()))) continue;
       const full = path.join(current, entry.name);
       // Path-fragment match only when the needle has a separator:
       // a plain "Downloads" must return the folder, not its contents.
       // relPath built only then (or for recursion), not per file.
       const relPath = fragSlash || entry.isDirectory()
         ? (rel ? rel + '/' + entry.name : entry.name) : '';
-      const nameLower = entry.name.toLowerCase(); // once, not per check
-      const relLower = fragSlash ? relPath.toLowerCase() : '';
-      if ((glob ? globHit(nameLower) : nameLower.includes(frag)) ||
+      let nameLower = entry.name.toLowerCase(); // once, not per check
+      let relLower = fragSlash ? relPath.toLowerCase() : '';
+      if (/[^\x00-\x7F]/.test(nameLower)) nameLower = fold(nameLower);
+      if (/[^\x00-\x7F]/.test(relLower)) relLower = fold(relLower);
+      // A file literally named "data[1].csv": the bracket glob matched
+      // "data1" instead and missed the real file. Literal wins below.
+      if (glob && (nameLower.includes(frag) ||
+          (fragSlash && relLower.includes(frag))))
+        literalHits.push(full);
+      else if ((glob ? globHit(nameLower) : nameLower.includes(frag)) ||
           (fragSlash && (glob ? globHit(relLower)
             : relLower.includes(frag))))
         hits.push(full);
@@ -161,7 +178,8 @@ function find(name, dir) {
   const note = capped ? '\n(search stopped after 20000 entries — narrow the folder)'
     : hits.length >= 50 ? '\n(first 50 matches — narrow the name or folder)'
     : deep ? '\n(folders deeper than 8 levels were not searched)' : '';
-  return (hits.length ? hits.join('\n')
+  const found = literalHits.length ? literalHits : hits;
+  return (found.length ? found.join('\n')
     : `Nothing matching "${name}" under ${root}`) + note;
 }
 
