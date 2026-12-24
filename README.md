@@ -89,7 +89,7 @@ Skydive does not have:
 - Demo mode: a safe scripted tour on your screen, touches nothing
 - File tools on every platform: list/find/move/trash/read directly,
   never overwrites, trash is recoverable and undoable
-- Local LLM hybrid on Windows + Linux: typed mode via Ollama or any
+- Local LLM hybrid on Mac, Windows + Linux: typed mode via Ollama or any
   OpenAI-compatible server — offline, no key (see below)
 - One-tap updates on Mac
 - Key in macOS Keychain, no server in between, **no telemetry**
@@ -158,7 +158,7 @@ Mouse/keyboard control needs `xdotool` and tiling needs `wmctrl`
 Wayland windows won't respond to clicks yet. No wake word on Linux yet;
 use Connect or `Alt+Shift+Space` to type.
 
-**Local LLM hybrid (Windows + Linux):** pick the brain in the panel — Gemini Live
+**Local LLM hybrid (Mac, Windows + Linux):** pick the brain in the panel — Gemini Live
 (voice), Local LLM (typed), or Hybrid (talk to Gemini, type for the local
 model). Local talks to [Ollama](https://ollama.com) at
 `http://127.0.0.1:11434` or any OpenAI-compatible server; use a vision
@@ -231,6 +231,24 @@ on X11, or ffmpeg). Mac needs Accessibility + Screen Recording permission
 for the app running the server. ⚠️ Whoever can call these tools can click
 and type as you — only connect clients you trust.
 
+## Type or speak
+
+![The Skyglide type box: type a task, or just talk](docs/type-or-speak.png)
+
+Two ways to give Skyglide a task, whichever suits the moment:
+
+- **Speak** — hit **Connect** and talk, or turn on the **"Hey Skyglide"**
+  wake word (Mac/Windows, opt-in) and just say it hands-free. The mic is
+  off while disconnected unless the wake word is on.
+- **Type** — press **`Option+Shift+Space`** on Mac or
+  **`Alt+Shift+Space`** on Windows/Linux and a floating type box appears
+  over whatever you're doing. Type the task, hit Return, done. Handy in a
+  quiet room, for exact text (names, URLs, code), or with the local LLM
+  brain, which is typed-only.
+
+Either way it's the same agent: **Esc** stops it instantly, and sending,
+paying or deleting still waits for your Approve tap.
+
 ## Say this
 
 | You say | Skyglide does |
@@ -256,7 +274,7 @@ and type as you — only connect clients you trust.
   screen while it runs.
 - **Mic off when disconnected**, unless you turn the wake word on
   (Mac/Windows) — then it listens on-device for "Hey Skyglide" only.
-- **Local LLM mode never leaves your machine** (Windows + Linux, typed):
+- **Local LLM mode never leaves your machine** (Mac, Windows + Linux, typed):
   Ollama or any OpenAI-compatible server on localhost, works offline.
 - **No telemetry.** Nothing phones home to us — there is no "us" server.
 

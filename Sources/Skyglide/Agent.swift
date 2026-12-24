@@ -18,6 +18,9 @@ final class Agent: ObservableObject {
     @Published private(set) var phase: Phase = .off { didSet { updateMood() } }
     /// Mic off and replies as text, for typing instead of talking.
     @Published private(set) var quiet = false
+    /// A typed task is running on the local LLM.
+    @Published private(set) var localBusy = false
+    private var localTask: Task<Void, Never>?
     /// Estimated free quota left today, 0...1, for the panel bar.
     @Published private(set) var quotaLeft = Settings.quotaLeft
     private var sessionTokens = 0
@@ -143,6 +146,9 @@ final class Agent: ObservableObject {
 
     /// Everything off, the mic included.
     func stop() {
+        localTask?.cancel()
+        localTask = nil
+        localBusy = false
         reconnectTask?.cancel()
         dropConnection()
         audio.stop()
@@ -271,11 +277,13 @@ final class Agent: ObservableObject {
 
     /// The text box opened. What it says may change the task, and the keys must not mix.
     func pauseForTyping() {
-        if taskRunning { interruptByUser(.typing) }
+        if taskRunning || localBusy { interruptByUser(.typing) }
     }
 
     /// A typed request. One made while connecting goes out as soon as the call is up.
     func submit(_ text: String) {
+        // Local/hybrid: typed commands go to the local model, call or not.
+        if Settings.brain != .gemini { return runLocal(text) }
         guard isOnCall else { return }
         typedText = typedText.map { $0 + "\n" + text } ?? text
         if phase == .ready { sendTyped() }
@@ -294,6 +302,105 @@ final class Agent: ObservableObject {
             heardIsOld = false
             audio.stopPlayback()
             client?.sendText(text)
+        }
+    }
+
+    /// Panel Connect in local mode: is a server answering?
+    func checkLocal() {
+        Task {
+            let up = await LocalBrain.reachable()
+            overlay.showCaption(up
+                ? "Local ready — type a task with the shortcut."
+                : "No local server — start Ollama first.", for: 5)
+        }
+    }
+
+    /// Typed task on the local model: observe, ask, run tools, repeat.
+    /// Same Toolbox as Gemini, so the confirm gate and undo still apply.
+    private func runLocal(_ task: String) {
+        guard !localBusy else {
+            return overlay.showCaption("Local model busy — Esc stops it.", for: 4)
+        }
+        onTask?()
+        localBusy = true
+        taskRunning = true
+        usedHands = false
+        updateMood()
+        overlay.showCaption("Local model working…")
+        localTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                localBusy = false
+                taskRunning = false
+                localTask = nil
+                updateMood()
+            }
+            var messages: [[String: String]] = [
+                ["role": "system", "content": LocalBrain.prompt],
+                ["role": "user", "content": task],
+            ]
+            var retried = false
+            var step = 0
+            while step < 12 {
+                if Task.isCancelled { return overlay.showCaption("Stopped.", for: 3) }
+                step += 1
+                do {
+                    let (frame, facts, needsPicture) = try await toolbox.observe(
+                        after: ToolCall(id: "local", name: "wait", args: [:]))
+                    let factsJSON = (try? JSONSerialization.data(withJSONObject: facts))
+                        .map { String(decoding: $0, as: UTF8.self) } ?? "\(facts)"
+                    messages.append(["role": "user",
+                                     "content": "Screen: " + factsJSON + ". Next JSON only."])
+                    if messages.count > 12 { messages.removeSubrange(2..<(messages.count - 8)) }
+                    let shot = needsPicture ? try? frame.jpeg().base64EncodedString() : nil
+                    let text = try await LocalBrain.chat(messages: messages, shot: shot)
+                    guard let reply = LocalBrain.parse(text) else {
+                        if retried {
+                            return overlay.showCaption(
+                                "Local model gave no usable JSON — try a vision model.", for: 6)
+                        }
+                        retried = true
+                        messages.append(["role": "user",
+                                         "content": "Reply ONLY with the JSON object, no prose."])
+                        step -= 1
+                        continue
+                    }
+                    if !reply.say.isEmpty, Settings.screenText {
+                        overlay.showCaption(reply.say)
+                    }
+                    messages.append(["role": "assistant", "content": text])
+                    if reply.done || reply.tools.isEmpty {
+                        return overlay.showCaption(reply.say.isEmpty ? "Done." : reply.say, for: 6)
+                    }
+                    var results: [String] = []
+                    for call in reply.tools {
+                        if Task.isCancelled { return overlay.showCaption("Stopped.", for: 3) }
+                        if call.name == Toolbox.endCall {
+                            return overlay.showCaption(reply.say.isEmpty ? "Done." : reply.say, for: 6)
+                        }
+                        if !Toolbox.handsOff.contains(call.name) { usedHands = true }
+                        do {
+                            let body = try await toolbox.run(call)
+                            let result = body["result"] as? String ?? "done"
+                            results.append("\(call.name): \(result)")
+                            if result == "cancelled" {
+                                return overlay.showCaption("Cancelled.", for: 4)
+                            }
+                        } catch {
+                            results.append("\(call.name): error: \(error.localizedDescription)")
+                        }
+                    }
+                    messages.append(["role": "user",
+                                     "content": "Results: " + results.joined(separator: " | ")])
+                    if step == 12 { overlay.showCaption("Stopped after 12 steps.", for: 6) }
+                } catch is CancellationError {
+                    return overlay.showCaption("Stopped.", for: 3)
+                } catch {
+                    if Task.isCancelled { return overlay.showCaption("Stopped.", for: 3) }
+                    return overlay.showCaption(
+                        "Local failed: \(error.localizedDescription) — is Ollama running?", for: 8)
+                }
+            }
         }
     }
 
@@ -719,7 +826,8 @@ final class Agent: ObservableObject {
 
     /// Esc stops the task and the voice; Esc again right after hangs up.
     private func escapePressed() {
-        switch escapeKey.press(at: Self.now, busy: taskRunning || audio.isPlaying, connected: isOnCall) {
+        switch escapeKey.press(at: Self.now, busy: taskRunning || localBusy || audio.isPlaying,
+                               connected: isOnCall || localBusy) {
         case .stop: interruptByUser(.escape)
         case .disconnect: log.info("esc twice, hanging up"); hangUp()
         case .ignore: break
@@ -727,6 +835,7 @@ final class Agent: ObservableObject {
     }
 
     private func interruptByUser(_ reason: Halt.Reason) {
+        if localBusy { localTask?.cancel() }
         guard taskRunning || audio.isPlaying else { return }
         if taskRunning {
             halt.stop(reason, calls: (running + queue.joined()).map(\.id), at: Self.now)
@@ -739,7 +848,7 @@ final class Agent: ObservableObject {
 
     private func updateMood() {
         overlay.level = CGFloat(audio.level)
-        if phase == .ready || phase == .connecting { overlay.showStop() } else { overlay.hideStop() }
+        if phase == .ready || phase == .connecting || localBusy { overlay.showStop() } else { overlay.hideStop() }
         if phase != .ready { overlay.mood = .offline }
         else if worker != nil { overlay.mood = .working }
         else if Date().timeIntervalSince(lastSpeechAt) < 0.6 { overlay.mood = .hearing }

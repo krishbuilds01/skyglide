@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 for entry in Schedules.due() {
                     let steps = Routines.peek(entry.name) ?? ""
-                    if !self.agent.isOnCall { self.agent.start() }
+                    if !self.agent.isOnCall, Settings.brain == .gemini { self.agent.start() }
                     self.agent.submit(
                         "Run my saved routine \"\(entry.name)\" now: \(steps)")
                 }
@@ -71,6 +71,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Key, then permissions, then just the cursor.
     private func begin() {
+        if Settings.brain == .local {
+            guard Permissions.allGranted else { return askForPermissions() }
+            setup.close()
+            settingUp = false
+            return agent.checkLocal()
+        }
         guard Settings.apiKey != nil else { return askForKey() }
         guard Permissions.allGranted else { return askForPermissions() }
         setup.close()
@@ -101,7 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func toggleBar() {
         guard !bar.isOpen else { return bar.close() }
-        guard Settings.apiKey != nil, Permissions.allGranted else { return begin() }
+        guard (Settings.apiKey != nil || Settings.brain != .gemini),
+              Permissions.allGranted else { return begin() }
         panel.close()
         agent.pauseForTyping()
         bar.open(CommandBarView(agent: agent, connect: { [weak self] in self?.agent.start() }, submit: { [weak self] text in

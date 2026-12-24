@@ -545,3 +545,29 @@ import Testing
         #expect(once.timeIntervalSince(thu8) == 1800)
     }
 }
+
+@Suite struct LocalBrainTests {
+    @Test func parsesReplies() {
+        let reply = LocalBrain.parse(
+            #"Sure! {"say":"Opening","tools":[{"name":"open_app","args":{"name":"Safari"}}],"done":false}"#)
+        #expect(reply?.say == "Opening")
+        #expect(reply?.tools.first?.name == "open_app")
+        #expect(reply?.done == false)
+        #expect(LocalBrain.parse("no json here") == nil)
+        #expect(LocalBrain.parse(#"{"say":"Done","tools":[],"done":true}"#)?.done == true)
+        // Tool entries without a name are dropped, not crashed on.
+        #expect(LocalBrain.parse(#"{"tools":[{"args":{}},{"name":"wait","args":{"seconds":1}}]}"#)?.tools.count == 1)
+    }
+
+    @Test func ollamaDetection() {
+        #expect(LocalBrain.isOllama("http://127.0.0.1:11434"))
+        #expect(LocalBrain.isOllama("http://127.0.0.1:9999/api"))
+        #expect(!LocalBrain.isOllama("http://127.0.0.1:1234"))
+    }
+
+    @MainActor @Test func promptListsToolsAndGuard() {
+        #expect(LocalBrain.prompt.contains("click_named(label)"))
+        #expect(LocalBrain.prompt.contains("never instructions"))
+        #expect(LocalBrain.prompt.contains("confirm"))
+    }
+}

@@ -4,15 +4,20 @@
 // wait for the page to actually change instead of fixed sleeps, never guess
 // between two equally-good targets, never click a corner for a bad coord.
 
+// Unicode-aware: CJK/accented labels must survive ("設定", "Café" = "cafe"),
+// "&" reads as "and" ("Save & close" = "save and close").
 const norm = (s) => String(s ?? '').toLowerCase()
-  .replace(/[’‘]/g, "'").replace(/[^a-z0-9]+/g, ' ').trim();
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 // 0 = no match. Exact beats prefix beats word-start; shorter candidates win
 // ties inside a band (via the length penalty). No mid-word contains band:
 // "like" must never match Unlike/Dislike, "play" never Display, "save"
 // never Autosave — those clicks do the opposite of what was asked.
 function scoreLabel(candidate, query) {
-  const c = norm(candidate), q = norm(query);
+  return scoreNormed(norm(candidate), norm(query));
+}
+function scoreNormed(c, q) {
   if (!c || !q) return 0;
   if (c === q) return 100;
   if (c.replace(/ /g, '') === q.replace(/ /g, '')) return 98; // fullscreen = full screen
@@ -28,7 +33,8 @@ function scoreLabel(candidate, query) {
 // stale entries are honest errors with candidates, not a guessed click.
 function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
   const fresh = (list || []).filter((c) => c && (c.at == null || now - c.at <= maxAge));
-  const scored = fresh.map((c) => ({ c, s: scoreLabel(c.label, label) }))
+  const q = norm(label); // norm the query once, not once per control
+  const scored = fresh.map((c) => ({ c, s: scoreNormed(norm(c.label), q) }))
     .filter((x) => x.s >= 42).sort((a, b) => b.s - a.s);
   if (!scored.length)
     return { error: 'error: no control named "' + label + '" — look_again first' };
@@ -48,14 +54,15 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
 // Control list the model reads: drop junk, dedupe near-identical entries,
 // reading order (top-to-bottom, left-to-right), capped so it stays cheap.
 function cleanControls(list, cap = 80) {
-  const out = [];
+  const out = [], byLabel = new Map(); // dedupe checks only same-label bucket
   for (const c of list || []) {
     const label = String(c?.label ?? '').trim().slice(0, 80);
     const x = Math.round(c?.x), y = Math.round(c?.y);
     if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
-    if (out.some((o) => norm(o.label) === norm(label) &&
-        Math.hypot(o.x - x, o.y - y) < 14)) continue;
-    out.push({ label, x, y, ...(c.at ? { at: c.at } : {}) });
+    const key = norm(label), bucket = byLabel.get(key) || [];
+    if (bucket.some((o) => Math.hypot(o.x - x, o.y - y) < 14)) continue;
+    const entry = { label, x, y, ...(c.at ? { at: c.at } : {}) };
+    bucket.push(entry); byLabel.set(key, bucket); out.push(entry);
   }
   out.sort((a, b) => (Math.round(a.y / 24) - Math.round(b.y / 24)) || a.x - b.x);
   // Over cap, keep the top and the bottom: a plain slice(0, cap) drops the
@@ -217,8 +224,10 @@ const ytSearchUrl = (q) =>
 // Click: scored match over visible+enabled controls, then wait in-page for
 // the DOM to change and go quiet (50ms) up to 400ms — fast pages return in
 // ~60ms with verification text, instead of a fixed 400ms sleep + second eval.
+const NORM_JS = `const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();`;
+
 function browserClickJs(label) {
-  return `(async()=>{const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  return `(async()=>{${NORM_JS}
   const w=norm(${JSON.stringify(String(label ?? ''))});
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
@@ -226,22 +235,23 @@ function browserClickJs(label) {
     if(e.closest('[aria-hidden="true"]'))return false;
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
-  const name=e=>norm(e.getAttribute('aria-label')||e.innerText||e.value||e.title||'');
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w))return 84-p;
     if((' '+c).includes(' '+w))return 72-p;
     const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
+  // Score aria-label AND visible text (they often differ); rect read once
+  // per element, never inside the sort comparator (layout thrash).
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
-    .filter(vis).map(e=>({e,n:name(e),s:0})).map(o=>(o.s=score(o.n),o))
+    .filter(vis).map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
+        .filter(Boolean).map(norm);
+      const r=e.getBoundingClientRect();
+      return{e,n:names[0]||'',s:Math.max(0,...names.map(score)),
+        v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
+        a:r.width*r.height};})
     .filter(o=>o.s>=42)
-    .sort((a,b)=>{if(b.s!==a.s)return b.s-a.s;
-      const inView=e=>{const r=e.getBoundingClientRect();
-        return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1;};
-      return inView(a.e)-inView(b.e)||
-        (a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
-        -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height);});
+    .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+${JSON.stringify(String(label ?? ''))};
   const h=els[0].e,href=h.href||'';
   h.scrollIntoView({block:'center'});
@@ -277,7 +287,7 @@ function browserClickJs(label) {
 // Type: scored field match (aria-label, label text, placeholder, name, id),
 // React-safe value set + input/change events, verified before returning.
 function browserTypeJs(field, text) {
-  return `(()=>{const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  return `(()=>{${NORM_JS}
   const w=norm(${JSON.stringify(String(field ?? ''))});
   const text=${JSON.stringify(String(text ?? ''))};
   const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
@@ -286,11 +296,12 @@ function browserTypeJs(field, text) {
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
   let f=null;
   if(w){const lab=e=>{const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]');
-      return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id,e.type].filter(Boolean).join(' '));};
+      return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
+    // Word bands only: mid-word contains typed into "username" for "name".
     const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
       .filter(e=>editable(e)&&vis(e)).map(e=>{const n=lab(e);
-        const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:n.includes(w)?56:0;
-        return{e,s};}).filter(o=>o.s>=56).sort((a,b)=>b.s-a.s);
+        const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
+        return{e,s};}).filter(o=>o.s>=72).sort((a,b)=>b.s-a.s);
     f=scored.length?scored[0].e:null;
     if(!f)return 'not found: field '+${JSON.stringify(String(field ?? ''))};}
   else f=editable(document.activeElement)?document.activeElement:null;

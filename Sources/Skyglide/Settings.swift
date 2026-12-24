@@ -42,6 +42,27 @@ enum SpeedMode: String, CaseIterable {
     var screenshotSide: CGFloat { self == .fast ? 896 : 1024 }
 }
 
+/// Which brain answers typed commands, same three choices as Windows/Linux:
+/// Gemini voice, a local LLM (typed only), or hybrid (talk to Gemini, type
+/// for the local model).
+enum Brain: String, CaseIterable {
+    case gemini, local, hybrid
+    var title: String {
+        switch self {
+        case .gemini: return "Voice"
+        case .local: return "Typed"
+        case .hybrid: return "Voice + typed"
+        }
+    }
+    var label: String {
+        switch self {
+        case .gemini: return "Gemini Live (voice)"
+        case .local: return "Local LLM (typed)"
+        case .hybrid: return "Hybrid"
+        }
+    }
+}
+
 /// User preferences. The API key lives in the Keychain, everything else in UserDefaults.
 enum Settings {
     private static let defaults = UserDefaults.standard
@@ -87,6 +108,21 @@ enum Settings {
             defaults.set(0, forKey: "quotaTokens")
         }
         defaults.set(defaults.integer(forKey: "quotaTokens") + tokens, forKey: "quotaTokens")
+    }
+
+    static var brain: Brain {
+        get { defaults.string(forKey: "brain").flatMap(Brain.init) ?? .gemini }
+        set { defaults.set(newValue.rawValue, forKey: "brain") }
+    }
+
+    /// Local LLM server (Ollama or OpenAI-compatible) and model, typed mode.
+    static var localURL: String {
+        get { defaults.string(forKey: "localURL") ?? "http://127.0.0.1:11434" }
+        set { defaults.set(newValue, forKey: "localURL") }
+    }
+    static var localModel: String {
+        get { defaults.string(forKey: "localModel") ?? "qwen2.5vl" }
+        set { defaults.set(newValue, forKey: "localModel") }
     }
 
     static var cursorColor: CursorColor {

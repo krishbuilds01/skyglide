@@ -118,6 +118,9 @@ struct PanelView: View {
     @State private var loadingVoice: Voice?
     @State private var cursorColor = Settings.cursorColor
     @State private var speedMode = Settings.speedMode
+    @State private var brain = Settings.brain
+    @State private var localURL = Settings.localURL
+    @State private var localModel = Settings.localModel
     @State private var wakeWord = Settings.wakeWord
     @State private var shareStats = Counter.enabled
     @State private var update: String?
@@ -196,6 +199,22 @@ struct PanelView: View {
                     }
                 }
                 .geometryGroup() // moves as one piece while the drawer opens
+                divider
+                row("brain", "Brain", brain.title, tint: Brand.deep, on: true) {
+                    Menu {
+                        ForEach(Brain.allCases, id: \.self) { option in
+                            Button(option.label) { brain = option }
+                        }
+                    } label: {
+                        Text(brain.label).font(.system(size: 12)).lineLimit(1).fixedSize()
+                            .foregroundStyle(Color.primary)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.35)))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+                if brain != .gemini { localFields }
             }
             card {
                 row("keyboard", "Shortcut", "Opens the type box", tint: Brand.deep, on: true) {
@@ -256,6 +275,9 @@ struct PanelView: View {
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: cursorColor) { Settings.cursorColor = cursorColor; agent.cursorColorChanged() }
         .onChange(of: speedMode) { Settings.speedMode = speedMode }
+        .onChange(of: brain) { Settings.brain = brain }
+        .onChange(of: localURL) { Settings.localURL = localURL }
+        .onChange(of: localModel) { Settings.localModel = localModel }
         .onChange(of: shareStats) { Counter.setEnabled(shareStats) }
         .onChange(of: wakeWord) {
             Settings.wakeWord = wakeWord
@@ -321,6 +343,8 @@ struct PanelView: View {
     }
 
     private var status: (text: String, color: Color) {
+        if agent.localBusy { return ("Local model working…", .green) }
+        if brain == .local { return ("Local LLM — type a task", .gray) }
         if !hasKey { return ("Add your Gemini key", .orange) }
         switch agent.phase {
         case .off: return (missingPermissions > 0 ? "Needs permissions" : "Disconnected", .orange)
@@ -333,7 +357,10 @@ struct PanelView: View {
 
     private var callButton: some View {
         let onCall = agent.phase == .ready || agent.phase == .connecting
-        return Button { onCall ? agent.hangUp() : connect() } label: {
+        return Button {
+            if brain == .local && !onCall { agent.checkLocal() }
+            else if onCall { agent.hangUp() } else { connect() }
+        } label: {
             Text(onCall ? "Disconnect" : "Connect")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(onCall ? Color.red : .white)
@@ -344,6 +371,19 @@ struct PanelView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    private var localFields: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("http://127.0.0.1:11434", text: $localURL)
+                .textFieldStyle(.roundedBorder).font(.system(size: 12))
+            TextField("qwen2.5vl", text: $localModel)
+                .textFieldStyle(.roundedBorder).font(.system(size: 12))
+            Text("Local = Ollama or any OpenAI-compatible server on your Mac. Nothing is downloaded by Skyglide; a vision model (qwen2.5vl, llama3.2-vision) sees the screen, a text model works blind. Typed commands only — voice stays Gemini.")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 49).padding(.trailing, 11).padding(.bottom, 10)
     }
 
     private var wakeDetail: String {

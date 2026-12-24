@@ -97,7 +97,9 @@ struct CommandBarView: View {
         case .ready: return micOn ? "The mic is on, so you can also just talk." : "The mic is off. Replies appear as text under the pointer."
         case .connecting: return "Connecting… You can already type."
         case .failed(let message): return message
-        case .off, .disconnected: return "Press Return to connect."
+        case .off, .disconnected:
+            return Settings.brain == .gemini ? "Press Return to connect."
+                : "Typed tasks go to your local model. Esc stops it."
         }
     }
 
@@ -105,7 +107,7 @@ struct CommandBarView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 12) {
                 PointerShape().fill(Brand.sky).frame(width: 17, height: 17)
-                if agent.isOnCall { request } else { offline }
+                if agent.isOnCall || Settings.brain != .gemini { request } else { offline }
             }
             .frame(height: 30)
             Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 29)

@@ -29,6 +29,14 @@ test('matchControl corpus: realistic labels, exact raw wins ties', () => {
   assert.equal(pick(['👍 Like'], 'like'), '👍 Like');
   assert.equal(pick(['Play', 'Playlist'], 'play'), 'Play');
   assert.equal(pick(['Sign in', 'Sign up'], 'sign in'), 'Sign in');
+  // Unicode + ampersand labels used to norm away to nothing / mismatch.
+  assert.equal(pick(['設定', 'Settings'], '設定'), '設定');
+  assert.equal(pick(['Café menu', 'Cafe'], 'cafe menu'), 'Café menu');
+  assert.equal(pick(['Save & close', 'Save'], 'save and close'), 'Save & close');
+  assert.equal(pick(['Mute', 'Unmute'], 'mute'), 'Mute');
+  assert.equal(pick(['Follow', 'Following'], 'follow'), 'Follow');
+  assert.equal(pick(['Log in', 'Sign up'], 'login'), 'Log in');
+  assert.equal(pick(['Checkout', 'Check out'], 'check out'), 'Check out');
 });
 
 test('matchControl: fuzzy, ambiguous, stale, missing', () => {
@@ -121,6 +129,9 @@ test('browser JS generators escape and guard', () => {
   assert.match(p.browserClickJs(''), /no label/);
   assert.ok(p.browserClickJs('";alert(1);//').includes('\\"')); // JSON-escaped
   assert.match(p.browserTypeJs('email', 'a@b.c'), /typed/);
+  // Generated in-page norm keeps unicode letters (single-backslash escapes).
+  assert.ok(p.browserClickJs('x').includes(String.raw`\p{L}`));
+  assert.ok(!p.browserClickJs('x').includes(String.raw`\\p{L}`));
   assert.equal(p.ytSearchUrl('lofi beats'), 'https://www.youtube.com/results?search_query=lofi+beats');
 });
 

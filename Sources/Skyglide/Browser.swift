@@ -159,7 +159,7 @@ enum Browser {
         // Same scored, visible-only, wait-for-change JS as shared/perf.js:
         // returns in ~50ms with verify text instead of a fixed 400ms sleep.
         let result = try await eval(#"""
-        (async()=>{const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+        (async()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const w=norm(\#(quoted(label)));
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
@@ -167,7 +167,6 @@ enum Browser {
     if(e.closest('[aria-hidden="true"]'))return false;
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
-  const name=e=>norm(e.getAttribute('aria-label')||e.innerText||e.value||e.title||'');
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
@@ -175,14 +174,14 @@ enum Browser {
     if((' '+c).includes(' '+w))return 72-p;
     const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
-    .filter(vis).map(e=>({e,n:name(e),s:0})).map(o=>(o.s=score(o.n),o))
+    .filter(vis).map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
+        .filter(Boolean).map(norm);
+      const r=e.getBoundingClientRect();
+      return{e,n:names[0]||'',s:Math.max(0,...names.map(score)),
+        v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
+        a:r.width*r.height};})
     .filter(o=>o.s>=42)
-    .sort((a,b)=>{if(b.s!==a.s)return b.s-a.s;
-      const inView=e=>{const r=e.getBoundingClientRect();
-        return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1;};
-      return inView(a.e)-inView(b.e)||
-        (a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
-        -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height);});
+    .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+\#(quoted(label));
   const h=els[0].e,href=h.href||'';
   h.scrollIntoView({block:'center'});
@@ -233,7 +232,7 @@ enum Browser {
     static func type(_ text: String, into label: String?) async throws -> String {
         // Same scored field match + React-safe set + verify as shared/perf.js.
         try await eval(#"""
-        (()=>{const norm=s=>String(s??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+        (()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const w=norm(\#(quoted(label ?? "")));
   const text=\#(quoted(text));
   const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
@@ -242,11 +241,11 @@ enum Browser {
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
   let f=null;
   if(w){const lab=e=>{const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]');
-      return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id,e.type].filter(Boolean).join(' '));};
+      return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
     const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
       .filter(e=>editable(e)&&vis(e)).map(e=>{const n=lab(e);
-        const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:n.includes(w)?56:0;
-        return{e,s};}).filter(o=>o.s>=56).sort((a,b)=>b.s-a.s);
+        const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
+        return{e,s};}).filter(o=>o.s>=72).sort((a,b)=>b.s-a.s);
     f=scored.length?scored[0].e:null;
     if(!f)return 'not found: field '+\#(quoted(label ?? ""));}
   else f=editable(document.activeElement)?document.activeElement:null;

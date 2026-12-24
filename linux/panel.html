@@ -498,12 +498,20 @@ async function runLocal(task){
  localBusy=true;localBusyFlag=true;localStop=false;localAbort=new AbortController();ipcRenderer.send('state',true);
  setStatus('Local model working…',true);
  const messages=[{role:'system',content:LOCAL_PROMPT},{role:'user',content:task}];
+ let retried=false;
  try{
   for(let step=0;step<12&&!localStop;step++){
    const obs=await ipcRenderer.invoke('observe',{});
    if(obs.text)messages.push({role:'user',content:obs.text});
+   if(messages.length>12)messages.splice(2,messages.length-10);
    const reply=parseLocalReply(await localChat(messages,obs.shot));
-   if(!reply){setStatus('Local model gave no usable JSON — try a vision model');break;}
+   if(!reply){
+    // One correction round: small models often answer prose first.
+    if(retried){setStatus('Local model gave no usable JSON — try a vision model');break;}
+    retried=true;step--;
+    messages.push({role:'user',content:'Reply ONLY with the JSON object, no prose.'});
+    continue;
+   }
    if(reply.say&&$('screen').checked)ipcRenderer.send('caption',reply.say);
    if(reply.say)speakLocal(reply.say);
    messages.push({role:'assistant',content:JSON.stringify(reply)});

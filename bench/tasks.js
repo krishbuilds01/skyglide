@@ -48,6 +48,13 @@ function pureBenches() {
     [['Save draft', 'Save'], 'save', 'Save'], [['Comments'], 'comment', 'Comments'],
     [['Picture-in-picture'], 'picture in picture', 'Picture-in-picture'],
     [['Home', 'Homepage'], 'home', 'Home'], [['Send', 'Send now'], 'send', 'Send'],
+    [['設定', 'Settings'], '設定', '設定'],
+    [['Café menu', 'Cafe'], 'cafe menu', 'Café menu'],
+    [['Save & close', 'Save'], 'save and close', 'Save & close'],
+    [['Mute', 'Unmute'], 'mute', 'Mute'], [['Follow', 'Following'], 'follow', 'Follow'],
+    [['Log in', 'Sign up'], 'login', 'Log in'],
+    [['Delete', 'Delete account'], 'delete', 'Delete'],
+    [['Turn on', 'Turn off'], 'turn on', 'Turn on'],
   ];
   const pick = (labels, q) => perf.matchControl(
     labels.map((l, i) => ({ label: l, x: 100 + i * 300, y: 200 })), q).control?.label ?? null;
@@ -71,6 +78,12 @@ function pureBenches() {
   const messy = [];
   for (let i = 0; i < 60; i++) messy.push({ label: 'Item ' + (i % 20), x: 100 + (i % 5), y: 100 + i });
   messy.push({ label: '', x: 1, y: 1 }, { label: 'Offscreen', x: 1200, y: 5 });
+  const big = Array.from({ length: 400 }, (_, i) =>
+    ({ label: 'Control number ' + i + ' settings', x: i % 999, y: (i * 7) % 999 }));
+  let tb = performance.now();
+  for (let i = 0; i < 50; i++) perf.cleanControls(big);
+  row('cleanControls 400 controls x50', 'O(n^2) re-norm per pair',
+    ms(performance.now() - tb));
   const cleaned = perf.cleanControls(messy);
   row('control list entries (messy 62)', messy.length, cleaned.length, 'entries');
   row('control list chars to model',
