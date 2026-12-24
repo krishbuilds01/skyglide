@@ -462,6 +462,11 @@ final class WakeListener {
                 || words[start] == "s"
                 // "hey sky glide glide open…": repeated second half.
                 || ["glide", "glides", "glyde", "glade", "glaide"]
+                    .contains(match[start])
+                // "hey skyglide sky/skygl/gli open…": trailing
+                // cut-off echo of the name itself.
+                || ["sky", "skye", "skai", "skyg", "skygl",
+                    "skygli", "skyglid", "gli", "glid"]
                     .contains(match[start]) {
             start += 1
         }

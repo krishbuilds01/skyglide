@@ -5408,4 +5408,56 @@ import Testing
             "kal subah i mean kal shaam 6 baje") != nil)
         #expect(Schedules.parse("whenever i mean") == nil)
     }
+
+    @Test func cont70TrailingEchoScratchThatSkyglideSky() throws {
+        // Phrase, then its own start again cut off.
+        #expect(Instant.deduped("open chrome open")
+            .contains("open chrome"))
+        #expect(Instant.deduped("scroll down scroll dow")
+            .contains("scroll down"))
+        #expect(Instant.parseIntents("open youtube open")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down scroll")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("youtube kholo youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.isStop("stop st"))
+        // A real second command is not a trailing echo.
+        #expect(!Instant.deduped("open chrome open youtube")
+            .contains("open chrome"))
+        // Correction markers retry on a miss only.
+        #expect(Instant.parseIntents(
+            "open temporal scratch that open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open chrome nahi open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("bhool jao open vite")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("no no open playwright")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("chhodo open story book")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open turbo repo")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("galti se ruk jao"))
+        // Wake: trailing cut-off echo of the name.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglide sky open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglide skygl open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglide gli open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide sky is on") == nil)
+        // Schedules trailing echo / correction on a miss only.
+        #expect(Schedules.parse(
+            "kal subah 9 baje kal") != nil)
+        #expect(Schedules.parse(
+            "kal subah scratch that parso shaam 6 baje") != nil)
+        #expect(Schedules.parse("whenever scratch that") == nil)
+    }
 }

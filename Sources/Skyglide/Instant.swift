@@ -608,6 +608,27 @@ enum Instant {
         "airbyte": "https://airbyte.com",
         "confluent": "https://www.confluent.io",
         "redpanda": "https://redpanda.com",
+        // Vite/Webpack/Playwright, said plainly.
+        "vite": "https://vite.dev",
+        "webpack": "https://webpack.js.org",
+        "esbuild": "https://esbuild.github.io",
+        "rollup": "https://rollupjs.org",
+        "parcel": "https://parceljs.org",
+        "babel": "https://babeljs.io",
+        "swc": "https://swc.rs",
+        "biome": "https://biomejs.dev",
+        "eslint": "https://eslint.org",
+        "prettier": "https://prettier.io",
+        "vitest": "https://vitest.dev",
+        "jest": "https://jestjs.io",
+        "mocha": "https://mochajs.org",
+        "puppeteer": "https://pptr.dev",
+        "playwright": "https://playwright.dev",
+        "cypress": "https://www.cypress.io",
+        "selenium": "https://www.selenium.dev",
+        "turborepo": "https://turborepo.com",
+        "storybook": "https://storybook.js.org",
+        "chromatic": "https://www.chromatic.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -775,6 +796,10 @@ enum Instant {
         "duck db": "https://duckdb.org",
         "dbt cloud": "https://www.getdbt.com",
         "red panda": "https://redpanda.com",
+        "turbo repo": "https://turborepo.com",
+        "story book": "https://storybook.js.org",
+        "play wright": "https://playwright.dev",
+        "web pack": "https://webpack.js.org",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2540,7 +2565,30 @@ enum Instant {
                 restarted.append(again.joined(separator: " "))
             }
         }
-        for marker in [["no", "wait"], ["wait", "no"],
+        // Trailing echo: the phrase, then its own start again
+        // cut off ("open chrome open", "scroll down scroll
+        // dow", "youtube kholo youtube", "stop st"). The echo
+        // must be a word-prefix of the phrase, so a real second
+        // command ("open chrome open youtube") is untouched.
+        for split in 1..<words.count {
+            let suffix = Array(words[split...])
+            guard suffix.count <= split,
+                  !(split == 1 && suffix[0] == words[0]),
+                  zip(suffix, words).allSatisfy({
+                      $0.1.hasPrefix($0.0)
+                  }),
+                  suffix[0] == words[0] || suffix[0].count >= 2
+            else { continue }
+            restarted.append(words[..<split]
+                .joined(separator: " "))
+        }
+        for marker in [["scratch", "that"], ["forget", "that"],
+                       ["forget", "it"], ["bhool", "jao"],
+                       ["bhool", "ja"], ["chhod", "do"],
+                       ["chhodo"], ["rehne", "do"],
+                       ["galti", "se"], ["no", "no"], ["nahi"],
+                       ["i", "said"],
+                       ["no", "wait"], ["wait", "no"],
                        ["arre", "nahi"], ["nahi", "nahi"],
                        ["sorry"], ["oops"],
                        ["i", "mean"], ["i", "meant"],
