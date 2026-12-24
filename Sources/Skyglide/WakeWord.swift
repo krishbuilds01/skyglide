@@ -138,31 +138,45 @@ final class WakeListener {
         // lowercased() + split + map copies (bench/cont10-mac.js).
         // Non-ASCII letters fall back to the exact old path.
         let raw: [String]
+        // Sentence starts: "…done. Skyglide, open chrome" calls
+        // the name at a sentence start, greeting or not.
+        var sentenceStarts: Set<Int> = [0]
         if text.utf8.allSatisfy({ $0 < 128 }) {
             var tokens: [String] = []
             var token: [UInt8] = []
+            var nextIsStart = false
+            func flush() {
+                guard !token.isEmpty else { return }
+                if nextIsStart { sentenceStarts.insert(tokens.count) }
+                nextIsStart = false
+                tokens.append(String(decoding: token, as: UTF8.self))
+                token.removeAll(keepingCapacity: true)
+            }
             for byte in text.utf8 {
                 switch byte {
                 case 65...90: token.append(byte + 32)
                 case 97...122, 48...57: token.append(byte)
                 default:
-                    if !token.isEmpty {
-                        tokens.append(String(decoding: token, as: UTF8.self))
-                        token.removeAll(keepingCapacity: true)
+                    flush()
+                    if byte == 46 || byte == 33 || byte == 63
+                        || byte == 10 {
+                        nextIsStart = true
                     }
                 }
             }
-            if !token.isEmpty {
-                tokens.append(String(decoding: token, as: UTF8.self))
-            }
+            flush()
             raw = tokens
         } else {
             raw = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         }
         var words: [String] = []
+        var wordStarts: Set<Int> = []
         words.reserveCapacity(raw.count)
         var index = 0
         while index < raw.count {
+            if sentenceStarts.contains(index) {
+                wordStarts.insert(words.count)
+            }
             // "sky glides" / "sky glyde" are the name split in two.
             // "sky light" is what some voices make of the name.
             if raw[index] == "sky", index + 1 < raw.count,
@@ -173,7 +187,11 @@ final class WakeListener {
             }
         }
         guard let call = words.indices.first(where: {
-            $0 == 0 ? words[$0] == "skyglide" : soundsLike.contains(words[$0]) && greetings.contains(words[$0 - 1])
+            // A variant at a sentence start ("Skylide, open…")
+            // is the call; mid-sentence it still needs a greeting.
+            soundsLike.contains(words[$0])
+                && (wordStarts.contains($0)
+                    || ($0 > 0 && greetings.contains(words[$0 - 1])))
         }) else { return nil }
         // Calling twice is still only calling: skip greetings, the name
         // again and a possessive "s" right after the call, but keep

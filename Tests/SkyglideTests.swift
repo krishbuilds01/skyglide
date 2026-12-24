@@ -2440,4 +2440,99 @@ import Testing
         #expect(!Programmatic.isJXA("//javascript 1"))
     }
 
+    @Test func cont23KeysGateDomainWake() throws {
+        // Multi-word keys after modifiers, every separator spelling.
+        #expect(try Keys.parse("cmd page down") == Keys.parse("cmd+pagedown"))
+        #expect(try Keys.parse("cmd left arrow") == Keys.parse("cmd+left"))
+        #expect(try Keys.parse("cmd-page-down") == Keys.parse("cmd+pagedown"))
+        #expect(try Keys.parse("cmd-shift-t") == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("cmd -") == Keys.parse("cmd+-"))
+        #expect(try Keys.parse("page-down") == Keys.parse("pagedown"))
+        // Hotkey send gate: separator spellings no longer dodge it.
+        func hotkeyTier(_ keys: String) -> Tier {
+            Tiers.classify(ToolCall(id: "1", name: "hotkey",
+                                    args: ["keys": keys]),
+                           frontApp: "WhatsApp")
+        }
+        #expect(hotkeyTier("cmd shift enter") == .confirm)
+        #expect(hotkeyTier("command-enter") == .confirm)
+        #expect(hotkeyTier("cmd_enter") == .confirm)
+        #expect(hotkeyTier("enter") == .confirm)
+        #expect(hotkeyTier("cmd+t") == .reversible)
+        // Typed newline sends in a chat box like press_enter.
+        #expect(Tiers.classify(ToolCall(
+            id: "1", name: "type", args: ["text": "hi\n"]),
+            frontApp: "WhatsApp") == .confirm)
+        #expect(Tiers.classify(ToolCall(
+            id: "1", name: "type", args: ["text": "hi\n"]),
+            frontApp: "Chrome") == .reversible)
+        // Dangerous consent/destructive labels, whole words only.
+        for label in ["Approve", "Accept", "Remove item",
+                      "Discard changes", "Overwrite", "Reserve now"] {
+            #expect(Tiers.isDangerous(label), "\(label)")
+        }
+        #expect(!Tiers.isDangerous("Approved sites"))
+        #expect(!Tiers.isDangerous("Removal van hire"))
+        // rm spellings: quoted, =true, and "--" ends the flags.
+        func scriptTier(_ script: String) -> Tier {
+            Tiers.classify(ToolCall(id: "1", name: "apple_script",
+                                    args: ["script": script]))
+        }
+        #expect(scriptTier("rm --recursive=true --force /tmp/x") == .never)
+        #expect(scriptTier("'rm' -rf /tmp/x") == .never)
+        #expect(scriptTier("rm -- -rf") == .reversible)
+        #expect(scriptTier("rm --recursive=false --force /tmp/x")
+            == .reversible)
+        // Tool failures without the colon still stop the batch.
+        #expect(ToolResult.failed("Error opening Chrome"))
+        #expect(ToolResult.failed("Failed to click Send"))
+        #expect(ToolResult.failed("Access denied"))
+        #expect(!ToolResult.failed("Clicked Send"))
+        // Domain shape is not a real address; LAN is http, public
+        // lookalikes are not.
+        #expect(Instant.parseIntents("open 999.999.999.999").isEmpty)
+        #expect(Instant.parseIntents("open example.com:99999").isEmpty)
+        #expect(Instant.parseIntents("open -bad.com").isEmpty)
+        #expect(Instant.parseIntents("open 172.16.0.5:8080")
+            .first?.args["url"] == "http://172.16.0.5:8080")
+        #expect(Instant.parseIntents("open printer.local")
+            .first?.args["url"] == "http://printer.local")
+        #expect(Instant.parseIntents("open myhost:3000")
+            .first?.args["url"] == "http://myhost:3000")
+        #expect(Instant.parseIntents("open localhost.evil.com")
+            .first?.args["url"] == "https://localhost.evil.com")
+        // Stop with a prefix, click keys are not click targets.
+        #expect(Instant.isStop("please stop"))
+        #expect(Instant.isStop("hey skyglide stop"))
+        #expect(!Instant.isStop("please stop the music"))
+        #expect(Instant.clickCandidate("press page down") == nil)
+        // Search site-first forms.
+        #expect(Instant.parseIntents("search on youtube for cats")
+            .map(\.key) == ["search:youtube:cats"])
+        #expect(Instant.parseIntents("youtube search cats")
+            .map(\.key) == ["search:youtube:cats"])
+        #expect(Instant.parseIntents("play on youtube arijit")
+            .map(\.key) == ["search:youtube:arijit"])
+        // Wake variant at a sentence start; mid-sentence still
+        // needs the greeting.
+        #expect(WakeListener.wordsAfterCall(in: "Skylide, open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "all done. Skyglide, open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skylide is a thing") == nil)
+        // Settings route said the other way round.
+        #expect(Programmatic.route("settings wifi") != nil)
+        #expect(Programmatic.route("wifi-setting") != nil)
+        #expect(Programmatic.route("screen-time") != nil)
+        // Endpoint decoration is not the last word.
+        #expect(Endpoint.score("thanks :)") > 0.8)
+        // Dupe: root-dot host and trailing-slash landing page.
+        let now = Date()
+        #expect(Instant.isDupe(
+            ToolCall(id: "1", name: "browser_open",
+                     args: ["url": "https://youtube.com./feed/"]),
+            fired: ["nav:https://www.youtube.com": now], now: now))
+    }
+
 }

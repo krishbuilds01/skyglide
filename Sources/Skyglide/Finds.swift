@@ -69,7 +69,14 @@ enum Endpoint {
         if trimmed.hasSuffix("...") || trimmed.hasSuffix("\u{2026}") {
             return 0.1
         }
-        let cleaned = Instant.clean(String(trimmed))
+        // "thanks :)" / "open chrome \u{1F44D}": the last token is
+        // decoration, not the last word said.
+        var core = trimmed
+        while let last = core.last, !last.isLetter, !last.isNumber,
+              !".!?".contains(last) {
+            core = core.dropLast()
+        }
+        let cleaned = Instant.clean(String(core))
         guard !cleaned.isEmpty else { return 0 }
         let last = cleaned.lastIndex(of: " ")
             .map { cleaned[cleaned.index(after: $0)...] } ?? cleaned[...]
@@ -77,7 +84,7 @@ enum Endpoint {
         if dangling.contains(last) { return 0.1 }
         if completeEndings.contains(last) { return 0.85 }
         // Quoted/bracketed endings: "\"open chrome.\"" is finished.
-        var tail = trimmed
+        var tail = core
         while let last = tail.last, "\"')]}".contains(last) {
             tail = tail.dropLast()
         }
@@ -207,6 +214,10 @@ enum Tiers {
         "shut down", "restart", "shutdown", "install", "uninstall",
         "allow", "authorize", "authorise", "grant access",
         "approve payment", "confirm purchase", "delete everything",
+        // Permission/consent and destructive verbs that gated
+        // nothing bare: "Approve", "Remove", "Discard changes".
+        "approve", "accept", "remove", "discard", "overwrite",
+        "format", "wipe", "reserve now", "place bid", "confirm bid",
     ]
     /// Whole-word / whole-phrase sets: checking 14 labels x 3 affix
     /// forms (42 prefix/suffix/contains scans) per click to answer
@@ -242,6 +253,8 @@ enum Tiers {
         "teams", "microsoft teams", "signal", "messenger", "outlook",
         "microsoft outlook", "google chat", "thunderbird", "skype",
         "wechat", "line", "viber", "spark", "airmail", "mimestream",
+        "element", "zulip", "mattermost", "beeper", "rocketchat",
+        "kakaotalk", "kakao talk",
     ]
 
     /// "Send message" / "Delete account" / "Pay now" gate like "Send";
@@ -334,13 +347,27 @@ enum Tiers {
             // Recursive+force never runs; recursive alone confirms.
             var recursive = false
             let tokens = script.split(separator: " ")
-            for (index, token) in tokens.enumerated()
-            where token == "rm" || token.hasSuffix("/rm") {
+            for (index, rawToken) in tokens.enumerated() {
+                // "'rm'" / "\"rm\"" / "\\rm" is still rm.
+                var token = rawToken
+                while let first = token.first,
+                      "'\"\\".contains(first) { token = token.dropFirst() }
+                while let last = token.last,
+                      "'\"\\".contains(last) { token = token.dropLast() }
+                guard token == "rm" || token.hasSuffix("/rm") else { continue }
                 var force = false, deep = false
                 for flag in tokens.dropFirst(index + 1) {
-                    guard flag.hasPrefix("-") else { break }
-                    if flag == "--recursive" { deep = true }
-                    else if flag == "--force" { force = true }
+                    // "--" ends the flags: "rm -- -rf" deletes a
+                    // file named -rf, it is not a recursive wipe.
+                    guard flag.hasPrefix("-"), flag != "--" else { break }
+                    // "--recursive=true" spelling dodged the exact
+                    // match; "=false" is not the flag at all.
+                    func longFlag(_ name: String) -> Bool {
+                        flag == name || flag == name + "=true"
+                            || flag == name + "=yes" || flag == name + "=1"
+                    }
+                    if longFlag("--recursive") { deep = true }
+                    else if longFlag("--force") { force = true }
                     else if !flag.hasPrefix("--") {
                         if flag.contains("r") { deep = true }
                         if flag.contains("f") { force = true }
@@ -363,28 +390,38 @@ enum Tiers {
             // Enter in a chat/mail box sends; Enter in a search box
             // just searches. Only the former needs the gate.
             let enters = Toolbox.flagValue(call.args["press_enter"])
-            return enters && Self.isMessagingApp(frontApp)
+            // A newline inside the typed text sends in a chat box
+            // just like press_enter, gate or no flag.
+            let newline = (call.args["text"] as? String)?.utf8
+                .prefix(8192).contains { $0 == 10 || $0 == 13 } ?? false
+            return (enters || newline) && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
         case "hotkey", "press_key":
-            // "cmd + enter" / "command+return" dodged the exact match.
-            let keys = Instant.clean(
-                (call.args["keys"] as? String)
-                    ?? (call.args["key"] as? String) ?? "")
-                .replacingOccurrences(of: " ", with: "")
-                .replacingOccurrences(of: "command", with: "cmd")
-                .replacingOccurrences(of: "meta", with: "cmd")
-                .replacingOccurrences(of: "super", with: "cmd")
-                .replacingOccurrences(of: "\u{2318}", with: "cmd")
-                .replacingOccurrences(of: "return", with: "enter")
-            // "enter+cmd" and "cmd+shift+enter" send too; the exact
-            // two-string match let both past the gate.
-            let parts = Set(keys.split(separator: "+").map(String.init))
+            // One split on every separator spelling, not five
+            // replacingOccurrences copies: "cmd shift enter",
+            // "cmd_enter" and "command-enter" dodged the old
+            // space-deleting match (no "+" left to split on).
+            let rawKeys = (call.args["keys"] as? String)
+                ?? (call.args["key"] as? String) ?? ""
+            let parts = Set(Instant.clean(String(rawKeys.prefix(120)))
+                .split(whereSeparator: { "+ _-\t".contains($0) })
+                .map { part -> String in
+                    switch part {
+                    case "command", "meta", "super", "win", "\u{2318}":
+                        return "cmd"
+                    case "control": return "ctrl"
+                    case "return", "numpadenter", "kpenter":
+                        return "enter"
+                    default: return String(part)
+                    }
+                })
+            // "enter+cmd" and "cmd+shift+enter" send too.
             if parts.contains("enter"),
                parts.contains("cmd") || parts.contains("ctrl") {
                 return .confirm
             }
             // Plain Enter in a chat/mail box sends, same as type+enter.
-            return keys == "enter" && Self.isMessagingApp(frontApp)
+            return parts == ["enter"] && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
         default:
             return .reversible
@@ -405,7 +442,12 @@ enum ToolResult {
         "timed out", "timeout", "unavailable", "blocked:",
         // Returned (not thrown) failures the batch ran past:
         "clipboard has no", "nothing to undo", "nothing undoable",
-        "cannot ", "unable to", "no app called"]
+        "cannot ", "unable to", "no app called",
+        // Same failures without the colon: "Error opening…",
+        // "Failed to click…", "Access denied" ran the batch on.
+        "error ", "failed ", "failure ", "access denied",
+        "not available", "not permitted", "operation not permitted",
+        "no window", "no display", "unsupported", "invalid "]
 
     static func failed(_ raw: String) -> Bool {
         // Head only: this runs on every tool result, and trimming +
@@ -714,11 +756,19 @@ enum Programmatic {
 
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
     static func route(_ name: String) -> URL? {
+        // "settings wifi" / "wifi-setting" / "screen-time" are
+        // the same pane said the other way round.
         var key = Instant.clean(String(name.prefix(120)))
+            .replacingOccurrences(of: "-", with: " ")
         for tail in [" please", " pls"] where key.hasSuffix(tail) {
             key = String(key.dropLast(tail.count))
         }
         if key == "system settings" || key == "settings" { key = "general" }
+        for prefix in ["system settings ", "settings ", "preferences "]
+        where key.hasPrefix(prefix) {
+            key = String(key.dropFirst(prefix.count))
+            break
+        }
         // "wifi settings preferences": strip until none is left.
         var stripped = true
         while stripped {

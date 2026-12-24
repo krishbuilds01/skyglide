@@ -149,18 +149,59 @@ enum Keys {
         // "cmd shift t" said with spaces is the same combo; a
         // joined name that is itself a key ("page down") wins.
         let lowered = text.lowercased()
-        let words = lowered.split(whereSeparator: { $0.isWhitespace || $0 == "_" })
-            .map(String.init)
-        let joined = words.joined()
-        let spaceCombo = !lowered.contains("+") && words.count > 1
-            && codes[joined] == nil && aliases[joined] == nil
-            && symbolNames[joined] == nil
-            && words.dropLast().allSatisfy {
-                modifiers[aliases[$0] ?? $0] != nil
+        // Separators people/model actually send: space, underscore
+        // and hyphen ("cmd page down", "cmd_page_down",
+        // "cmd-page-down", "cmd-shift-t"). A joined name that is
+        // itself a key ("page down", "left-arrow") wins; otherwise
+        // a modifier prefix plus the rest joined as one key name
+        // ("cmd left arrow" = cmd+left, was Unknown key).
+        // A lone "-" is the minus key, not a separator: only
+        // hyphens inside a word split it.
+        var pieces: [String]
+        // The common "cmd+shift+t" path skips the word scan the
+        // old code paid on every parse (bench/cont23-mac.js).
+        if lowered.contains("+") {
+            pieces = lowered.split(separator: "+",
+                                   omittingEmptySubsequences: true)
+                .map(String.init)
+        } else {
+            var words: [String] = []
+            for token in lowered.split(whereSeparator: {
+                $0.isWhitespace || $0 == "_"
+            }) {
+                let word = String(token)
+                if word.count > 1, !word.hasPrefix("-"),
+                   !word.hasSuffix("-"), !word.contains("--") {
+                    words += word.split(separator: "-").map(String.init)
+                } else {
+                    words.append(word)
+                }
             }
-        let pieces = spaceCombo ? words
-            : lowered.split(separator: "+",
-                            omittingEmptySubsequences: true).map(String.init)
+            let joined = words.joined()
+            if words.count <= 1 {
+                pieces = [lowered]
+            } else if codes[joined] != nil || aliases[joined] != nil
+                || symbolNames[joined] != nil {
+                pieces = [joined]
+            } else if let split = (1..<words.count).first(where: { k in
+                words[..<k].allSatisfy {
+                    modifiers[aliases[$0] ?? $0] != nil
+                } && {
+                    let rest = words[k...].joined()
+                    return codes[rest] != nil || aliases[rest] != nil
+                        || symbolNames[rest] != nil || rest == "plus"
+                }()
+            }) {
+                pieces = Array(words[..<split])
+                    + [words[split...].joined()]
+            } else if words.dropLast().allSatisfy({
+                modifiers[aliases[$0] ?? $0] != nil
+            }) {
+                pieces = words
+            } else {
+                pieces = [lowered]
+            }
+        }
         for raw in pieces {
             // One strip pass (was three replacingOccurrences copies
             // per name, bench/cont17-mac.js); newlines strip too, so

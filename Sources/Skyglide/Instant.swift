@@ -390,7 +390,12 @@ enum Instant {
                                " at the top", " at the bottom", " on the top",
                                " on the bottom"]
     private static let keyLabels: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
-                                     "backspace", "delete", "up", "down", "left", "right"]
+                                     "backspace", "delete", "up", "down", "left", "right",
+                                     // "press page down" is a key, not a
+                                     // control to pre-move toward.
+                                     "page down", "page up", "home", "end",
+                                     "insert", "f1", "f2", "f3", "f4", "f5",
+                                     "f6", "f7", "f8", "f9", "f10", "f11", "f12"]
     private static let stopPhrases: Set<String> = ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
          "ruk jao", "ruk", "band karo", "bas karo", "ruko", "bas",
          "stop karo", "cancel karo", "ruk ja"]
@@ -409,7 +414,7 @@ enum Instant {
     private static let mergeVerbs = ["search ", "google ", "look up ", "play "]
 
     private static let domain = try! NSRegularExpression(
-        pattern: "^((localhost|[a-z0-9-]+(\\.[a-z]{2,})+|[0-9]{1,3}(\\.[0-9]{1,3}){3})(:[0-9]{1,5})?)(/\\S*)?$")
+        pattern: "^((localhost|[a-z0-9-]+(\\.[a-z0-9-]+)+|[a-z0-9-]+:[0-9]{1,5})(:[0-9]{1,5})?)(/\\S*)?$")
     private static let boundary = try! NSRegularExpression(
         pattern: "\\s+(?:and then|then|and)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
 
@@ -536,9 +541,36 @@ enum Instant {
                 let hostPart = target.split(separator: "/").first.map(String.init) ?? target
                 let port = hostPart.split(separator: ":").last
                     .flatMap { hostPart.contains(":") ? Int($0) : nil }
-                let local = hostPart.hasPrefix("localhost")
-                    || hostPart.hasPrefix("127.") || hostPart.hasPrefix("192.168.")
-                    || hostPart.hasPrefix("10.")
+                let hostName = hostPart.split(separator: ":").first
+                    .map(String.init) ?? hostPart
+                let labels = hostName.split(separator: ".")
+                let octets = labels.compactMap { Int($0) }
+                let ipv4 = labels.count == 4 && octets.count == 4
+                    && labels.allSatisfy { $0.allSatisfy(\.isNumber) }
+                // 999.999.999.999, example.com:99999 and -bad.com
+                // matched the shape and opened a dead address;
+                // the model gets the turn instead.
+                guard labels.allSatisfy({
+                          !$0.hasPrefix("-") && !$0.hasSuffix("-")
+                      }),
+                      !ipv4 || octets.allSatisfy({ $0 <= 255 }),
+                      port == nil || (1...65535).contains(port!)
+                else { return nil }
+                // Exact private ranges: localhost.evil.com and
+                // 10.evil.com are public sites, not this Mac;
+                // 172.16-31, printer.local and myhost:3000 are LAN.
+                let privateIP = ipv4 && (octets[0] == 10 || octets[0] == 127
+                    || (octets[0] == 172 && (16...31).contains(octets[1]))
+                    || (octets[0] == 192 && octets[1] == 168)
+                    || (octets[0] == 169 && octets[1] == 254)
+                    || (octets[0] == 100 && (64...127).contains(octets[1])))
+                let local = hostName == "localhost"
+                    || hostName.hasSuffix(".localhost")
+                    || hostName.hasSuffix(".local")
+                    || hostName.hasSuffix(".lan")
+                    || hostName.hasSuffix(".home")
+                    || hostName.hasSuffix(".internal")
+                    || !hostName.contains(".") || privateIP
                 let scheme = local || (port != nil && port != 443 && port != 8443)
                     ? "http" : "https"
                 return nav("\(scheme)://\(target)", target)
@@ -550,9 +582,25 @@ enum Instant {
             return nil // unknown target: could still grow ("open you…"), wait
         }
 
+        // "youtube search cats" is the same search verb-last.
+        for site in searchSites where seg.hasPrefix("\(site) search ") {
+            let query = String(seg.dropFirst(site.count + 8))
+            if !query.isEmpty { return search(query, site) }
+            return nil
+        }
         for verb in searchVerbs where seg.hasPrefix(verb) {
             var query = String(seg.dropFirst(verb.count))
             var where_: String?
+            // "search on youtube for cats": site first, not last.
+            for site in searchSites {
+                if query.hasPrefix("on \(site) for ") {
+                    where_ = site
+                    query = String(query.dropFirst(site.count + 8))
+                } else if query.hasPrefix("on \(site) ") {
+                    where_ = site
+                    query = String(query.dropFirst(site.count + 4))
+                }
+            }
             for site in searchSites where query.hasSuffix(" on \(site)") {
                 where_ = site
                 query = String(query.dropLast(site.count + 4))
@@ -587,8 +635,13 @@ enum Instant {
 
         if seg.hasPrefix("play ") {
             var query = String(seg.dropFirst(5))
-            let onYouTube = query.hasSuffix(" on youtube")
+            var onYouTube = query.hasSuffix(" on youtube")
             if onYouTube { query = String(query.dropLast(11)) }
+            // "play on youtube arijit": site first.
+            if query.hasPrefix("on youtube ") {
+                onYouTube = true
+                query = String(query.dropFirst(11))
+            }
             if !query.isEmpty, onYouTube || opened == "youtube" {
                 return search(query, "youtube")
             }
@@ -639,6 +692,12 @@ enum Instant {
             let first = part.firstIndex(of: " ")
                 .map { String(part[..<$0]) } ?? part
             if let last = merged.last,
+               (last == "youtube" || last == "google"),
+               part.hasPrefix("search ") {
+                // Boundary split "youtube | search cats": one
+                // site-first search, not a Google search for cats.
+                merged[merged.count - 1] = last + " " + part
+            } else if let last = merged.last,
                mergeVerbs.contains(where: last.hasPrefix),
                !commandStarts.contains(first), commands[part] == nil {
                 merged[merged.count - 1] = last + " and " + part
@@ -756,7 +815,9 @@ enum Instant {
 
     /// Bare stop while working = barge-in, not a task for the model.
     static func isStop(_ text: String, cleaned preCleaned: String? = nil) -> Bool {
-        stopPhrases.contains(stripTail(preCleaned ?? clean(text)))
+        // "please stop" / "hey skyglide stop" is still a stop.
+        stopPhrases.contains(stripTail(
+            stripPrefixes(stripTail(preCleaned ?? clean(text)))))
     }
 
     /// Model tool call that repeats a fast-path fire within the window:
@@ -788,13 +849,18 @@ enum Instant {
                    "microsoft excel": "excel",
                    "microsoft powerpoint": "powerpoint"][appName] ?? appName
         let appKey = "open_app:\(appName)"
-        let rawURL = call.args["url"] as? String ?? ""
-        let url = rawURL.hasSuffix("/") ? String(rawURL.dropLast()) : rawURL
+        var url = call.args["url"] as? String ?? ""
+        while url.hasSuffix("/"), !url.hasSuffix("://") {
+            url = String(url.dropLast())
+        }
         // Host/path/query by string scan, once: URL(string:) +
         // URLComponents per fired key per model call re-parsed the
         // same address for every entry in the map (bench/cont7-mac.js).
         let callHost = host(of: url)
-        let callPath = path(of: url)
+        let rawPath = path(of: url)
+        // "/feed/" is the landing page "/feed" is.
+        let callPath = rawPath.count > 1 && rawPath.hasSuffix("/")
+            ? String(rawPath.dropLast()) : rawPath
         let callQuery = queryValue(of: url)
         // Future fire times (clock reset) duped the call forever.
         for (key, at) in fired
@@ -847,7 +913,9 @@ enum Instant {
         for prefix in ["www.", "m."] where name.hasPrefix(prefix) {
             name = String(name.dropFirst(prefix.count)); break
         }
-        return name
+        // "youtube.com." is youtube.com with a root dot.
+        while name.hasSuffix(".") { name = String(name.dropLast()) }
+        return name.isEmpty ? nil : name
     }
 
     private static func path(of url: String) -> String {
@@ -865,7 +933,7 @@ enum Instant {
             while let range = url.range(of: name, range: searchFrom..<url.endIndex) {
                 let before = range.lowerBound == url.startIndex
                     ? nil : url[url.index(before: range.lowerBound)]
-                if before == "?" || before == "&" {
+                if before == "?" || before == "&" || before == ";" {
                     let tail = url[range.upperBound...]
                     let end = tail.firstIndex(where: { "&#".contains($0) })
                         ?? tail.endIndex

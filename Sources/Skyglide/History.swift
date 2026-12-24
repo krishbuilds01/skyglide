@@ -112,7 +112,9 @@ enum History {
         cached = entries
         pendingWrite?.cancel()
         pendingWrite = nil
-        if immediate { return write(entries) }
+        // Through the queue: a coalesced write already running
+        // could land after this one and resurrect a popped undo.
+        if immediate { return writeQueue.sync { write(entries) } }
         let work = DispatchWorkItem { write(entries) }
         pendingWrite = work
         writeQueue.asyncAfter(deadline: .now() + 0.25, execute: work)
@@ -220,7 +222,9 @@ enum History {
             if let routine = args["name"] as? String {
                 entry.undoKind = "routine"
                 entry.undoName = Routines.key(routine)
-                entry.undoText = routineSteps
+                entry.undoText = routineSteps.map {
+                    String($0.prefix(200_000))
+                }
             }
         case "type":
             if Toolbox.flagValue(args["clear_first"]) {
@@ -229,9 +233,12 @@ enum History {
                     entry.undoKind = "restore_text"
                     entry.undoText = String(fieldText.prefix(200_000))
                 }
-            } else if Toolbox.flagValue(args["press_enter"]) {
-                // Submitted/sent: backspacing now eats whatever the
-                // field held before, not the text that left it.
+            } else if Toolbox.flagValue(args["press_enter"])
+                || (args["text"] as? String)?.utf8.contains(
+                    where: { $0 == 10 || $0 == 13 }) == true {
+                // Submitted/sent (a newline in the text sends in
+                // a chat box too): backspacing now eats whatever
+                // the field held before, not the text that left it.
             } else {
                 entry.undoKind = "backspace"
                 // No +1 for press_enter (history.js parity): single-line
