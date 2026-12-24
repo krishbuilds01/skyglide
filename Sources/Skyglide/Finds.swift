@@ -213,10 +213,12 @@ enum Tiers {
         }
         // "Place your order" is three words; bigrams alone missed it.
         guard words.count > 2 else { return false }
-        return (0..<(words.count - 2)).contains {
-            dangerousTrigrams.contains(
-                words[$0] + " " + words[$0 + 1] + " " + words[$0 + 2])
+        for index in 0..<(words.count - 2) {
+            let phrase: String = words[index] + " " + words[index + 1]
+                + " " + words[index + 2]
+            if dangerousTrigrams.contains(phrase) { return true }
         }
+        return false
     }
 
     static func classify(_ call: ToolCall, frontApp: String = "") -> Tier {

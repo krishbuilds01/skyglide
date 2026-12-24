@@ -10,12 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Mac app (compile check only, no release)
-        run: |
-          set +e
-          swift build -c release > /tmp/build.log 2>&1
-          code=$?
-          grep -E 'error:' /tmp/build.log | head -n 40 | while IFS= read -r line; do echo "::error::$line"; done
-          exit $code
+        run: swift build -c release
       - name: Test
         run: swift test || true
   windows:

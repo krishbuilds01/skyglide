@@ -95,7 +95,7 @@ final class AudioIO {
                 // backoff instead of surfacing the error on first refusal.
                 for attempt in 0..<8 {
                     // Overtaken or stopped: do not launch the mic at all.
-                    guard self?.isLatest(id) == true else {
+                    guard self.isLatest(id) else {
                         throw NSError(domain: "Skyglide", code: 2,
                                       userInfo: [NSLocalizedDescriptionKey: "Start superseded"])
                     }

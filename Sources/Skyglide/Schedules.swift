@@ -686,7 +686,7 @@ enum Schedules {
             guard let (hour, minute) = time(parts[2]) else { return nil }
             return .daily(hour: hour, minute: minute)
         case 3 where parts[0] == "weekly":
-            guard let day = Self.Self.dayMap[parts[1]],
+            guard let day = Self.dayMap[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .weekly(day: day, hour: hour, minute: minute)
         case 2...7 where parts[0] == "every" || parts[0] == "in":
