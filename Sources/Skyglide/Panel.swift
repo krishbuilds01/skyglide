@@ -403,6 +403,7 @@ struct PanelView: View {
                         } else {
                             ProgressView().controlSize(.small).frame(width: 16, height: 16)
                                 .help("Loading \(option.title)…")
+                        }
                         if option == voice {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.teal)
                                 .frame(width: 14)
