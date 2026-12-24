@@ -28,7 +28,7 @@ enum Voice: String, CaseIterable {
     }
 }
 
-/// Cursor colours: light, except black. White is the default.
+/// Cursor colours: light, except black. Black with white stroke is the default.
 enum CursorColor: String, CaseIterable {
     case white, black, blue, green, red, lavender
     var title: String { rawValue.capitalized }
@@ -90,7 +90,7 @@ enum Settings {
     }
 
     static var cursorColor: CursorColor {
-        get { defaults.string(forKey: "cursorColor").flatMap(CursorColor.init) ?? .white }
+        get { defaults.string(forKey: "cursorColor").flatMap(CursorColor.init) ?? .black }
         set { defaults.set(newValue.rawValue, forKey: "cursorColor") }
     }
 

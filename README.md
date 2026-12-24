@@ -11,14 +11,14 @@ teaches you — while you never touch the mouse.
 No subscription. No credit card. No weekly hour limit. Just a free Gemini
 API key.
 
-[![Download](https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20free&logo=apple)](https://github.com/krishbuilds01/skyglide/releases/latest)
-[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#download)
-[![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows)](#download)
-[![Linux](https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black)](#download)
-[![Gemini Live free tier](https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white)](#is-it-really-free)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Repo visits](https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c)](https://github.com/krishbuilds01/skyglide)
-[![Downloads](https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?style=flat-square&label=downloads&color=0a3fd6&labelColor=04165c)](https://github.com/krishbuilds01/skyglide/releases)
+<a href="https://github.com/krishbuilds01/skyglide/releases/latest"><img src="https://img.shields.io/github/v/release/krishbuilds01/skyglide?label=Download%20free&logo=apple&style=flat-square" height="18" alt="Download"></a>
+<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="18" alt="macOS 14+"></a>
+<a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="18" alt="Windows 10/11"></a>
+<a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="18" alt="Linux"></a>
+<a href="#is-it-really-free"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="18" alt="Gemini Live free tier"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="18" alt="License: MIT"></a>
+<a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="18" alt="Repo visits"></a>
+<a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="18" alt="Downloads"></a>
 
 > "Hey Skyglide, open YouTube and play some lofi."
 > "Hey Skyglide, split Chrome into 4."

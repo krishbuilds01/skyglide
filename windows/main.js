@@ -562,10 +562,11 @@ function startWake() {
       }
     }
   });
-  wakeProc.on('exit', () => { wakeProc = null; });
+  wakeProc.on('exit', () => { wakeProc = null; if (!wakeStopping && wakeWanted && !connected) { wakeWanted=false; if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable'); } wakeStopping=false; });
   wakeProc.on('error', () => { wakeProc = null; });
 }
-function stopWake() { if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
+let wakeStopping=false;
+function stopWake() { wakeStopping=true; if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
 ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); else stopWake(); });
 ipcMain.on('state', (_, isConnected) => {
   connected = !!isConnected;

@@ -8,7 +8,7 @@
 #stop{position:absolute;display:none;left:50%;transform:translateX(-50%);bottom:96px;background:rgba(0,0,0,.82);color:#fff;border:.5px solid rgba(255,255,255,.25);border-radius:999px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}
 #stop i{display:inline-block;width:11px;height:11px;border-radius:2.5px;background:#ff3b30;margin-right:8px}
 </style><div id="caption"></div><button id="stop"><i></i>Stop</button>
-<svg id="cursor" viewBox="0 0 100 100"><path d="M28 12 L78 52 Q84 57 76 60 L56 66 L66 86 Q68 92 61 94 Q55 96 52 90 L42 70 L28 84 Q22 89 22 81 Z" id="cursorPath" fill="#ffffff" stroke="rgba(4,22,92,.65)" stroke-width="5"/></svg>
+<svg id="cursor" viewBox="0 0 100 100"><path d="M21.4 71.5 L8.5 28.5 A16 16 0 0 1 28.5 8.5 L71.5 21.4 A14 14 0 0 1 75.2 46.5 L59.7 56.9 A10 10 0 0 0 56.9 59.7 L46.5 75.2 A14 14 0 0 1 21.4 71.5 Z" id="cursorPath" fill="#111111" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/></svg>
 <div id="bars"><i></i><i></i><i></i><i></i><i></i></div>
 <script>const {ipcRenderer}=require('electron');
 let cx=innerWidth/2,cy=innerHeight/2;
@@ -56,8 +56,8 @@ stopBtn.onmouseleave=()=>ipcRenderer.send('overlay-clickable',false);
 ipcRenderer.on('stop-show',(_,on)=>{stopBtn.style.display=on?'block':'none';});
 const CURSOR_COLORS={white:'#ffffff',black:'#111111',blue:'#7cc4ff',green:'#7ee2a8',red:'#ff9a9a',lavender:'#c9b8ff'};
 ipcRenderer.on('cursor-color',(_,name)=>{const p=document.getElementById('cursorPath');
- p.setAttribute('fill',CURSOR_COLORS[name]||'#ffffff');
- p.setAttribute('stroke',name==='black'?'#ffffff':'rgba(4,22,92,.65)');});
+ p.setAttribute('fill',CURSOR_COLORS[name]||'#111111');
+ p.setAttribute('stroke',name==='white'?'rgba(4,22,92,.65)':'#ffffff');});
 ipcRenderer.on('cursor-hide',()=>{document.getElementById('cursor').style.display='none';
  document.getElementById('bars').style.display='none';});
 </script>

@@ -665,7 +665,8 @@ ipcMain.handle('counter-set', (_, on) => {
 // detector = wake-unavailable, never silent listening.
 let wakeMod = null, wakeProc = null, wakeWanted = false;
 try { wakeMod = sharedRequire('wake'); } catch {}
-function stopWake() { if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
+let wakeStopping=false;
+function stopWake() { wakeStopping=true; if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
 function startWake() {
   if (wakeProc || connected || !wakeWanted) return;
   const bin = path.join(require('os').homedir(), '.local', 'bin', 'skyglide-wake');
@@ -682,7 +683,7 @@ function startWake() {
     if (lines.some((l) => wakeMod.isWakeLine(l)) && panel && !panel.isDestroyed())
       panel.webContents.send('wake');
   });
-  wakeProc.on('exit', () => { wakeProc = null; });
+  wakeProc.on('exit', () => { wakeProc = null; if (!wakeStopping && wakeWanted && !connected) { wakeWanted=false; if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable'); } wakeStopping=false; });
   wakeProc.on('error', () => {
     wakeProc = null; wakeWanted = false;
     if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
