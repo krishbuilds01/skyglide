@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/readme-banner.png" width="100%" alt="Skyglide — Talk. It clicks. For $0. — Mac, Windows, Linux">
+<img src="docs/readme-header.png" width="100%" alt="Skyglide">
 
 **The free, hands-free alternative to OpenAI Skydive — for Mac, Windows and Linux.**
 
