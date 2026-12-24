@@ -3,15 +3,18 @@ import SwiftUI
 
 /// The pieces that make Skyglide look like one product: its cursor, its colors, its glass.
 enum Brand {
-    static let ink = Color(red: 0.02, green: 0.08, blue: 0.35)
+    /// Native system colours, light and dark, like a first-party Mac app.
+    /// Sky blue lives in the icon and pointer only; chrome stays neutral.
+    static let ink = Color.primary
+    static let secondary = Color.secondary
+    static let accent = Color.accentColor
     static let sky = Color(red: 0.30, green: 0.76, blue: 1.0)
-    static let deep = Color(red: 0.05, green: 0.42, blue: 0.95)
-    static let panel = LinearGradient(colors: [Color(red: 0.45, green: 0.83, blue: 1.0).opacity(0.55), Color(red: 0.16, green: 0.62, blue: 1.0).opacity(0.55)], startPoint: .top, endPoint: .bottom)
-    static let card = Color(red: 0.93, green: 0.96, blue: 1.0)
-    static let line = Color(red: 0.80, green: 0.88, blue: 0.98)
-    static let mint = Color(red: 0.30, green: 0.76, blue: 1.0)
-    static let teal = Color(red: 0.02, green: 0.25, blue: 0.78)
-    static let gradient = LinearGradient(colors: [mint, teal], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let deep = Color.accentColor
+    static let card = Color(nsColor: .controlBackgroundColor)
+    static let line = Color(nsColor: .separatorColor)
+    static let mint = Color.accentColor
+    static let teal = Color.accentColor
+    static let gradient = LinearGradient(colors: [accent, accent], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 /// The Skyglide pointer. Same shape on screen, in the menu bar and in the app icon.

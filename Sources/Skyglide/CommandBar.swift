@@ -104,7 +104,7 @@ struct CommandBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 12) {
-                PointerShape().fill(Brand.gradient).frame(width: 17, height: 17)
+                PointerShape().fill(Brand.sky).frame(width: 17, height: 17)
                 if agent.isOnCall { request } else { offline }
             }
             .frame(height: 30)
@@ -126,7 +126,7 @@ struct CommandBarView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .frame(height: 28)
-                .background(Capsule().fill(Brand.teal))
+                .background(Capsule().fill(Color.accentColor))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -144,7 +144,7 @@ struct CommandBarView: View {
         Button(action: toggleMic) {
             Image(systemName: micOn ? "mic.fill" : "mic.slash.fill")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(micOn ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.secondary))
+                .foregroundStyle(micOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary))
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(.primary.opacity(0.14)))
                 .contentShape(Circle())
@@ -157,7 +157,7 @@ struct CommandBarView: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(Brand.teal))
+                .background(Circle().fill(Color.accentColor))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

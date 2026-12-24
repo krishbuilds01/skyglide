@@ -87,7 +87,7 @@ private struct PanelSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             Capsule()
-                .fill(configuration.isOn ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.white.opacity(0.35)))
+                .fill(configuration.isOn ? AnyShapeStyle(Color.green) : AnyShapeStyle(Color(nsColor: .systemGray).opacity(0.35)))
                 .frame(width: 38, height: 22)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(.white).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).padding(2)
@@ -101,7 +101,7 @@ private struct PanelSwitch: ToggleStyle {
 
 struct PanelView: View {
     private static let drawerTime = 0.22
-    private static let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+    private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
     @ObservedObject var agent: Agent
     let changeKey: () -> Void
@@ -137,7 +137,7 @@ struct PanelView: View {
                         Spacer()
                     }
                     .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 34)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.gradient))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
@@ -160,15 +160,15 @@ struct PanelView: View {
                 row("keyboard", "Shortcut", "Opens the type box", tint: Brand.deep, on: true) {
                     Button(recording ? "Press keys…" : shortcutSymbols) { recordShortcut() }
                         .buttonStyle(.plain).font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
-                        .foregroundStyle(recording ? .white : Brand.ink)
+                        .foregroundStyle(recording ? .white : Color.primary)
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Capsule().fill(recording ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(.white.opacity(0.5))))
+                        .background(Capsule().fill(recording ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(nsColor: .quaternaryLabelColor).opacity(0.35))))
                 }
                 divider
                 link("key.fill", "Gemini API key", hasKey ? "Change" : "Add", tint: Brand.mint, warn: !hasKey, action: changeKey)
                 if missingPermissions > 0 {
                     divider
-                    link("lock.shield.fill", "Permissions", "\(missingPermissions) missing", tint: Brand.ink, warn: true, action: fixPermissions)
+                    link("lock.shield.fill", "Permissions", "\(missingPermissions) missing", tint: .orange, warn: true, action: fixPermissions)
                 }
             }
             footer
@@ -176,12 +176,11 @@ struct PanelView: View {
         .toggleStyle(PanelSwitch())
         .controlSize(.small)
         .labelsHidden()
-        .padding(16)
+        .padding(14)
         .frame(width: 320)
-        .foregroundStyle(Brand.ink)
-        .environment(\.colorScheme, .light)
-        .background { Self.shape.fill(Brand.panel).background(Glass(cornerRadius: 28).clipShape(Self.shape)) }
-        .overlay(Self.shape.strokeBorder(.black.opacity(0.10), lineWidth: 0.5))
+        .foregroundStyle(.primary)
+        .background { Glass(cornerRadius: 20).clipShape(Self.shape) }
+        .overlay(Self.shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
         .background {
             // Only the part outside the panel, or it would show through the glass.
             Self.shape.fill(.black)
@@ -250,12 +249,12 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Skyglide").font(.system(size: 17, weight: .bold, design: .rounded))
+                Text("Skyglide").font(.system(size: 15, weight: .semibold))
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Circle().fill(status.color).frame(width: 7, height: 7)
-                    Text(status.text).font(.system(size: 12)).foregroundStyle(Brand.ink.opacity(0.62))
+                    Text(status.text).font(.system(size: 12)).foregroundStyle(.secondary)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -270,7 +269,7 @@ struct PanelView: View {
         if !hasKey { return ("Add your Gemini key", .orange) }
         switch agent.phase {
         case .off: return (missingPermissions > 0 ? "Needs permissions" : "Disconnected", .orange)
-        case .disconnected: return (wakeWord && !wakeDenied ? "Say “Hey \(WakeListener.name)”" : "Disconnected", .gray)
+        case .disconnected: return (wakeWord && !wakeDenied ? "Listening for “Hey \(WakeListener.name)”" : "Disconnected — mic off", .gray)
         case .connecting: return ("Connecting…", .orange)
         case .ready: return (agent.quiet ? "Connected, mic off" : "Connected", .green)
         case .failed(let message): return (message, .red)
@@ -286,14 +285,14 @@ struct PanelView: View {
                 .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(Capsule().fill(onCall ? AnyShapeStyle(Brand.card) : AnyShapeStyle(Brand.gradient)))
+                .background(Capsule().fill(onCall ? AnyShapeStyle(Color(nsColor: .quaternaryLabelColor).opacity(0.35)) : AnyShapeStyle(Color.accentColor)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 
     private var wakeDetail: String {
-        wakeWord && wakeDenied ? "Allow Speech Recognition" : "Keeps the mic on"
+        wakeWord && wakeDenied ? "Allow Speech Recognition" : "Uses the mic while disconnected"
     }
 
     // MARK: Replies
@@ -305,7 +304,7 @@ struct PanelView: View {
             segment("Text", value: false)
         }
         .padding(2)
-        .background(Capsule().fill(.white.opacity(0.35)))
+        .background(Capsule().fill(Color(nsColor: .quaternaryLabelColor).opacity(0.35)))
     }
 
     private func segment(_ title: String, value: Bool) -> some View {
@@ -313,7 +312,7 @@ struct PanelView: View {
         return Button { withAnimation(.easeOut(duration: Self.drawerTime)) { speaks = value } } label: {
             Text(title)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(selected ? .white : Brand.ink.opacity(0.62))
+                .foregroundStyle(selected ? .white : Color.secondary)
                 .frame(width: 50, height: 22)
                 .background(Capsule().fill(selected ? AnyShapeStyle(Brand.teal) : AnyShapeStyle(.clear)))
                 .contentShape(Capsule())
@@ -327,17 +326,17 @@ struct PanelView: View {
             DrawerRow { withAnimation(.easeOut(duration: Self.drawerTime)) { showsVoices.toggle() } } label: {
                 Text("Voice")
                 Spacer()
-                Text(voice.title).foregroundStyle(Brand.ink.opacity(0.62))
+                Text(voice.title).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Brand.ink.opacity(0.45))
+                    .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(showsVoices ? 90 : 0))
             }
             VStack(spacing: 0) {
                 ForEach(Voice.allCases, id: \.self) { option in
                     DrawerRow { voice = option } label: {
                         Text(option.title)
-                        Text(option.character).font(.system(size: 11)).foregroundStyle(Brand.ink.opacity(0.62))
+                        Text(option.character).font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer()
                         if option == voice {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.teal)
@@ -383,7 +382,7 @@ struct PanelView: View {
             }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).disabled(checking || installing)
             Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).keyboardShortcut("q")
         }
-        .foregroundStyle(Brand.ink.opacity(0.62))
+        .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
         .padding(.bottom, 1)
     }
@@ -396,28 +395,28 @@ struct PanelView: View {
 
     private func keyCap(_ key: String) -> some View {
         Text(key).font(.system(size: 10, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 5).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.45)))
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: .quaternaryLabelColor).opacity(0.35)))
     }
 
     // MARK: Pieces
 
-    private var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 18, style: .continuous) }
+    private var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 12, style: .continuous) }
     private var divider: some View { Divider().opacity(0.6).padding(.leading, 49) }
 
     private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        VStack(spacing: 0, content: content).background(cardShape.fill(.white.opacity(0.32)).overlay(cardShape.strokeBorder(.black.opacity(0.06), lineWidth: 0.5)))
+        VStack(spacing: 0, content: content).background(cardShape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.72)).overlay(cardShape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)))
     }
 
     private func row<V: View>(_ icon: String, _ title: String, _ detail: String?, tint: Color, on: Bool, @ViewBuilder _ control: () -> V) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(on ? .white : Brand.ink.opacity(0.62))
+                .foregroundStyle(on ? .white : Color.secondary)
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(.white.opacity(0.35))))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color(nsColor: .quaternaryLabelColor).opacity(0.35))))
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 13, weight: .medium))
-                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(Brand.ink.opacity(0.62)) }
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 4)
             control()
@@ -430,8 +429,8 @@ struct PanelView: View {
         Button(action: action) {
             row(icon, title, nil, tint: tint, on: true) {
                 HStack(spacing: 4) {
-                    Text(value).font(.system(size: 12)).foregroundStyle(warn ? AnyShapeStyle(.orange) : AnyShapeStyle(Brand.ink.opacity(0.62)))
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.ink.opacity(0.45))
+                    Text(value).font(.system(size: 12)).foregroundStyle(warn ? AnyShapeStyle(.orange) : AnyShapeStyle(Color.secondary))
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
                 }
             }
             .contentShape(Rectangle())
@@ -452,7 +451,7 @@ private struct DrawerRow<Label: View>: View {
                 .font(.system(size: 13))
                 .padding(.horizontal, 7)
                 .frame(maxWidth: .infinity, minHeight: 26)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hovered ? 0.45 : 0)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(hovered ? 0.07 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
