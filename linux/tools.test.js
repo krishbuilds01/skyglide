@@ -228,3 +228,14 @@ test('symbol key names and thirds', () => {
   assert.deepEqual(regions('center_third', { x: 0, y: 0, width: 900, height: 600 }),
     [[300, 0, 300, 600]]);
 });
+
+test('kp aliases, media names, center tiling', () => {
+  assert.equal(keyCombo('ctrl+kp_add'), 'ctrl+KP_Add');
+  assert.equal(keyCombo('numpad_add'), 'KP_Add');
+  assert.equal(keyCombo('volume_mute'), 'XF86AudioMute');
+  assert.deepEqual(ydKeyArgs('kp_add'), ['key', '78:1', '78:0']);
+  assert.deepEqual(regions('center', { x: 0, y: 0, width: 900, height: 600 }),
+    [[225, 150, 450, 300]]);
+  assert.deepEqual(regions('top_third', { x: 0, y: 0, width: 900, height: 600 }),
+    [[0, 0, 900, 200]]);
+});

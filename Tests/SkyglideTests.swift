@@ -10,6 +10,8 @@ import Testing
         #expect(try Keys.parse("cmd++") == .init(modifiers: ["cmd", "shift"], key: "="))
         #expect(try Keys.parse("cmd+plus") == .init(modifiers: ["cmd", "shift"], key: "="))
         #expect(try Keys.parse("shift") == .init(modifiers: ["shift"]))
+        #expect(try Keys.parse("kp_add") == Keys.parse("numpadplus"))
+        #expect(try Keys.parse("ctrl+kp_enter") == Keys.parse("ctrl+numpadenter"))
         #expect(throws: ActionError.self) { try Keys.parse("hyper+q") }
         #expect(throws: ActionError.self) { try Keys.parse("a+b") }
         #expect(throws: ActionError.self) { try Keys.parse("") }
@@ -367,6 +369,9 @@ import Testing
         let cache = Toolbox.cacheable(elements)
         #expect(cache["delete"] == nil)
         #expect(cache["save"]?.x == 500 && cache["save"]?.y == 900)
+        #expect(Toolbox.cacheKey("Save…") == "save")
+        #expect(Toolbox.cacheKey("✕") == "close")
+        #expect(Toolbox.cacheKey("  Save   As ") == "save as")
     }
 
     @Test func captionKeepsTheLatestWords() {
@@ -471,6 +476,8 @@ import Testing
     /// local files; only http/https may navigate (Linux/Windows parity).
     @Test func onlyWebURLsPass() {
         #expect(Browser.webURL("youtube.com") == "https://youtube.com")
+        #expect(Browser.webURL("example.com\\path") == "https://example.com/path")
+        #expect(Browser.webURL("\\\\server\\share") == nil)
         #expect(Browser.webURL("https://example.com/x?q=1") == "https://example.com/x?q=1")
         #expect(Browser.webURL("http://127.0.0.1:8000") == "http://127.0.0.1:8000")
         #expect(Browser.webURL("javascript:alert(1)") == nil)
@@ -574,6 +581,13 @@ import Testing
         #expect(Schedules.parse("every day 09:00") != nil)
         #expect(Schedules.parse("weekly funday 09:00") == nil)
         #expect(Schedules.parse("every 999999999h") == nil) // overflow guard
+        #expect(Schedules.parse("tonight 21:00") != nil)
+        #expect(Schedules.parse("9pm tomorrow") != nil)
+        #expect(Schedules.parse("every other day") != nil)
+        #expect(Schedules.parse("in a month") != nil)
+        #expect(Schedules.parse("in 2 months") == nil)
+        let tonight = Schedules.nextRun(Schedules.parse("tonight 21:00")!, after: thu8)!
+        #expect(calendar.component(.day, from: tonight) == 24)
         let weekends = Schedules.nextRun(Schedules.parse("weekends 10:00")!, after: thu8)!
         #expect(calendar.component(.weekday, from: weekends) == 7) // Saturday
         let daily = Schedules.nextRun(Schedules.parse("daily 09:00")!, after: thu8)!

@@ -102,6 +102,21 @@ enum Tiling {
                 return [CGRect(x: area.minX + tw, y: area.minY,
                                width: area.width - tw, height: area.height)]
             }
+        case "top_third", "middle_third", "bottom_third":
+            let th = area.height / 3
+            let i: CGFloat = layout == "top_third" ? 0
+                : layout == "middle_third" ? 1 : 2
+            return [CGRect(x: area.minX, y: area.minY + th * i,
+                           width: area.width,
+                           height: i == 2 ? area.height - 2 * th : th)]
+        // "put it in the center": centered half-size window.
+        case "center", "centre", "middle", "centered", "centred":
+            return [CGRect(x: area.minX + w / 2, y: area.minY + h / 2,
+                           width: w, height: h)]
+        case "upper_left", "top_left_quarter": return [tl]
+        case "upper_right", "top_right_quarter": return [tr]
+        case "lower_left", "bottom_left_quarter": return [bl]
+        case "lower_right", "bottom_right_quarter": return [br]
         case "full", "maximize", "maximise", "maximized", "fullscreen", "full_screen": return [area]
         default: return []
         }

@@ -193,3 +193,17 @@ test('a.m./p.m. and two-week specs parse', () => {
   assert.deepEqual(parseSpec('every 2 weeks'), { kind: 'every', ms: 1209600000 });
   assert.equal(parseSpec('in 100 years'), null);
 });
+
+test('tonight, word order, other day, month and fortnight parse', () => {
+  assert.deepEqual(parseSpec('tonight 9pm'), { kind: 'tonight', h: 21, min: 0 });
+  assert.deepEqual(parseSpec('9pm tonight'), { kind: 'tonight', h: 21, min: 0 });
+  assert.deepEqual(parseSpec('at 9pm tomorrow'), { kind: 'tomorrow', h: 21, min: 0 });
+  assert.deepEqual(parseSpec('every other day'), { kind: 'every', ms: 172800000 });
+  assert.deepEqual(parseSpec('in a month'), { kind: 'once', ms: 2592000000 });
+  assert.deepEqual(parseSpec('in 1 month'), { kind: 'once', ms: 2592000000 });
+  assert.deepEqual(parseSpec('every fortnight'), { kind: 'every', ms: 1209600000 });
+  assert.equal(parseSpec('in 2 months'), null); // past the 31d cap
+  const morning = new Date(2026, 11, 24, 10, 0);
+  assert.equal(nextRun('tonight 21:00', morning).getDate(), 24);
+  assert.equal(nextRun('tonight 21:00', new Date(2026, 11, 24, 22, 0)).getDate(), 25);
+});

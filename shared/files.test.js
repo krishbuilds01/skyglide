@@ -283,3 +283,14 @@ test('find ? glob, **/ prefix, hidden fragment', () => {
   assert.ok(files.find('.config/*.json', dir).includes('app.json'));
   assert.ok(files.find('app.json', dir).startsWith('Nothing matching')); // hidden skipped plain
 });
+
+test('find ./ prefix and bracket glob classes', () => {
+  const dir = tmp();
+  for (const n of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, n), 'x');
+  assert.ok(files.find('./a.txt', dir).includes('a.txt'));
+  const ab = files.find('[ab].txt', dir);
+  assert.ok(ab.includes('a.txt') && ab.includes('b.txt') && !ab.includes('c.txt'));
+  assert.ok(!files.find('[!a].txt', dir).includes('a.txt'));
+  assert.ok(files.find('[a-c].txt', dir).includes('c.txt'));
+  assert.ok(files.find('[.txt', dir).startsWith('Nothing matching'));
+});

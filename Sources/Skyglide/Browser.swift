@@ -114,9 +114,15 @@ enum Browser {
     /// via location.href would run in the page or read local files, so it
     /// is refused here in code, same as Linux/Windows browser_open.
     static func webURL(_ text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed.contains(where: { $0.isWhitespace }) ||
-            trimmed.contains("\\") { return nil }
+            trimmed.hasPrefix("\\\\") { return nil }
+        // "example.com\path" is a Windows-typed URL (JS parity);
+        // a leading \\ above is a UNC share, never a web page.
+        if trimmed.contains("\\"),
+           trimmed.range(of: "^([A-Za-z][A-Za-z0-9+.-]*://)?[^/?#@\\\\]+\\\\(?![@])",
+                         options: .regularExpression) == nil { return nil }
+        trimmed = trimmed.replacingOccurrences(of: "\\", with: "/")
         // "/path" / "https:///path" has no host: URL() invents host
         // "path" and opens a site nobody named (webUrl parity).
         let lowered = trimmed.lowercased()
@@ -278,7 +284,7 @@ enum Browser {
         // Same scored, visible-only, wait-for-change JS as shared/perf.js:
         // returns in ~50ms with verify text instead of a fixed 400ms sleep.
         let result = try await eval(#"""
-(async()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
+(async()=>{const norm=s=>{const k=String(s??'').trim().replace(/\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label)));
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
@@ -421,10 +427,10 @@ enum Browser {
     static func type(_ text: String, into label: String?) async throws -> String {
         // Same scored field match + React-safe set + verify as shared/perf.js.
         try await eval(#"""
-(()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
+(()=>{const norm=s=>{const k=String(s??'').trim().replace(/\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label ?? "")));
   const text=\#(quoted(text));
-  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset|color|range)$/.test(e.type||'')
+  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset)$/.test(e.type||'')
     ||e.isContentEditable)&&!e.disabled&&!e.readOnly;
   const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
@@ -510,21 +516,48 @@ enum Browser {
     // "24 Dec 2026" / "2:30 pm" / "1,000": convert what is unambiguous,
     // refuse the rest with the format instead of a vague mismatch.
     // 24/12/2026 is dd/mm in most of the world; only when unambiguous.
-    const dm=text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    const dm=text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})$/);
     const dmy=dm&&+dm[1]>12&&+dm[2]>=1&&+dm[2]<=12
-      ?dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
+      ?(dm[3].length===2?'20'+dm[3]:dm[3])+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
     const d=/[a-z]/i.test(text)?new Date(text):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
-    const tm=text.match(/^(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)$/i);
+    const tm=text.match(/^(1[0-2]|0?[1-9])(?:[:.]([0-5]\d))?\s*(am|pm)$/i);
+    const t24=text.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
     const ym=text.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
     const ymd=ym&&+ym[2]>=1&&+ym[2]<=12&&+ym[3]>=1&&+ym[3]<=31
       ?ym[1]+'-'+ym[2].padStart(2,'0')+'-'+ym[3].padStart(2,'0'):null;
+    const my=text.match(/^(0?[1-9]|1[0-2])[/-](\d{4})$/);
+    // datetime-local: "24/12/2026 2:30 pm" / "24 Dec 2026 14:30" —
+    // only when day/month order is unambiguous, like date above.
+    const dt=text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})[ T]+(\d{1,2}):([0-5]\d)\s*(am|pm)?$/i);
+    const dtDate=dt?(+dt[1]>12&&+dt[2]<=12?dt[3]+'-'+dt[2].padStart(2,'0')+'-'+dt[1].padStart(2,'0')
+      :+dt[2]>12&&+dt[1]<=12?dt[3]+'-'+dt[1].padStart(2,'0')+'-'+dt[2].padStart(2,'0'):null):null;
+    const dtTime=dt?(dt[6]?String((+dt[4]%12)+(dt[6].toLowerCase()==='pm'?12:0)).padStart(2,'0')
+      :dt[4].padStart(2,'0'))+':'+dt[5]:null;
+    const dtIso=dtDate&&dtTime?dtDate+'T'+dtTime
+      :iso&&d&&/\d{1,2}:\d{2}/.test(text)?iso+'T'+String(d.getHours()).padStart(2,'0')+
+        ':'+String(d.getMinutes()).padStart(2,'0'):null;
+    const COLORS={red:'#ff0000',green:'#008000',blue:'#0000ff',black:'#000000',
+      white:'#ffffff',yellow:'#ffff00',orange:'#ffa500',purple:'#800080',
+      pink:'#ffc0cb',brown:'#a52a2a',gray:'#808080',grey:'#808080',
+      cyan:'#00ffff',magenta:'#ff00ff',lime:'#00ff00',navy:'#000080',
+      teal:'#008080',maroon:'#800000',olive:'#808000',silver:'#c0c0c0',gold:'#ffd700'};
+    const rgb=text.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
+    const hex=text.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    const color=COLORS[text.trim().toLowerCase()]
+      ||(rgb?'#'+rgb.slice(1).map(v=>Math.min(255,+v).toString(16).padStart(2,'0')).join('')
+      :hex?'#'+(hex[1].length===3?hex[1].split('').map(c=>c+c).join(''):hex[1]).toLowerCase():null);
     const conv=f.type==='date'?(dmy||ymd||iso)
-      :f.type==='month'?(ymd?ymd.slice(0,7):iso?iso.slice(0,7):null)
-      :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
-        .padStart(2,'0')+':'+(tm[2]||'00')
-      :f.type==='number'?text.replace(/[,\s]/g,''):null;
+      :f.type==='month'?(ymd?ymd.slice(0,7):my?my[2]+'-'+my[1].padStart(2,'0')
+        :iso?iso.slice(0,7):null)
+      :f.type==='datetime-local'?dtIso
+      :f.type==='time'?(tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
+          .padStart(2,'0')+':'+(tm[2]||'00')
+        :t24?t24[1].padStart(2,'0')+':'+t24[2]:null)
+      :f.type==='color'?color
+      // "₹1,00,000" / "$500" / "50%": the amount, not the decoration.
+      :f.type==='number'||f.type==='range'?text.replace(/[₹$€£¥,\s]/g,'').replace(/%$/,''):null;
     if(conv){set(conv);got=String(f.value??'');
       if(got===conv)return 'typed: '+got.slice(0,120);}}
   if(got===capped&&capped!==text)

@@ -10,6 +10,10 @@
 // so fold them by hand ("Straße" = "strasse"). Cached: the same control
 // labels are normed on every observe/match, and norm is the hot path.
 const normCache = new Map();
+// Icon-only controls are labelled with a glyph ("✕", "☰", "▶"): normed
+// away to "" they could never match click_named "close"/"menu"/"play".
+// Whole-label glyphs only — "2 × 3" must not become "2 close 3".
+const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter'};
 const norm = (s) => {
   const key = String(s ?? '');
   let v = normCache.get(key);
@@ -19,7 +23,8 @@ const norm = (s) => {
     if (normCache.size > 4096)
       for (const k of normCache.keys()) { normCache.delete(k);
         if (normCache.size <= 2048) break; }
-    v = key.toLowerCase().normalize('NFKC').normalize('NFD')
+    v = GLYPH[key.trim().replace(/\uFE0F/g, '')] ||
+      key.toLowerCase().normalize('NFKC').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
       .replace(/ø/g, 'o').replace(/đ/g, 'd').replace(/ł/g, 'l')
@@ -229,9 +234,17 @@ function regions(layout, wa) {
     third_left: 'left_third', third_center: 'center_third',
     centre_third: 'center_third', third_right: 'right_third',
     two_thirds_left: 'left_two_thirds',
-    two_thirds_right: 'right_two_thirds' }[layout] || layout;
+    two_thirds_right: 'right_two_thirds',
+    // "put it in the center" / "top third" / "upper left" is how
+    // people say it; rejecting it burned a turn teaching the names.
+    centre: 'center', middle: 'center', centered: 'center',
+    centred: 'center', upper_left: 'top_left', upper_right: 'top_right',
+    lower_left: 'bottom_left', lower_right: 'bottom_right',
+    top_left_quarter: 'top_left', top_right_quarter: 'top_right',
+    bottom_left_quarter: 'bottom_left',
+    bottom_right_quarter: 'bottom_right' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
-  const tw = Math.floor(wa.width / 3);
+  const tw = Math.floor(wa.width / 3), th = Math.floor(wa.height / 3);
   const rw = wa.width - hw, rh = wa.height - hh;
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
   const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
@@ -249,6 +262,12 @@ function regions(layout, wa) {
     right_third: [[wa.x + 2 * tw, wa.y, wa.width - 2 * tw, wa.height]],
     left_two_thirds: [[wa.x, wa.y, 2 * tw, wa.height]],
     right_two_thirds: [[wa.x + tw, wa.y, wa.width - tw, wa.height]],
+    top_third: [[wa.x, wa.y, wa.width, th]],
+    middle_third: [[wa.x, wa.y + th, wa.width, th]],
+    bottom_third: [[wa.x, wa.y + 2 * th, wa.width, wa.height - 2 * th]],
+    // Centered half-size window (Rectangle-style "center").
+    center: [[wa.x + Math.floor(hw / 2), wa.y + Math.floor(hh / 2),
+      hw, hh]],
     full: [[wa.x, wa.y, wa.width, wa.height]],
   }[layout] || null;
 }
@@ -375,8 +394,16 @@ function toolFailed(result) {
 // "https://exa mple.com" (host check matched a prefix) and reported
 // "opening" for a URL no browser could load.
 function webUrl(text) {
-  const t = String(text ?? '').trim();
-  if (!t || /[\s\\]/.test(t)) return null;
+  let t = String(text ?? '').trim();
+  if (!t || /\s/.test(t)) return null;
+  // "example.com\path" is a Windows-typed URL, not a bad host; a
+  // leading \\ is a UNC share, never a web page.
+  if (t.startsWith('\\\\')) return null;
+  // Only host\path converts: "example.com\@evil.com" is the classic
+  // authority-confusion trick and stays refused.
+  if (t.includes('\\') &&
+      !/^(https?:\/\/)?[^\/?#@\\]+\\(?![@])/.test(t)) return null;
+  t = t.replace(/\\/g, '/');
   // "/path" / "https:///path" has no host: URL() invents host "path"
   // and the browser opens a site nobody named.
   if (/^\/(?!\/)/.test(t) || /^https?:\/\/\//i.test(t) || /^\/\/\//.test(t))
@@ -507,7 +534,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
+const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/\\uFE0F/g,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim()};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}
@@ -652,7 +679,7 @@ function browserTypeJs(field, text) {
   return `(()=>{${NORM_JS}${COLLECT_JS}
   const w=norm(${JSON.stringify(String(field ?? ''))});
   const text=${JSON.stringify(String(text ?? ''))};
-  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset|color|range)$/.test(e.type||'')
+  const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset)$/.test(e.type||'')
     ||e.isContentEditable)&&!e.disabled&&!e.readOnly;
   const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'
@@ -749,21 +776,48 @@ function browserTypeJs(field, text) {
     // refuse the rest with the format instead of a vague mismatch.
     // 24/12/2026 is dd/mm in most of the world; only convert when the
     // first number cannot be a month, else it is ambiguous, not a guess.
-    const dm=text.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})$/);
+    const dm=text.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4}|\\d{2})$/);
     const dmy=dm&&+dm[1]>12&&+dm[2]>=1&&+dm[2]<=12
-      ?dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
+      ?(dm[3].length===2?'20'+dm[3]:dm[3])+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):null;
     const d=/[a-z]/i.test(text)?new Date(text):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
-    const tm=text.match(/^(1[0-2]|0?[1-9])(?::([0-5]\\d))?\\s*(am|pm)$/i);
+    const tm=text.match(/^(1[0-2]|0?[1-9])(?:[:.]([0-5]\\d))?\\s*(am|pm)$/i);
+    const t24=text.match(/^([01]?\\d|2[0-3]):([0-5]\\d)(?::[0-5]\\d)?$/);
     const ym=text.match(/^(\\d{4})[/-](\\d{1,2})[/-](\\d{1,2})$/);
     const ymd=ym&&+ym[2]>=1&&+ym[2]<=12&&+ym[3]>=1&&+ym[3]<=31
       ?ym[1]+'-'+ym[2].padStart(2,'0')+'-'+ym[3].padStart(2,'0'):null;
+    const my=text.match(/^(0?[1-9]|1[0-2])[/-](\\d{4})$/);
+    // datetime-local: "24/12/2026 2:30 pm" / "24 Dec 2026 14:30" —
+    // only when day/month order is unambiguous, like date above.
+    const dt=text.match(/^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})[ T]+(\\d{1,2}):([0-5]\\d)\\s*(am|pm)?$/i);
+    const dtDate=dt?(+dt[1]>12&&+dt[2]<=12?dt[3]+'-'+dt[2].padStart(2,'0')+'-'+dt[1].padStart(2,'0')
+      :+dt[2]>12&&+dt[1]<=12?dt[3]+'-'+dt[1].padStart(2,'0')+'-'+dt[2].padStart(2,'0'):null):null;
+    const dtTime=dt?(dt[6]?String((+dt[4]%12)+(dt[6].toLowerCase()==='pm'?12:0)).padStart(2,'0')
+      :dt[4].padStart(2,'0'))+':'+dt[5]:null;
+    const dtIso=dtDate&&dtTime?dtDate+'T'+dtTime
+      :iso&&d&&/\\d{1,2}:\\d{2}/.test(text)?iso+'T'+String(d.getHours()).padStart(2,'0')+
+        ':'+String(d.getMinutes()).padStart(2,'0'):null;
+    const COLORS={red:'#ff0000',green:'#008000',blue:'#0000ff',black:'#000000',
+      white:'#ffffff',yellow:'#ffff00',orange:'#ffa500',purple:'#800080',
+      pink:'#ffc0cb',brown:'#a52a2a',gray:'#808080',grey:'#808080',
+      cyan:'#00ffff',magenta:'#ff00ff',lime:'#00ff00',navy:'#000080',
+      teal:'#008080',maroon:'#800000',olive:'#808000',silver:'#c0c0c0',gold:'#ffd700'};
+    const rgb=text.match(/^rgb\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*\\)$/i);
+    const hex=text.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    const color=COLORS[text.trim().toLowerCase()]
+      ||(rgb?'#'+rgb.slice(1).map(v=>Math.min(255,+v).toString(16).padStart(2,'0')).join('')
+      :hex?'#'+(hex[1].length===3?hex[1].split('').map(c=>c+c).join(''):hex[1]).toLowerCase():null);
     const conv=f.type==='date'?(dmy||ymd||iso)
-      :f.type==='month'?(ymd?ymd.slice(0,7):iso?iso.slice(0,7):null)
-      :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
-        .padStart(2,'0')+':'+(tm[2]||'00')
-      :f.type==='number'?text.replace(/[,\s]/g,''):null;
+      :f.type==='month'?(ymd?ymd.slice(0,7):my?my[2]+'-'+my[1].padStart(2,'0')
+        :iso?iso.slice(0,7):null)
+      :f.type==='datetime-local'?dtIso
+      :f.type==='time'?(tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
+          .padStart(2,'0')+':'+(tm[2]||'00')
+        :t24?t24[1].padStart(2,'0')+':'+t24[2]:null)
+      :f.type==='color'?color
+      // "₹1,00,000" / "$500" / "50%": the amount, not the decoration.
+      :f.type==='number'||f.type==='range'?text.replace(/[₹$€£¥,\\s]/g,'').replace(/%$/,''):null;
     if(conv){set(conv);got=String(f.value??'');
       if(got===conv)return 'typed: '+got.slice(0,120);}}
   if(got===capped&&capped!==text)

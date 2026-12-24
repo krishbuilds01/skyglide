@@ -83,6 +83,7 @@ enum Files {
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         // "**/*.pdf" is find-anywhere; ** never appears in a relative
         // path, so it missed top-level files (JS parity).
+        while needle.hasPrefix("./") { needle = String(needle.dropFirst(2)) }
         while needle.hasPrefix("**/") { needle = String(needle.dropFirst(3)) }
         needle = needle.replacingOccurrences(of: "/**/", with: "/")
         if needle.hasSuffix("/**") { needle = String(needle.dropLast(2)) + "*" }
@@ -90,11 +91,12 @@ enum Files {
         // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
         // matching found nothing. Glob-lite compiled once: * any run,
         // ? one char, anchored unless *-edged (JS parity).
-        let glob: NSRegularExpression? = needle.contains("*") || needle.contains("?")
-            ? try? NSRegularExpression(pattern: "^" + needle.lowercased().map {
-                $0 == "*" ? ".*" : $0 == "?" ? "."
-                    : NSRegularExpression.escapedPattern(for: String($0))
-              }.joined() + "$")
+        // "[ab].txt" / "[!a]*" bracket classes too (JS parity); a
+        // malformed "[" stays literal via the try? fallback.
+        let glob: NSRegularExpression? =
+            needle.contains("*") || needle.contains("?") || needle.contains("[")
+            ? try? NSRegularExpression(pattern: "^" + Self.globSource(
+                needle.lowercased()) + "$")
             : nil
         func globHit(_ text: String) -> Bool {
             guard let glob else { return false }
@@ -131,6 +133,29 @@ enum Files {
             : hits.count >= 50 ? "\n(first 50 matches — narrow the name or folder)" : ""
         return (hits.isEmpty ? "Nothing matching \"\(name)\" under \(path)"
                              : hits.joined(separator: "\n")) + note
+    }
+
+    /// Glob-lite to regex source: * ? and [ab]/[!a]/[a-z] classes.
+    private static func globSource(_ frag: String) -> String {
+        var out = "", i = frag.startIndex
+        while i < frag.endIndex {
+            let c = frag[i]
+            if c == "[", let close = frag[i...].firstIndex(of: "]"),
+               close > frag.index(after: i) {
+                var cls = String(frag[frag.index(after: i)..<close])
+                var neg = ""
+                if cls.hasPrefix("!"), cls.count > 1 {
+                    neg = "^"; cls = String(cls.dropFirst())
+                }
+                out += "[" + neg + cls.replacingOccurrences(of: "\\", with: "\\\\") + "]"
+                i = frag.index(after: close)
+            } else {
+                out += c == "*" ? ".*" : c == "?" ? "."
+                    : NSRegularExpression.escapedPattern(for: String(c))
+                i = frag.index(after: i)
+            }
+        }
+        return out
     }
 
     // Home/root are never a move or trash target (shared/files.js parity).

@@ -27,6 +27,12 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   numpad_decimal: 'KP_Decimal', numpad_enter: 'KP_Enter',
   numpad_plus: 'KP_Add', numpad_minus: 'KP_Subtract',
   numpad_multiply: 'KP_Multiply', numpad_divide: 'KP_Divide',
+  kp_add: 'KP_Add', kp_plus: 'KP_Add', numpad_add: 'KP_Add',
+  kp_subtract: 'KP_Subtract', kp_minus: 'KP_Subtract',
+  numpad_subtract: 'KP_Subtract', kp_multiply: 'KP_Multiply',
+  kp_divide: 'KP_Divide', kp_decimal: 'KP_Decimal',
+  kp_enter: 'KP_Enter', kp_equal: 'KP_Equal', numpad_equal: 'KP_Equal',
+  volume_mute: 'XF86AudioMute', media_play: 'XF86AudioPlay',
   minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
   apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
@@ -117,9 +123,17 @@ function regions(layout, wa) {
     third_left: 'left_third', third_center: 'center_third',
     centre_third: 'center_third', third_right: 'right_third',
     two_thirds_left: 'left_two_thirds',
-    two_thirds_right: 'right_two_thirds' }[layout] || layout;
+    two_thirds_right: 'right_two_thirds',
+    // "put it in the center" / "top third" / "upper left" is how
+    // people say it; rejecting it burned a turn teaching the names.
+    centre: 'center', middle: 'center', centered: 'center',
+    centred: 'center', upper_left: 'top_left', upper_right: 'top_right',
+    lower_left: 'bottom_left', lower_right: 'bottom_right',
+    top_left_quarter: 'top_left', top_right_quarter: 'top_right',
+    bottom_left_quarter: 'bottom_left',
+    bottom_right_quarter: 'bottom_right' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
-  const tw = Math.floor(wa.width / 3);
+  const tw = Math.floor(wa.width / 3), th = Math.floor(wa.height / 3);
   const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
   const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
@@ -136,6 +150,12 @@ function regions(layout, wa) {
     right_third: [[wa.x + 2 * tw, wa.y, wa.width - 2 * tw, wa.height]],
     left_two_thirds: [[wa.x, wa.y, 2 * tw, wa.height]],
     right_two_thirds: [[wa.x + tw, wa.y, wa.width - tw, wa.height]],
+    top_third: [[wa.x, wa.y, wa.width, th]],
+    middle_third: [[wa.x, wa.y + th, wa.width, th]],
+    bottom_third: [[wa.x, wa.y + 2 * th, wa.width, wa.height - 2 * th]],
+    // Centered half-size window (Rectangle-style "center").
+    center: [[wa.x + Math.floor(hw / 2), wa.y + Math.floor(hh / 2),
+      hw, hh]],
     full: [[wa.x, wa.y, wa.width, wa.height]],
   }[layout] || null;
 }
@@ -234,6 +254,10 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   previoustrack: 165, brightnessup: 225, brightnessdown: 224, break: 119,
   numpad_decimal: 83, numpad_enter: 96, numpad_plus: 78,
   numpad_minus: 74, numpad_multiply: 55, numpad_divide: 98,
+  kp_add: 78, kp_plus: 78, numpad_add: 78, kp_subtract: 74,
+  kp_minus: 74, numpad_subtract: 74, kp_multiply: 55, kp_divide: 98,
+  kp_decimal: 83, kp_enter: 96, kp_equal: 117, numpad_equal: 117,
+  volume_mute: 113, media_play: 164,
   printscreen: 99, print_screen: 99, sysrq: 99, numlock: 69, num_lock: 69,
   scrolllock: 70, scroll_lock: 70, pause: 119, menu: 139 };
 '1234567890'.split('').forEach((c, i) => { EVDEV[c] = i + 2; });

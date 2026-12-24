@@ -80,6 +80,9 @@ async function main() {
   const controls400 = Array.from({ length: 400 }, (_, i) =>
     ({ label: 'Button ' + i + ' settings', x: i % 999, y: (i * 7) % 999, at: Date.now() }));
   bench('matchControl 400 labels', 2000, () => perf.matchControl(controls400, 'settings'));
+  const icons = ['✕', '☰', '▶', '🔍', '⋯', '⚙'].map((label, i) =>
+    ({ label, x: i * 100, y: 10, at: Date.now() }));
+  bench('matchControl icon glyphs', 20000, () => perf.matchControl(icons, 'close'));
   bench('cleanControls 4000', 200, () => perf.cleanControls(
     Array.from({ length: 4000 }, (_, i) =>
       ({ label: 'L' + (i % 500), x: i % 999, y: (i * 3) % 999 })), 80));

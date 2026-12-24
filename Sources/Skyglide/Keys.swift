@@ -22,7 +22,8 @@ enum Keys {
         "numpad4": 86, "numpad5": 87, "numpad6": 88, "numpad7": 89,
         "numpad8": 91, "numpad9": 92, "numpaddecimal": 65,
         "numpadenter": 76, "numpadplus": 69, "numpadminus": 78,
-        "numpadmultiply": 67, "numpaddivide": 75, "insert": 114,
+        "numpadmultiply": 67, "numpaddivide": 75, "numpadequal": 81,
+        "insert": 114,
     ]
 
     /// Other names for the same keys. Every key has one name from here on, so that "command"
@@ -40,6 +41,12 @@ enum Keys {
         "kp0": "numpad0", "kp1": "numpad1", "kp2": "numpad2", "kp3": "numpad3",
         "kp4": "numpad4", "kp5": "numpad5", "kp6": "numpad6", "kp7": "numpad7",
         "kp8": "numpad8", "kp9": "numpad9", "ins": "insert",
+        "kpadd": "numpadplus", "kpplus": "numpadplus",
+        "numpadadd": "numpadplus", "kpsubtract": "numpadminus",
+        "kpminus": "numpadminus", "numpadsubtract": "numpadminus",
+        "kpmultiply": "numpadmultiply", "kpdivide": "numpaddivide",
+        "kpdecimal": "numpaddecimal", "kpenter": "numpadenter",
+        "kpequal": "numpadequal",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but

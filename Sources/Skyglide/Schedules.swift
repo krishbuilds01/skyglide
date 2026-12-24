@@ -57,6 +57,7 @@ enum Schedules {
         case every(seconds: TimeInterval)
         case once(seconds: TimeInterval)
         case tomorrow(hour: Int, minute: Int)
+        case tonight(hour: Int, minute: Int)
     }
 
     static func parse(_ text: String) -> Spec? {
@@ -67,6 +68,19 @@ enum Schedules {
             .replacingOccurrences(of: "p.m.", with: "pm")
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
             .filter { $0 != "at" } // tabs too, like schedule.js \s+
+        // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
+        if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {
+            parts = [parts[1], parts[0]]
+        }
+        if parts == ["every", "other", "day"] { parts = ["every", "2d"] }
+        if parts.count >= 2, ["every", "in"].contains(parts[0]),
+           ["fortnight", "month"].contains(parts.last ?? "") {
+            let bare = parts.count == 2
+            let a = parts.count == 3 && ["a", "an"].contains(parts[1])
+            if bare || a {
+                parts = [parts[0], parts.last == "month" ? "30d" : "14d"]
+            }
+        }
         if parts == ["every", "hour"] || parts == ["hourly"] {
             parts = ["every", "1h"] // "every hour" is how people say it
         }
@@ -134,9 +148,11 @@ enum Schedules {
             }
             return (hour, minute)
         }
-        if parts.count == 2, parts[0] == "tomorrow" {
+        if parts.count == 2, (parts[0] == "tomorrow" || parts[0] == "tonight") {
             guard let (hour, minute) = time(parts[1]) else { return nil }
-            return .tomorrow(hour: hour, minute: minute)
+            return parts[0] == "tonight"
+                ? .tonight(hour: hour, minute: minute)
+                : .tomorrow(hour: hour, minute: minute)
         }
         switch parts.count {
         case 2 where parts[0] == "daily" || parts[0] == "weekdays" || parts[0] == "weekday"
@@ -162,7 +178,9 @@ enum Schedules {
             // "in 30m", "in 30 minutes" and compound "in 1h30m" /
             // "every 2 hours 30 minutes" all parse (schedule.js parity).
             var rest = parts.dropFirst().joined()
-            let units: [(String, Int)] = [("seconds", 1), ("second", 1),
+            let units: [(String, Int)] = [("months", 2592000),
+                ("month", 2592000), ("fortnights", 1209600),
+                ("fortnight", 1209600), ("seconds", 1), ("second", 1),
                 ("secs", 1), ("sec", 1), ("minutes", 60), ("minute", 60),
                 ("mins", 60), ("min", 60), ("hours", 3600), ("hour", 3600),
                 ("hrs", 3600), ("hr", 3600), ("days", 86400), ("day", 86400),
@@ -207,7 +225,7 @@ enum Schedules {
             else { return nil }
             return calendar.date(bySettingHour: hour, minute: minute,
                                  second: 0, of: day)
-        case .daily(let hour, let minute),
+        case .daily(let hour, let minute), .tonight(let hour, let minute),
              .weekdays(let hour, let minute),
              .weekends(let hour, let minute),
              .weekly(_, let hour, let minute):
@@ -217,7 +235,7 @@ enum Schedules {
                 let weekday = calendar.component(.weekday, from: day)
                 let okDay: Bool
                 switch spec {
-                case .daily: okDay = true
+                case .daily, .tonight: okDay = true
                 case .weekdays: okDay = weekday >= 2 && weekday <= 6
                 case .weekends: okDay = weekday == 1 || weekday == 7
                 case .weekly(let wanted, _, _): okDay = weekday == wanted
@@ -299,6 +317,7 @@ enum Schedules {
             if let parsed = parse(entry.spec) {
                 if case .once = parsed { continue }
                 if case .tomorrow = parsed { continue }
+                if case .tonight = parsed { continue }
                 if let next = nextRun(parsed, after: now) {
                     entry.nextAt = ISO8601DateFormatter().string(from: next)
                     kept.append(entry)

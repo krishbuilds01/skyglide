@@ -120,6 +120,10 @@ const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32,
   previous_track: 177, prev_track: 177, previoustrack: 177,
   numpad_decimal: 110, numpad_enter: 13, numpad_plus: 107,
   numpad_minus: 109, numpad_multiply: 106, numpad_divide: 111,
+  kp_add: 107, kp_plus: 107, numpad_add: 107, kp_subtract: 109,
+  kp_minus: 109, numpad_subtract: 109, kp_multiply: 106,
+  kp_divide: 111, kp_decimal: 110, kp_enter: 13, kp_equal: 187,
+  numpad_equal: 187, volume_mute: 173, media_play: 179,
   f1: 112, f2: 113, f3: 114, f4: 115, f5: 116, f6: 117, f7: 118, f8: 119, f9: 120, f10: 121, f11: 122, f12: 123 };
 for (let i = 13; i <= 24; i++) VK['f' + i] = 111 + i; // VK_F13=124, macro pads
 for (let i = 0; i <= 9; i++) VK['numpad' + i] = VK['kp_' + i] = 96 + i;
@@ -608,7 +612,7 @@ if ($script:wins.Count -eq 0) { Write-Output 'error: no windows found to tile'; 
 $wa = New-Object System.Drawing.Rectangle(${wa.x}, ${wa.y}, ${wa.width}, ${wa.height})
 $hw = [int][Math]::Floor($wa.Width / 2); $hh = [int][Math]::Floor($wa.Height / 2)
 $rw = $wa.Width - $hw; $rh = $wa.Height - $hh
-$tw = [int][Math]::Floor($wa.Width / 3)
+$tw = [int][Math]::Floor($wa.Width / 3); $th = [int][Math]::Floor($wa.Height / 3)
 $tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $rw, $hh)
 $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $rw, $rh)
 $regions = switch ($layout) {
@@ -631,6 +635,14 @@ $regions = switch ($layout) {
   { $_ -in 'center_third','centre_third','third_center' } { @( @(($wa.X + $tw), $wa.Y, $tw, $wa.Height) ) }
   { $_ -in 'right_third','third_right' } { @( @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
   { $_ -in 'left_two_thirds','two_thirds_left' } { @( @($wa.X, $wa.Y, (2 * $tw), $wa.Height) ) }
+  { $_ -in 'top_third' } { @( @($wa.X, $wa.Y, $wa.Width, $th) ) }
+  { $_ -in 'middle_third' } { @( @($wa.X, ($wa.Y + $th), $wa.Width, $th) ) }
+  { $_ -in 'bottom_third' } { @( @($wa.X, ($wa.Y + 2 * $th), $wa.Width, ($wa.Height - 2 * $th)) ) }
+  { $_ -in 'center','centre','middle','centered','centred' } { @( @(($wa.X + [int][Math]::Floor($hw / 2)), ($wa.Y + [int][Math]::Floor($hh / 2)), $hw, $hh) ) }
+  { $_ -in 'upper_left','top_left_quarter' } { @($tl) }
+  { $_ -in 'upper_right','top_right_quarter' } { @($tr) }
+  { $_ -in 'lower_left','bottom_left_quarter' } { @($bl) }
+  { $_ -in 'lower_right','bottom_right_quarter' } { @($br) }
   { $_ -in 'right_two_thirds','two_thirds_right' } { @( @(($wa.X + $tw), $wa.Y, ($wa.Width - $tw), $wa.Height) ) }
   { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }

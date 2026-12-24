@@ -58,7 +58,7 @@ const mock = http.createServer((req, res) => {
         <a href="/notes.txt" download="notes.txt">Download notes</a>
         <div style="height:3000px"></div>`);
     if (req.url === '/dup')
-      return res.end('<title>dup</title><button>Save</button>' +
+      return res.end('<meta charset="utf-8"><title>dup</title><button>Save</button>' +
         '<div style="height:300px"></div><button>Save</button>' +
         '<input type="password" aria-label="Password" placeholder="Password">' +
         '<div tabindex="0" onclick="this.textContent=\'Custom done\'">Custom Action</div>' +
@@ -72,7 +72,11 @@ const mock = http.createServer((req, res) => {
         '<button onclick="this.textContent=\'Icon done\'">' +
         '<img alt="Play Icon" width="20" height="20"></button>' +
         '<input autocomplete="username">' +
-        '<label for="tm">Time</label><input id="tm" type="time">');
+        '<label for="tm">Time</label><input id="tm" type="time">' +
+        '<button onclick="document.title=\'glyph closed\'">✕</button>' +
+        '<label for="when">When</label><input id="when" type="datetime-local">' +
+        '<label for="amt">Amount</label><input id="amt" type="number">' +
+        '<label for="col">Colour</label><input id="col" type="color">');
     if (req.url === '/notes.txt') {
       res.setHeader('Content-Type', 'text/plain');
       return res.end('skyglide notes file\n');
@@ -823,6 +827,14 @@ async function main() {
       check('browser_type autocomplete-only field', String(un).startsWith('typed'), String(un).slice(0, 60));
       const tm2 = await inv('browser_type', { field: 'Time', text: '2pm' });
       check('browser_type 2pm converts', String(tm2).includes('14:00'), String(tm2).slice(0, 60));
+      const wh = await inv('browser_type', { field: 'When', text: '24/12/2026 2:30 pm' });
+      check('browser_type datetime converts', String(wh).includes('2026-12-24T14:30'), String(wh).slice(0, 60));
+      const amt = await inv('browser_type', { field: 'Amount', text: '₹1,00,000' });
+      check('browser_type rupee amount converts', String(amt).includes('100000'), String(amt).slice(0, 60));
+      const col = await inv('browser_type', { field: 'Colour', text: 'red' });
+      check('browser_type colour name converts', String(col).includes('#ff0000'), String(col).slice(0, 60));
+      const gl = await inv('browser_click', { label: 'close' });
+      check('browser_click glyph button by word', String(gl).startsWith('clicked'), String(gl).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));

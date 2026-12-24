@@ -40,6 +40,11 @@ function parseSpec(spec) {
     .replace(/\s+/g, ' ')
     .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:every hour|hourly)$/, 'every 1h')
+    // "at 9pm tomorrow" / "9pm tonight" word order, "every other day".
+    .replace(/^(.+?) (tomorrow|tonight)$/, '$2 $1')
+    .replace(/^every other day$/, 'every 2d')
+    .replace(/^(every|in) (?:a |an )?(fortnight|month)$/,
+      (m, k, u) => k + (u === 'month' ? ' 30d' : ' 14d'))
     // "in an hour" / "every half hour" is how people say 1h / 30m.
     .replace(/^(every|in) an? hour$/, '$1 1h')
     // "in a minute" / "in a day" / "every minute" likewise.
@@ -68,22 +73,23 @@ function parseSpec(spec) {
     if (!t) return null;
     return { kind: 'weekly', day: DAYS[m[1]], h: t[0], min: t[1] };
   }
-  if ((m = s.match(/^tomorrow (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
-    const t = parseTime(m[1], m[2], m[3]);
+  if ((m = s.match(/^(tomorrow|tonight) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const t = parseTime(m[2], m[3], m[4]);
     if (!t) return null;
-    return { kind: 'tomorrow', h: t[0], min: t[1] };
+    return { kind: m[1], h: t[0], min: t[1] };
   }
   // Compound durations: "in 1h30m" / "every 2 hours 30 minutes" is how
   // people say it; rejecting it burned a turn teaching single units.
   if ((m = s.match(/^(every|in) (.+)$/))) {
-    const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 };
+    const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000,
+      month: 2592000000, fortnight: 1209600000 };
     let rest = m[2].replace(/\s+/g, ''), ms = 0, parts = 0;
     // "in 1.5h" / "every 0.5 hours" is how people say 90m / 30m.
-    const re = /^(\d{1,5}(?:\.\d+)?|\.\d+)(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)/;
+    const re = /^(\d{1,5}(?:\.\d+)?|\.\d+)(months?|fortnights?|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)/;
     while (rest) {
       const u = rest.match(re);
       if (!u || ++parts > 3) { ms = 0; break; }
-      ms += Math.round(+u[1] * unit[u[2][0]]);
+      ms += Math.round(+u[1] * (unit[u[2].replace(/s$/, '')] || unit[u[2][0]]));
       rest = rest.slice(u[0].length);
     }
     // 31d cap: "in 2 weeks" / "every 2 weeks" is a real ask, the old
@@ -108,7 +114,7 @@ function nextRun(spec, from) {
   const d = new Date(from);
   d.setHours(p.h, p.min, 0, 0);
   for (let i = 0; i < 8; i++) {
-    const okDay = p.kind === 'daily' ? true
+    const okDay = p.kind === 'daily' || p.kind === 'tonight' ? true
       : p.kind === 'weekdays' ? (d.getDay() >= 1 && d.getDay() <= 5)
       : p.kind === 'weekends' ? (d.getDay() === 0 || d.getDay() === 6)
       : d.getDay() === p.day;
@@ -183,7 +189,7 @@ function createSchedules(file) {
         if (new Date(e.nextAt) > now) return true;
         fired.push(e);
         const kind = parseSpec(e.spec)?.kind;
-        if (kind === 'once' || kind === 'tomorrow') return false;
+        if (kind === 'once' || kind === 'tomorrow' || kind === 'tonight') return false;
         const next = nextRun(e.spec, now);
         if (!next) return false;
         e.nextAt = next.toISOString();

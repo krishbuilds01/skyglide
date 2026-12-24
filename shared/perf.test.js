@@ -486,3 +486,27 @@ test('tel: is not a host; thirds tile; failed:/canceled stop batches', () => {
   new Function('return ' + p.browserClickJs('Play'));
   new Function('return ' + p.browserTypeJs('when', '2pm'));
 });
+
+test('icon glyph labels match their words; center and row thirds tile', () => {
+  assert.equal(p.norm('✕'), 'close');
+  assert.equal(p.norm('☰'), 'menu');
+  assert.equal(p.norm('⚙️'), 'settings');
+  assert.equal(p.norm('2 × 3'), '2 3'); // glyph map is whole-label only
+  assert.equal(p.scoreLabel('✕', 'close'), 100);
+  assert.equal(p.matchControl(
+    [{ label: '✕', x: 10, y: 10 }, { label: 'Save', x: 90, y: 90 }],
+    'close').control.x, 10);
+  assert.equal(p.cleanControls(
+    [{ label: '✕', x: 10, y: 10 }, { label: 'Close', x: 12, y: 12 }]).length, 1);
+  assert.ok(p.browserClickJs('close').includes("'✕':'close'"));
+  new Function('return ' + p.browserClickJs('✕'));
+  new Function('return ' + p.browserTypeJs('when', '24/12/2026 2:30 pm'));
+  assert.ok(p.browserTypeJs('amount', '₹500').includes('datetime-local'));
+  const wa = { x: 0, y: 0, width: 900, height: 600 };
+  assert.deepEqual(p.regions('center', wa), [[225, 150, 450, 300]]);
+  assert.deepEqual(p.regions('top third', wa), [[0, 0, 900, 200]]);
+  assert.deepEqual(p.regions('bottom_third', wa), [[0, 400, 900, 200]]);
+  assert.deepEqual(p.regions('upper left', wa), [[0, 0, 450, 300]]);
+  assert.equal(p.webUrl('example.com\\path'), 'https://example.com/path');
+  assert.equal(p.webUrl('\\\\server\\share'), null);
+});

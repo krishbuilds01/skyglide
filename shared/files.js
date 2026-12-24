@@ -82,16 +82,25 @@ function find(name, dir) {
   // the leading slash never appears in a relative path, so it missed.
   // "**/*.pdf" is how people write find-anywhere; the ** segment never
   // appears in a relative path, so it missed top-level files.
-  const frag = needle.replace(/[/\\]+/g, '/').replace(/^\/+|\/+$/g, '')
+  const frag = needle.replace(/[/\\]+/g, '/').replace(/^(?:\.\/)+/, '')
+    .replace(/^\/+|\/+$/g, '')
     .replace(/^(?:\*\*\/)+/, '').replace(/\/\*\*\//g, '/')
     .replace(/\/\*\*$/, '/*');
   if (!frag || frag === '*') return 'error: find needs a name'; // "/" alone matched everything
   // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
   // matching found nothing. Glob-lite compiled once: * any run, ?
   // one char, anchored unless *-edged (same bands as before).
-  const glob = /[*?]/.test(frag) ? new RegExp('^' + frag.split('')
-    .map((c) => c === '*' ? '.*' : c === '?' ? '.'
-      : c.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('') + '$') : null;
+  // "[ab].txt" / "[a-z]*.pdf" / "[!a]*" bracket classes too: literal
+  // matching found nothing. A malformed "[" stays literal.
+  const globSrc = frag.replace(/\[(!?)([^\]]+)\]|[*?]|./g, (m, neg, cls) =>
+    cls != null ? '[' + (neg ? '^' : '') +
+        cls.replace(/\\/g, '\\\\').replace(/^\]/, '\\]') + ']'
+      : m === '*' ? '.*' : m === '?' ? '.'
+      : m.replace(/[.+^${}()|[\]\\]/g, '\\$&'));
+  let glob = null;
+  if (/[*?\[]/.test(frag)) {
+    try { glob = new RegExp('^' + globSrc + '$'); } catch { glob = null; }
+  }
   const globHit = (text) => glob.test(text);
   const fragSlash = frag.includes('/');
   // "sub/*.pdf" / ".config/*.json" asks for hidden folders explicitly;

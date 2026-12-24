@@ -29,12 +29,37 @@ final class Toolbox {
     }
     private var currentApp = ""
 
+    /// Cache key for click_named: "Save…" is "save", an icon-only "✕"
+    /// is "close" (shared/perf.js norm parity), spaces collapse.
+    nonisolated static func cacheKey(_ label: String) -> String {
+        let glyphs = ["✕": "close", "✖": "close", "×": "close",
+            "☰": "menu", "▶": "play", "⏸": "pause", "⏹": "stop",
+            "🔍": "search", "⚙": "settings", "🏠": "home",
+            "⬇": "download", "⬆": "upload", "🗑": "delete",
+            "✏": "edit", "⋯": "more", "⋮": "more", "♥": "like",
+            "★": "favorite", "🔒": "lock", "👁": "show",
+            "🎤": "microphone", "🔊": "volume", "🔇": "mute",
+            "⛶": "fullscreen", "↻": "refresh", "←": "back",
+            "→": "next", "✓": "check", "+": "add", "💾": "save"]
+        var key = label.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "\u{FE0F}", with: "")
+        if let word = glyphs[key] { return word }
+        key = key.lowercased()
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        while key.hasSuffix("…") || key.hasSuffix(".") {
+            key = String(key.dropLast())
+                .trimmingCharacters(in: .whitespaces)
+        }
+        return key
+    }
+
     /// Labels safe to click by name alone: exactly one control carries each.
     nonisolated static func cacheable(_ elements: [ScreenElement]) -> [String: (x: Int, y: Int)] {
         var seen: [String: (x: Int, y: Int)] = [:]
         var ambiguous: Set<String> = []
         for element in elements {
-            let label = element.label.lowercased()
+            let label = cacheKey(element.label)
+            if label.isEmpty { continue }
             if let earlier = seen[label], earlier != (element.x, element.y) { ambiguous.insert(label) }
             seen[label] = (element.x, element.y)
         }
@@ -288,7 +313,7 @@ final class Toolbox {
             // before the window moved, clicks whatever sits there now. That is how a
             // remembered "Send" lands on something else entirely.
             let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? currentApp
-            guard let hit = elementCache["\(front)|\(label.lowercased())"],
+            guard let hit = elementCache["\(front)|\(Self.cacheKey(label))"],
                   Date().timeIntervalSince(hit.at) < 600 else {
                 return "No fresh, unique control named \(label) in \(front). Use click with coordinates from the elements list, or look_again."
             }
