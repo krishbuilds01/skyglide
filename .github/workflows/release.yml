@@ -38,7 +38,7 @@ jobs:
           tag="v$version"
           notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac. Talk. It clicks. Free.
 
-          **New in $tag (Mac):** continuous listening while connected, so you can barge in mid-reply and nothing you say is lost across a reconnect; numbered Set-of-Mark labels and smarter, smaller screen reads pick the right control faster; and it still starts acting while you are still talking, with the cursor pre-moving toward the thing you named.
+          **New in $tag (Mac):** faster everywhere it counts — quicker screen reads, mic handling and captions, and it starts acting while you are still talking, pre-moving the cursor toward the thing you named. Safer too: the Approve/Cancel gate can no longer be cancelled by an earlier prompt's timer, and cancelling a paste always puts your clipboard back. More Hinglish understood, from wake word ("oye Skyglide") to "sab select karo" and "aawaz full karo", plus nested apps like Photoshop now open by name.
 
           **Which download?**
           - **Mac, Apple Silicon (M1–M4):** \`Skyglide-$version-macOS-Apple-Silicon.dmg\`

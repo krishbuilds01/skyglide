@@ -365,6 +365,9 @@ final class Computer {
     func keyUp(_ text: String) throws {
         let combo = try Keys.parse(text)
         for name in combo.modifiers + [combo.key].compactMap({ $0 }) {
+            // Only release what is held: a stray key_up posted a key
+            // release into whatever app happened to be front.
+            guard heldKeys.contains(name) else { continue }
             heldKeys.removeAll { $0 == name }
             postKey(Self.code(name), down: false, flags: heldFlags)
         }
@@ -393,7 +396,9 @@ final class Computer {
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: stroke?.code ?? 0, keyDown: down)
                 event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-                post(event, flags: stroke?.shift == true ? .maskShift : [])
+                // Held modifiers count too: key_down cmd then type
+                // used to drop the Cmd the model was holding.
+                post(event, flags: heldFlags.union(stroke?.shift == true ? .maskShift : []))
             }
         }
     }
@@ -438,16 +443,18 @@ final class Computer {
         item.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
         board.writeObjects([item])
         let ours = board.changeCount
-        await tap(Keys.Combo(modifiers: ["cmd"], key: "v"))
-        // Give the app time to read it before the next step (Enter, a
-        // click elsewhere) can race the paste; restore in background.
-        try? await pause(0.06)
+        // Arm the restore before waiting: Esc during the 60 ms used
+        // to cancel the paste with the user's clipboard never put back.
         let task = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 240_000_000)
+            try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
             self?.restorePendingClipboard()
         }
         pendingRestore = (saved, ours, task)
+        await tap(Keys.Combo(modifiers: ["cmd"], key: "v"))
+        // Give the app time to read it before the next step (Enter, a
+        // click elsewhere) can race the paste; restore in background.
+        try? await pause(0.06)
         try Task.checkCancellation()
     }
 
@@ -604,10 +611,25 @@ final class Computer {
         let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
                        "/System/Library/CoreServices", "/System/Volumes/Preboot/Cryptexes/App/System/Applications",
                        NSHomeDirectory() + "/Applications"]
-        return folders.flatMap { folder in
-            (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)) ?? []
-        }.filter { $0.pathExtension == "app" }
-            .map { (plain: plain($0.deletingPathExtension().lastPathComponent), url: $0) }
+        var found: [(plain: String, url: URL)] = []
+        var seen = Set<String>()
+        for folder in folders {
+            let entries = (try? FileManager.default.contentsOfDirectory(
+                at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)) ?? []
+            for entry in entries {
+                // One level down too: Adobe/Photoshop.app and friends
+                // were invisible to open_app. Extension case varies.
+                let candidates = entry.pathExtension.lowercased() == "app" ? [entry]
+                    : ((try? FileManager.default.contentsOfDirectory(
+                        at: entry, includingPropertiesForKeys: nil)) ?? [])
+                        .filter { $0.pathExtension.lowercased() == "app" }
+                for app in candidates {
+                    let key = plain(app.deletingPathExtension().lastPathComponent)
+                    if seen.insert(key).inserted { found.append((plain: key, url: app)) }
+                }
+            }
+        }
+        return found
     }
 
     static func plain(_ name: String) -> String {

@@ -20,8 +20,12 @@ enum Update {
 
     static func isNewer(_ tag: String, than version: String) -> Bool {
         func parts(_ s: String) -> [Int] {
-            s.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                .split(separator: ".").map { Int($0) ?? 0 }
+            // Leading v only, numeric head of each part: "v1.8.2-beta"
+            // read as 1.8.0 before, so a prerelease never looked newer.
+            let trimmed = s.hasPrefix("v") || s.hasPrefix("V") ? String(s.dropFirst()) : s
+            return trimmed.split(separator: ".").map { part in
+                Int(part.prefix { $0.isNumber }) ?? 0
+            }
         }
         let (a, b) = (parts(tag), parts(version))
         for i in 0..<max(a.count, b.count) {

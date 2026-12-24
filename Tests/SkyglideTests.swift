@@ -1461,4 +1461,28 @@ import Testing
         #expect(LiveFailure.classify("503 unavailable") == .unavailable)
         #expect(LiveFailure.classify("weird close") == .unknown)
     }
+
+    @Test func cont8WakeUpdateInstant() {
+        #expect(WakeListener.wordsAfterCall(in: "oye skyglide suno") != nil)
+        #expect(WakeListener.wordsAfterCall(in: "hey sky-glide play music") == ["music"])
+        #expect(WakeListener.wordsAfterCall(in: "please skyglide open safari") != nil)
+        #expect(WakeListener.wordsAfterCall(in: "the sky glide app is open") == nil)
+        #expect(Update.isNewer("v1.8.2", than: "1.8.1"))
+        #expect(Update.isNewer("v1.8.2-beta", than: "1.8.1"))
+        #expect(!Update.isNewer("v1.8.1", than: "1.8.1"))
+        #expect(!Update.isNewer("v1.8.0", than: "1.8.1"))
+        #expect(Update.isNewer("v1.9", than: "1.8.9"))
+        #expect(Instant.parseIntents("sab select karo").first?.args["keys"] == "cmd+a")
+        #expect(Instant.parseIntents("copy karo").first?.args["keys"] == "cmd+c")
+        #expect(Instant.parseIntents("aawaz full karo").first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("page refresh karo").first?.args["keys"] == "cmd+r")
+    }
+
+    @Test func cont8SettlingStillReacts() {
+        func picture(_ shade: UInt8) -> [UInt8] { Array(repeating: shade, count: 48 * 30) }
+        var settling = Settling(quiet: 0.25, limit: 0.7, before: picture(0))
+        #expect(!settling.isDone(picture(100), at: 0.1))
+        #expect(!settling.isDone(picture(100), at: 0.3))
+        #expect(settling.isDone(picture(100), at: 0.4))
+    }
 }

@@ -53,6 +53,7 @@ final class Toolbox {
     private var premove: (label: String, origin: CGPoint, target: CGPoint)?
     private var premoveGeneration = 0
     private var premoveReturn: Task<Void, Never>?
+    private var premoveScheduledAt = Date.distantPast
     /// Click awaiting AX verification in settle.
     private var clickVerify: (ax: AXUIElement?, signature: String, pid: pid_t, focus: String)?
     private var axVerified = false
@@ -489,9 +490,13 @@ final class Toolbox {
     /// Whole words only: substring matching warmed Chrome on
     /// "display settings" ("play" inside display) and scanned the
     /// partial seven times to do it.
+    // Built once: this runs per partial transcript.
+    private nonisolated static let browserWords: Set<Substring> = ["chrome",
+        "browser", "youtube", "google", "search", "website", "play",
+        "gaana", "video"]
+
     nonisolated static func wantsBrowser(_ cleaned: String) -> Bool {
-        let warm: Set<Substring> = ["chrome", "browser", "youtube", "google",
-            "search", "website", "play", "gaana", "video"]
+        let warm = browserWords
         // Manual word scan, no split array per partial.
         var wordStart: String.Index?
         for index in cleaned.indices {
@@ -507,6 +512,11 @@ final class Toolbox {
     }
 
     private func schedulePremoveReturn() {
+        // Partials arrive many times a second for the same label;
+        // cancelling and recreating the 4 s task each time was churn
+        // for a deadline that only needs refreshing once a second.
+        guard Date().timeIntervalSince(premoveScheduledAt) > 1 else { return }
+        premoveScheduledAt = Date()
         premoveReturn?.cancel()
         premoveGeneration += 1
         let generation = premoveGeneration
@@ -532,6 +542,7 @@ final class Toolbox {
         premoveGeneration += 1
         premoveReturn?.cancel()
         premoveReturn = nil
+        premoveScheduledAt = .distantPast
         premove = nil
     }
 

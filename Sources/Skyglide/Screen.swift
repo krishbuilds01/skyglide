@@ -76,6 +76,10 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
 
     /// This frame cropped to a normalized region, as JPEG.
     func jpeg(crop rect: CGRect) -> Data? {
+        // Clamp to the picture: a region hanging off an edge cropped
+        // to nothing instead of to the part that exists.
+        let rect = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard rect.width > 0, rect.height > 0 else { return nil }
         let pixels = CGRect(x: rect.minX * CGFloat(image.width), y: rect.minY * CGFloat(image.height),
                             width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
         guard let cropped = image.cropping(to: pixels) else { return nil }
@@ -86,6 +90,8 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
     /// match, so observe can hand the model the zoom it asked for
     /// instead of the whole screen again.
     func cropped(to rect: CGRect) -> Frame? {
+        let rect = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard rect.width > 0, rect.height > 0 else { return nil }
         let pixels = CGRect(x: rect.minX * CGFloat(image.width), y: rect.minY * CGFloat(image.height),
                             width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
         guard let cut = image.cropping(to: pixels) else { return nil }
@@ -104,12 +110,17 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
         request.recognitionLevel = .fast
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).prefix(80).compactMap { result in
-            guard let text = result.topCandidates(1).first?.string else { return nil }
+        // Cap after skipping empty results: prefix(80) first dropped
+        // every line past 80 even when half of those had no candidate.
+        var found: [ScreenElement] = []
+        for result in request.results ?? [] {
+            if found.count >= 80 { break }
+            guard let text = result.topCandidates(1).first?.string else { continue }
             let box = result.boundingBox // 0...1, from the bottom left
-            return ScreenElement(role: "Text", label: String(text.prefix(60)),
-                                 x: Int((box.midX * Screen.normalizedMax).rounded()), y: Int(((1 - box.midY) * Screen.normalizedMax).rounded()))
+            found.append(ScreenElement(role: "Text", label: String(text.prefix(60)),
+                                 x: Int((box.midX * Screen.normalizedMax).rounded()), y: Int(((1 - box.midY) * Screen.normalizedMax).rounded())))
         }
+        return found
     }
 }
 
@@ -132,7 +143,9 @@ struct Settling {
     /// `time` counts from the end of the action.
     mutating func isDone(_ glimpse: [UInt8], at time: Double) -> Bool {
         if Frame.changed(glimpse, last) { (last, lastChange) = (glimpse, time) }
-        if Frame.changed(glimpse, before) { reacted = true }
+        // Once reacted, the before-scan can never change the answer;
+        // most polls run in that state and paid both scans anyway.
+        if !reacted, Frame.changed(glimpse, before) { reacted = true }
         return time >= limit || (reacted && time - lastChange >= quiet)
     }
 }

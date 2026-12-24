@@ -40,7 +40,13 @@ final class Overlay {
 
     /// Mic loudness, 0 to 1. Drawn only while the user is talking.
     var level: CGFloat = 0 {
-        didSet { if mood == .hearing { pointerModel.level = level } }
+        // Quantised: a @Published write per mic chunk re-rendered the
+        // bars even when the height would not visibly move.
+        didSet {
+            guard mood == .hearing else { return }
+            let stepped = (level * 20).rounded() / 20
+            if pointerModel.level != stepped { pointerModel.level = stepped }
+        }
     }
 
     /// Puts the pointer on screen. Only while a call is up.
@@ -162,11 +168,19 @@ final class Overlay {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         startFollowing()
-        captionModel.text = Self.tail(trimmed)
+        let tail = Self.tail(trimmed)
+        // Same words again (streamed chunks repeat): extend the stay,
+        // skip the resize + fade restart per token.
+        if caption != nil, captionModel.text == tail {
+            hideCaption(after: seconds ?? Self.readingSeconds(tail))
+            return
+        }
+        captionModel.text = tail
         let size = CaptionView.size(for: captionModel.text)
         let panel = caption ?? Self.panel(CaptionView(model: captionModel), size: size)
         panel.setContentSize(size)
         captionArea = nil // size may have changed; re-centre once
+        captionScreen = nil
         if caption == nil {
             caption = panel
             panel.alphaValue = 0
@@ -195,12 +209,17 @@ final class Overlay {
     /// Screen-text replies live bottom-centre, independent of the cursor,
     /// like Skydive's overlay text. Annotations go anywhere via write().
     private var captionArea: CGRect?
+    private var captionScreen: CGRect?
     private func placeCaption() {
         guard let caption else { return }
         // Called on every 120 Hz follow tick; the caption only moves when
-        // the pointer crosses to another display.
+        // the pointer crosses to another display. Still on the cached
+        // display means no NSScreen scan at all this tick.
         let mouse = NSEvent.mouseLocation
-        let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        if let captionScreen, captionScreen.contains(mouse), caption.frame.origin != .zero { return }
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        captionScreen = screen?.frame
+        let area = screen?.visibleFrame ?? .zero
         guard area != captionArea || caption.frame.origin == .zero else { return }
         captionArea = area
         let size = caption.frame.size
@@ -268,6 +287,7 @@ final class Overlay {
 
     private var confirmPanel: NSPanel?
     private var confirmAnswer: CheckedContinuation<Bool, Never>?
+    private var confirmTimer: Task<Void, Never>?
 
     /// Hard review pause before risky actions, anchored bottom-centre:
     /// the user taps Approve or Cancel. No answer in 30 s counts as Cancel.
@@ -289,7 +309,10 @@ final class Overlay {
             panel.orderFrontRegardless()
             Self.fade(panel, to: 1)
             confirmPanel = panel
-            Task { [weak self] in
+            // Stored and cancelled on answer: an unstored timer from
+            // an approved confirm fired 30 s later and cancelled the
+            // NEXT confirm the user was looking at.
+            confirmTimer = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 guard !Task.isCancelled else { return }
                 self?.finishConfirm(false)
@@ -302,6 +325,8 @@ final class Overlay {
     func cancelConfirm() { finishConfirm(false) }
 
     private func finishConfirm(_ approved: Bool) {
+        confirmTimer?.cancel()
+        confirmTimer = nil
         if let panel = confirmPanel { Self.fade(panel, to: 0) { panel.orderOut(nil) } }
         confirmPanel = nil
         confirmAnswer?.resume(returning: approved)

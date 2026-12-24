@@ -104,7 +104,7 @@ final class WakeListener {
     }
 
     // "Play" is what the recognizer makes of "hey" in some American voices.
-    private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play"]
+    private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play", "oye", "suno", "suniye", "please"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde"]
 
@@ -112,7 +112,19 @@ final class WakeListener {
     nonisolated static func wordsAfterCall(in text: String) -> [String]? {
         // Sets built once: this runs per transcription alternative,
         // per partial, while the wake word listens.
-        let words = text.lowercased().replacingOccurrences(of: "sky glide", with: "skyglide").split { !$0.isLetter }.map(String.init)
+        // Join sky+glide as tokens: "sky-glide" and "sky  glide"
+        // slipped past the exact "sky glide" replacement.
+        let raw = text.lowercased().split { !$0.isLetter }.map(String.init)
+        var words: [String] = []
+        words.reserveCapacity(raw.count)
+        var index = 0
+        while index < raw.count {
+            if raw[index] == "sky", index + 1 < raw.count, raw[index + 1] == "glide" {
+                words.append("skyglide"); index += 2
+            } else {
+                words.append(raw[index]); index += 1
+            }
+        }
         guard let call = words.indices.first(where: {
             $0 == 0 ? words[$0] == "skyglide" : soundsLike.contains(words[$0]) && greetings.contains(words[$0 - 1])
         }) else { return nil }

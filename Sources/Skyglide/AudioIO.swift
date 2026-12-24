@@ -55,6 +55,7 @@ final class AudioIO {
     /// Last moments of muted mic, replayed when the user barges in so the
     /// first syllable that proved it was them is not lost.
     private var mutedRing: [Data] = []
+    private var mutedHead = 0
     private var mutedBytes = 0
     /// Drops the second copy when the old and new engines overlap in a
     /// handoff, so the seam has neither a gap nor doubled audio.
@@ -125,7 +126,7 @@ final class AudioIO {
         isStarting = false
         wanted = nil
         early = []
-        mutedRing = []
+        mutedRing = []; mutedHead = 0
         mutedBytes = 0
         sequencer = ChunkSequencer()
         tearDown()
@@ -216,11 +217,16 @@ final class AudioIO {
 
     // MARK: Mic
 
-    private static func seconds(_ hostTime: UInt64) -> Double {
-        guard hostTime > 0 else { return ProcessInfo.processInfo.systemUptime }
+    /// Asked once: the timebase never changes, and this ran per chunk.
+    private static let timebase: Double = {
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
-        return Double(hostTime) * Double(info.numer) / Double(info.denom) / 1e9
+        return Double(info.numer) / Double(info.denom) / 1e9
+    }()
+
+    private static func seconds(_ hostTime: UInt64) -> Double {
+        guard hostTime > 0 else { return ProcessInfo.processInfo.systemUptime }
+        return Double(hostTime) * timebase
     }
 
     private func deliver(_ pcm: Data, from id: Int, at start: Double) {
@@ -235,7 +241,7 @@ final class AudioIO {
                                 isPlaying: isPlaying, level: rawSpeech.level,
                                 isSpeech: rawSpeech.isSpeech) {
         case .pass:
-            mutedRing = []
+            mutedRing = []; mutedHead = 0
             mutedBytes = 0
             speech.hear(pcm)
             onChunk?(pcm, speech)
@@ -244,10 +250,13 @@ final class AudioIO {
             // back only until the user clearly speaks over it.
             mutedRing.append(pcm)
             mutedBytes += pcm.count
-            // Tracked bytes, not a reduce over the ring per chunk.
-            while mutedBytes > 19200, mutedRing.count > 1 {
-                mutedBytes -= mutedRing.removeFirst().count
+            // Head index, not removeFirst: shifting the ring on every
+            // muted chunk while Skyglide talks (bench/cont8-mac.js).
+            while mutedBytes > 19200, mutedRing.count - mutedHead > 1 {
+                mutedBytes -= mutedRing[mutedHead].count
+                mutedHead += 1
             }
+            if mutedHead > 64 { mutedRing.removeFirst(mutedHead); mutedHead = 0 }
             let silence = Data(count: pcm.count)
             speech.hear(silence)
             onChunk?(silence, speech)
@@ -255,8 +264,13 @@ final class AudioIO {
             // The user, over Skyglide's own voice. Cut the reply and send
             // the held-back onset with this chunk, so nothing they said
             // while proving it was them is lost.
-            let onset = mutedRing.reduce(Data()) { $0 + $1 } + pcm
-            mutedRing = []
+            var onset = Data()
+            onset.reserveCapacity(mutedBytes + pcm.count)
+            if mutedHead < mutedRing.count {
+                for chunk in mutedRing[mutedHead...] { onset.append(chunk) }
+            }
+            onset.append(pcm)
+            mutedRing = []; mutedHead = 0
             mutedBytes = 0
             stopPlayback()
             speech.hear(onset)
@@ -276,10 +290,10 @@ final class AudioIO {
         buffer.frameLength = AVAudioFrameCount(count)
         let out = buffer.floatChannelData![0]
         pcm.withUnsafeBytes { raw in
-            for i in 0..<count {
-                let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
-                out[i] = Float(sample) / 32768
-            }
+            // Bound pointer, not loadUnaligned per sample. PCM16 from
+            // Gemini is little-endian like every Mac.
+            let samples = raw.bindMemory(to: Int16.self)
+            for i in 0..<count { out[i] = Float(samples[i]) / 32768 }
         }
         pendingBuffers += 1
         let current = generation
@@ -316,7 +330,11 @@ private final class MicConverter: @unchecked Sendable {
         // Voice processing can hand over many channels; only the first is the clean mic.
         mono.frameLength = buffer.frameLength
         let stride = buffer.stride
-        for i in 0..<Int(buffer.frameLength) { mono.floatChannelData![0][i] = source[0][i * stride] }
+        if stride == 1 {
+            mono.floatChannelData![0].update(from: source[0], count: Int(buffer.frameLength))
+        } else {
+            for i in 0..<Int(buffer.frameLength) { mono.floatChannelData![0][i] = source[0][i * stride] }
+        }
 
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * Self.output.sampleRate / rate) + 32
         guard let result = AVAudioPCMBuffer(pcmFormat: Self.output, frameCapacity: capacity) else { return nil }
@@ -348,8 +366,12 @@ struct SpeechDetector {
     mutating func hear(_ pcm: Data) {
         let count = pcm.count / 2
         guard count > 0 else { return }
-        let sum = pcm.withUnsafeBytes { raw in
-            raw.bindMemory(to: Int16.self).reduce(Float(0)) { $0 + (Float($1) / 32768) * (Float($1) / 32768) }
+        var sum: Float = 0
+        pcm.withUnsafeBytes { raw in
+            for sample in raw.bindMemory(to: Int16.self) {
+                let value = Float(sample) / 32768
+                sum += value * value
+            }
         }
         let duration = Double(count) / 16000
         level = (sum / Float(count)).squareRoot()

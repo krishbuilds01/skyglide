@@ -172,6 +172,14 @@ enum Instant {
         "gaana rok do": ("system_key", ["key": "play_pause"]),
         "zoom bada karo": ("hotkey", ["keys": "cmd+="]),
         "zoom chota karo": ("hotkey", ["keys": "cmd+-"]),
+        "aawaz full karo": ("system_key", ["key": "volume_up", "times": "16"]),
+        "volume full karo": ("system_key", ["key": "volume_up", "times": "16"]),
+        "brightness full karo": ("system_key", ["key": "brightness_up", "times": "16"]),
+        "sab select karo": ("hotkey", ["keys": "cmd+a"]),
+        "copy karo": ("hotkey", ["keys": "cmd+c"]),
+        "undo karo": ("hotkey", ["keys": "cmd+z"]),
+        "redo karo": ("hotkey", ["keys": "cmd+shift+z"]),
+        "page refresh karo": ("hotkey", ["keys": "cmd+r"]),
     ]
 
     private static let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",

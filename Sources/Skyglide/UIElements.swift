@@ -117,7 +117,10 @@ enum UIElements {
         var found: [ElementRef] = []
         var centresByLabel: [String: [(x: Int, y: Int)]] = [:]
         var menuBarItems = 0
-        while next < queue.count, found.count < maxElements, Date() < deadline {
+        // Clock check every 32 nodes, not per node: Date() in the
+        // loop condition was a syscall per element on huge trees.
+        while next < queue.count, found.count < maxElements {
+            if next % 32 == 0, Date() >= deadline { break }
             var (element, area) = queue[next]
             next += 1
             let node = Node(element)
@@ -296,6 +299,10 @@ enum UIElements {
             guard !isSecure, let value else { return nil }
             // One filter pass, not components+joined copies of what
             // can be a whole document in a text area.
+            // Verbatim first (the usual case): stripping whitespace
+            // and lowercasing a whole document to find typed text
+            // was the verify cost on text areas (bench/cont8-mac.js).
+            if value.range(of: text, options: .caseInsensitive) != nil { return true }
             func plain(_ s: String) -> String {
                 s.filter { !$0.isWhitespace }.lowercased()
             }
@@ -334,11 +341,20 @@ enum UIElements {
             if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 .first(where: { !$0.isEmpty }) {
                 // Newlines in a label forge extra element lines for the
-                // model. Cap before collapsing: a static text can be a
-                // whole paragraph, and only 80 chars ever go out.
-                return String(String(text.prefix(1000))
-                    .components(separatedBy: .whitespacesAndNewlines)
-                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
+                // model. One pass, stop at 80: components+filter+joined
+                // built three copies of a paragraph to keep 80 chars.
+                var out = ""
+                var space = true
+                for character in text.prefix(1000) {
+                    if character.isWhitespace {
+                        if !space { out.append(" "); space = true }
+                    } else {
+                        out.append(character); space = false
+                        if out.count >= 80 { break }
+                    }
+                }
+                while out.hasSuffix(" ") { out.removeLast() }
+                return out
             }
             if role.hasPrefix("AXText") || role == "AXComboBox" {
                 return isSecure ? "password field" : "unlabeled field"
