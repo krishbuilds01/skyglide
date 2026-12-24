@@ -11,15 +11,13 @@ teaches you — while you never touch the mouse.
 No subscription. No credit card. No weekly hour limit. Just a free Gemini
 API key.
 
-<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="16" alt="macOS 14+"></a> <a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="16" alt="Windows 10/11"></a> <a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="16" alt="Linux"></a> <a href="#faq"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="16" alt="Gemini Live free tier"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="16" alt="License: MIT"></a> <a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="16" alt="Repo visits"></a> <a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="16" alt="Downloads"></a>
+<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="28" alt="macOS 14+"></a> <a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="28" alt="Windows 10/11"></a> <a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="28" alt="Linux"></a> <a href="#faq"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="28" alt="Gemini Live free tier"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="28" alt="License: MIT"></a> <a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="28" alt="Repo visits"></a> <a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="28" alt="Downloads"></a>
 
-> "Hey Skyglide, open YouTube and play some lofi."
-> "Hey Skyglide, split Chrome into 4."
-> "Hey Skyglide, show me where the export button is — don't click, teach me."
+<a href="docs/demo.mp4"><img src="docs/demo.gif" width="100%" alt="Skyglide demo — say Open YouTube, Find MrBeast, Play his latest video"></a>
+
+**▶ [Watch the demo with sound](docs/demo.mp4)** — "Open YouTube. Find MrBeast. Play his latest video." All by voice.
 
 </div>
-
-
 
 ## Why Skyglide?
 
@@ -33,6 +31,11 @@ more hardware, with more features.
 - **Canvas + guide mode** — writes on screen, teaches without clicking
 - **Hard safety gate** — send/pay/delete waits for your Approve tap
 
+**Skydive wins the speed. Skyglide wins the features.** Skydive streams
+live video, so it reacts faster. Skyglide does more, on more computers,
+for $0: wake word, Intel Mac, 32-bit Windows, Linux, local LLM, tiling,
+routines, and a hard approve gate.
+
 ## Features
 
 - Voice + screen-text toggles, 6 voices with preview, cursor colours
@@ -42,14 +45,9 @@ more hardware, with more features.
 - Local LLM typed mode (Ollama, offline) on Mac, Windows + Linux
 - Optional local OmniParser grounding, local speech, MCP server
 
-**Skydive wins the speed. Skyglide wins the features.** Skydive streams
-live video, so it reacts faster. Skyglide does more, on more computers,
-for $0: wake word, Intel Mac, 32-bit Windows, Linux, local LLM, tiling,
-routines, and a hard approve gate.
-
 ## Download
 
-[Latest release](https://github.com/krishbuilds01/skyglide/releases/latest)
+**[⬇ Latest release](https://github.com/krishbuilds01/skyglide/releases/latest)**
 
 | Your computer | File |
 |---|---|
@@ -97,7 +95,8 @@ word on. Local LLM mode never leaves your machine.
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+Open source, contributions welcome — [CONTRIBUTING.md](CONTRIBUTING.md) ·
+[SECURITY.md](SECURITY.md)
 
 ## Credits & license
 
