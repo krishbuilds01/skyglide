@@ -1,7 +1,19 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
-const { createSpeech } = require('./speech');
+const { createSpeech, encodeWav } = require('./speech');
+
+test('encodeWav writes a valid 16 kHz mono wav header and clips', () => {
+  const wav = encodeWav(new Float32Array([0, 0.5, -0.5, 2, -2]));
+  const v = new DataView(wav.buffer);
+  assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
+  assert.equal(v.getUint32(24, true), 16000);
+  assert.equal(v.getUint16(22, true), 1);
+  assert.equal(wav.length, 44 + 10);
+  assert.equal(v.getInt16(44, true), 0);
+  assert.equal(v.getInt16(44 + 6, true), 32767);
+  assert.equal(v.getInt16(44 + 8, true), -32767);
+});
 
 // Real local server speaking the documented contract.
 function serve(handler) {

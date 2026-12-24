@@ -52,6 +52,8 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 <option value="Aoede">Melody · Light</option><option value="Zephyr">Sunny · Bright</option></select>
 <button id="preview" title="Preview voice" style="background:none;border:0;color:var(--accent);font-size:20px;cursor:pointer;padding:0">▶</button></span></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#0a3fd6">T</span><span>Screen text<small>Answers written on screen</small></span></span><input id="screen" type="checkbox"></div>
+<div class="row"><span class="lab"><span class="ico" style="background:#30b0c7">◉</span><span>Local speech<small>Offline voice via your :8010 server</small></span></span><input id="localSpeech" type="checkbox"></div>
+<div class="row" id="dictateRow" style="display:none"><span class="lab"><span style="margin-left:42px">Talk instead of typing</span></span><button class="ghost" id="dictate">Dictate</button></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#1a6cff">〰</span><span>"Hey Skyglide"<small>Uses mic while disconnected</small></span></span><input id="wake" type="checkbox"></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#ff9500">◐</span><span>Speed<small id="speedName">Balanced</small></span></span>
 <select id="speed" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px">
@@ -403,6 +405,7 @@ async function runLocal(task){
    const reply=parseLocalReply(await localChat(messages,obs.shot));
    if(!reply){setStatus('Local model gave no usable JSON — try a vision model');break;}
    if(reply.say&&$('screen').checked)ipcRenderer.send('caption',reply.say);
+   if(reply.say)speakLocal(reply.say);
    messages.push({role:'assistant',content:JSON.stringify(reply)});
    if(reply.done||!reply.tools.length){setStatus(reply.say||'Done');break;}
    const results=[];
@@ -444,5 +447,65 @@ ipcRenderer.on('command',(_,text)=>{
 function stopLocal(){localStop=true;localAbort?.abort();}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')stopLocal();});
 ipcRenderer.on('stop',stopLocal);
+
+// Local speech (shared/speech.js): optional user-run whisper.cpp + Piper
+// server on :8010, off by default, nothing bundled/downloaded. Dictate =
+// mic -> local transcribe -> same route as a typed command (works when
+// Gemini is unavailable); local-model replies are spoken back when Voice
+// replies is on. No server = honest status, never a silent failure.
+const speechMod=(()=>{try{return require('./shared/speech');}catch{try{return require('../shared/speech');}catch{return null;}}})();
+const speech=speechMod?speechMod.createSpeech():null;
+$('localSpeech').checked=localStorage.localSpeech==='1';
+function paintSpeech(){$('dictateRow').style.display=$('localSpeech').checked?'flex':'none';fitPanel();}
+$('localSpeech').onchange=()=>{localStorage.localSpeech=$('localSpeech').checked?'1':'0';paintSpeech();
+ if($('localSpeech').checked&&!speech)setStatus('Local speech unavailable in this build');};
+paintSpeech();
+async function speakLocal(text){
+ if(!$('localSpeech').checked||!$('voice').checked||!speech||!text)return;
+ const wav=await speech.speak(text);if(!wav)return;
+ try{playCtx=playCtx||new AudioContext({sampleRate:24000});
+  const bin=atob(wav),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  const buf=await playCtx.decodeAudioData(bytes.buffer);
+  const src=playCtx.createBufferSource();src.buffer=buf;src.connect(playCtx.destination);src.start();
+ }catch{}
+}
+let dictating=null;
+$('dictate').onclick=async()=>{
+ if(dictating)return dictating.stop();
+ if(!speech)return setStatus('Local speech unavailable in this build');
+ let mic;
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}
+ catch{return setStatus('Mic unavailable — check permission');}
+ const ctx=new AudioContext({sampleRate:16000});await ctx.resume();
+ const src=ctx.createMediaStreamSource(mic),proc=ctx.createScriptProcessor(4096,1,1);
+ const chunks=[];let heardAt=0,lastSound=Date.now();const started=Date.now();
+ $('dictate').textContent='Listening… tap to send';setStatus('Listening locally…',true);
+ dictating={stop:async()=>{
+  dictating=null;proc.disconnect();src.disconnect();mic.getTracks().forEach(t=>t.stop());ctx.close();
+  $('dictate').textContent='Dictate';
+  const n=chunks.reduce((s,c)=>s+c.length,0),all=new Float32Array(n);let o=0;
+  for(const c of chunks){all.set(c,o);o+=c.length;}
+  if(!heardAt||n<8000)return setStatus('Heard nothing — tap Dictate and talk');
+  setStatus('Transcribing locally…',true);
+  const wav=speechMod.encodeWav(all,16000);let bin='';
+  for(let i=0;i<wav.length;i+=8192)bin+=String.fromCharCode(...wav.subarray(i,i+8192));
+  const text=await speech.transcribe(btoa(bin));
+  if(!text)return setStatus('No local speech server on :8010 — see docs/local-speech.md');
+  setStatus('Heard: '+text.slice(0,60),true);
+  const p=$('provider').value;
+  if(p==='local'||p==='hybrid')return runLocal(text);
+  if(connected&&ws&&ws.readyState===1)return sendText(text);
+  pendingText=text;connect();
+ }};
+ proc.onaudioprocess=e=>{
+  const f=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(f));
+  let sum=0;for(let i=0;i<f.length;i++)sum+=f[i]*f[i];
+  if(Math.sqrt(sum/f.length)>0.012){heardAt=Date.now();lastSound=Date.now();}
+  // Stop on 1.2 s of silence after speech, or a 15 s cap.
+  if(dictating&&((heardAt&&Date.now()-lastSound>1200)||Date.now()-started>15000))dictating.stop();
+ };
+ src.connect(proc);proc.connect(ctx.destination);
+};
 fitPanel();
 </script></body></html>

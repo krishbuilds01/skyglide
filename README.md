@@ -209,9 +209,11 @@ works as before.
 Prefer no cloud at all for dictation and spoken replies? Run
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (75 MB `tiny.en`
 model, ~170 MB RAM) and [Piper](https://github.com/rhasspy/piper)
-(61 MB voice) behind a tiny server on `http://127.0.0.1:8010` and
-Skyglide's speech hook picks it up — same pattern as OmniParser above,
-nothing bundled or downloaded. Setup, measured speeds and the honest
+(61 MB voice) behind a tiny server on `http://127.0.0.1:8010`, turn on
+**Local speech** in the panel (Windows/Linux, off by default) and
+**Dictate** transcribes on-device while local replies are spoken back —
+same pattern as OmniParser above, nothing bundled or downloaded. Setup,
+measured speeds and the honest
 accuracy limits: [docs/local-speech.md](docs/local-speech.md).
 
 ## MCP server: give any AI agent Skyglide's hands

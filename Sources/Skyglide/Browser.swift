@@ -24,20 +24,16 @@ enum Browser {
         try? p.run()
     }
 
-    private static func socket() async throws -> URLSessionWebSocketTask {
+    private static func socketURL() async throws -> URL {
         if let cached = cachedWS, Date().timeIntervalSince(cached.at) < 4,
            let url = URL(string: cached.url) {
-            let task = URLSession.shared.webSocketTask(with: url)
-            task.resume()
-            return task
+            return url
         }
         for attempt in 0..<40 {
             if let page = await targets()?.first(where: { ($0["type"] as? String) == "page" }),
                let ws = page["webSocketDebuggerUrl"] as? String, let url = URL(string: ws) {
                 cachedWS = (ws, Date())
-                let task = URLSession.shared.webSocketTask(with: url)
-                task.resume()
-                return task
+                return url
             }
             if attempt == 0 { launch() }
             try await Task.sleep(nanoseconds: 250_000_000)
@@ -45,25 +41,66 @@ enum Browser {
         throw ActionError("Chrome did not open. Is Google Chrome installed?")
     }
 
+    /// One persistent CDP socket, reused across evals. A fresh WebSocket per
+    /// eval meant a handshake per browser tool call — and open() polls every
+    /// 50 ms, so a page load paid a handshake per poll. The actor serialises
+    /// evals (busy flag) so ids and replies can never interleave; a stale
+    /// socket (Chrome restarted, tab closed) is dropped and retried once.
+    private actor Connection {
+        private var task: URLSessionWebSocketTask?
+        private var nextId = 0
+        private var busy = false
+        private var sent = false
+
+        func eval(_ js: String) async throws -> String {
+            while busy { try await Task.sleep(nanoseconds: 10_000_000) }
+            busy = true
+            defer { busy = false }
+            sent = false
+            do { return try await roundTrip(js) }
+            catch let e as ActionError { throw e }
+            catch {
+                // Retry only a stale socket that failed before sending:
+                // re-running a click that already landed could toggle it off.
+                if sent { task = nil; Browser.cachedWS = nil; throw ActionError("Browser connection lost") }
+                task?.cancel(with: .goingAway, reason: nil)
+                task = nil
+                Browser.cachedWS = nil
+                return try await roundTrip(js)
+            }
+        }
+
+        private func roundTrip(_ js: String) async throws -> String {
+            if task == nil {
+                let t = URLSession.shared.webSocketTask(with: try await Browser.socketURL())
+                t.resume()
+                task = t
+            }
+            nextId += 1
+            let id = nextId
+            let request: [String: Any] = ["id": id, "method": "Runtime.evaluate",
+                "params": ["expression": js, "returnByValue": true, "awaitPromise": true]]
+            let data = try JSONSerialization.data(withJSONObject: request)
+            sent = true
+            try await task!.send(.string(String(decoding: data, as: UTF8.self)))
+            for _ in 0..<50 {
+                let message = try await task!.receive()
+                guard case .string(let text) = message,
+                      let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+                      (json["id"] as? Int) == id else { continue }
+                let result = (json["result"] as? [String: Any])?["result"] as? [String: Any]
+                if let value = result?["value"] as? String { return value }
+                if let desc = result?["description"] as? String { throw ActionError(desc) }
+                return "done"
+            }
+            throw ActionError("Browser did not answer")
+        }
+    }
+    private static let connection = Connection()
+
     /// Runs JS in the page, returns its string result.
     static func eval(_ js: String) async throws -> String {
-        let task = try await socket()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-        let request: [String: Any] = ["id": 1, "method": "Runtime.evaluate",
-            "params": ["expression": js, "returnByValue": true, "awaitPromise": true]]
-        let data = try JSONSerialization.data(withJSONObject: request)
-        try await task.send(.string(String(decoding: data, as: UTF8.self)))
-        for _ in 0..<50 {
-            let message = try await task.receive()
-            guard case .string(let text) = message,
-                  let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-                  (json["id"] as? Int) == 1 else { continue }
-            let result = (json["result"] as? [String: Any])?["result"] as? [String: Any]
-            if let value = result?["value"] as? String { return value }
-            if let desc = result?["description"] as? String { throw ActionError(desc) }
-            return "done"
-        }
-        throw ActionError("Browser did not answer")
+        try await connection.eval(js)
     }
 
     /// Only http/https may be navigated to. A javascript: or file: URL set
@@ -132,16 +169,20 @@ enum Browser {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const name=e=>norm(e.getAttribute('aria-label')||e.innerText||e.value||e.title||'');
   const score=c=>{if(!c)return 0;if(c===w)return 100;
+    if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w))return 84-p;
     if((' '+c).includes(' '+w))return 72-p;
-    if(c.includes(w))return 56-p;
-    const ws=w.split(' ');return ws.length>1&&ws.every(x=>c.includes(x))?42:0;};
+    const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
     .filter(vis).map(e=>({e,n:name(e),s:0})).map(o=>(o.s=score(o.n),o))
     .filter(o=>o.s>=42)
-    .sort((a,b)=>b.s-a.s||(a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
-      -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height));
+    .sort((a,b)=>{if(b.s!==a.s)return b.s-a.s;
+      const inView=e=>{const r=e.getBoundingClientRect();
+        return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1;};
+      return inView(a.e)-inView(b.e)||
+        (a.e.getBoundingClientRect().width*a.e.getBoundingClientRect().height)
+        -(b.e.getBoundingClientRect().width*b.e.getBoundingClientRect().height);});
   if(!els.length)return 'not found: '+\#(quoted(label));
   const h=els[0].e,href=h.href||'';
   h.scrollIntoView({block:'center'});

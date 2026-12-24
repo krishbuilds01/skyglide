@@ -25,6 +25,8 @@
           "perf.js",
           "miniws.js",
           "displays.js",
+          "speech.js",
+          "wake.js",
           "files.js"
         ]
       }

@@ -9,6 +9,26 @@ test('scoreLabel bands', () => {
   assert.equal(p.scoreLabel('Share', 'like'), 0);
   assert.equal(p.scoreLabel('Settings…', 'settings'), 100);
   assert.equal(p.scoreLabel('Sign in', 'sign-in'), 100);
+  // Mid-word contains used to click the opposite control.
+  assert.equal(p.scoreLabel('Unlike', 'like'), 0);
+  assert.equal(p.scoreLabel('Dislike', 'like'), 0);
+  assert.equal(p.scoreLabel('Display settings', 'play'), 0);
+  assert.equal(p.scoreLabel('Autosave', 'save'), 0);
+  assert.equal(p.scoreLabel('Full screen', 'fullscreen'), 98);
+});
+
+test('matchControl corpus: realistic labels, exact raw wins ties', () => {
+  const pick = (labels, q) => p.matchControl(
+    labels.map((l, i) => ({ label: l, x: 100 + i * 300, y: 200 })), q).control?.label ?? null;
+  assert.equal(pick(['Unlike'], 'like'), null);
+  assert.equal(pick(['Like', 'Unlike'], 'like'), 'Like');
+  assert.equal(pick(['Subscribe', 'Subscribed'], 'subscribe'), 'Subscribe');
+  assert.equal(pick(['Settings', 'Settings…'], 'settings'), 'Settings');
+  assert.equal(pick(['Settings…', 'Settings'], 'Settings'), 'Settings');
+  assert.equal(pick(['Full screen'], 'fullscreen'), 'Full screen');
+  assert.equal(pick(['👍 Like'], 'like'), '👍 Like');
+  assert.equal(pick(['Play', 'Playlist'], 'play'), 'Play');
+  assert.equal(pick(['Sign in', 'Sign up'], 'sign in'), 'Sign in');
 });
 
 test('matchControl: fuzzy, ambiguous, stale, missing', () => {
@@ -30,8 +50,10 @@ test('cleanControls dedupes, drops junk, reading order, caps', () => {
     { label: 'A', x: 102, y: 101 }, { label: '', x: 1, y: 1 },
     { label: 'Off', x: 1200, y: 1 }, { label: 'C', x: 100, y: 500 }]);
   assert.deepEqual(out.map((c) => c.label), ['A', 'B', 'C']);
-  assert.equal(p.cleanControls(Array.from({ length: 200 },
-    (_, i) => ({ label: 'I' + i, x: i % 900, y: i * 4 % 900 }))).length, 80);
+  const capped = p.cleanControls(Array.from({ length: 200 },
+    (_, i) => ({ label: 'I' + i, x: 100, y: i * 5 })));
+  assert.equal(capped.length, 80);
+  assert.equal(capped[capped.length - 1].label, 'I199'); // bottom kept, not sliced off
 });
 
 test('mergeIcons drops icons on known controls', () => {

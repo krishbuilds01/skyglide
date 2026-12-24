@@ -658,13 +658,40 @@ ipcMain.handle('counter-set', (_, on) => {
   return enabled;
 });
 
-// Wake word: no free on-device engine wired on Linux yet. The toggle stays
-// honest — turning it on reports unavailable instead of listening silently.
-ipcMain.on('wake', (_, on) => {
-  if (on && panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
-});
+// Wake word, fail-soft (shared/wake.js): no model is bundled. If the user
+// installed a local detector at ~/.local/bin/skyglide-wake (Vosk grammar
+// keyword spotting recipe in docs/local-speech.md), spawn it while wake is
+// on and disconnected; it prints "WAKE" per detection. Absent or crashed
+// detector = wake-unavailable, never silent listening.
+let wakeMod = null, wakeProc = null, wakeWanted = false;
+try { wakeMod = sharedRequire('wake'); } catch {}
+function stopWake() { if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
+function startWake() {
+  if (wakeProc || connected || !wakeWanted) return;
+  const bin = path.join(require('os').homedir(), '.local', 'bin', 'skyglide-wake');
+  if (!wakeMod || !fs.existsSync(bin)) {
+    wakeWanted = false;
+    if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
+    return;
+  }
+  wakeProc = spawn(bin, [], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let buf = '';
+  wakeProc.stdout.on('data', (d) => {
+    buf += d;
+    const lines = buf.split('\n'); buf = lines.pop();
+    if (lines.some((l) => wakeMod.isWakeLine(l)) && panel && !panel.isDestroyed())
+      panel.webContents.send('wake');
+  });
+  wakeProc.on('exit', () => { wakeProc = null; });
+  wakeProc.on('error', () => {
+    wakeProc = null; wakeWanted = false;
+    if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
+  });
+}
+ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); else stopWake(); });
 ipcMain.on('state', (_, isConnected) => {
   connected = !!isConnected;
+  if (connected) stopWake(); else startWake(); // mic is Gemini's while connected
   if (overlay && !overlay.isDestroyed()) {
     if (connected) overlay.showInactive();
     overlay.webContents.send('stop-show', connected);

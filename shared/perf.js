@@ -7,18 +7,20 @@
 const norm = (s) => String(s ?? '').toLowerCase()
   .replace(/[’‘]/g, "'").replace(/[^a-z0-9]+/g, ' ').trim();
 
-// 0 = no match. Exact beats prefix beats word-start beats contains; shorter
-// candidates win ties inside a band (via the length penalty).
+// 0 = no match. Exact beats prefix beats word-start; shorter candidates win
+// ties inside a band (via the length penalty). No mid-word contains band:
+// "like" must never match Unlike/Dislike, "play" never Display, "save"
+// never Autosave — those clicks do the opposite of what was asked.
 function scoreLabel(candidate, query) {
   const c = norm(candidate), q = norm(query);
   if (!c || !q) return 0;
   if (c === q) return 100;
+  if (c.replace(/ /g, '') === q.replace(/ /g, '')) return 98; // fullscreen = full screen
   const pen = Math.min(9, (c.length - q.length) / 12);
   if (c.startsWith(q)) return 84 - pen;
   if ((' ' + c).includes(' ' + q)) return 72 - pen;
-  if (c.includes(q)) return 56 - pen;
   const words = q.split(' ');
-  if (words.length > 1 && words.every((w) => c.includes(w))) return 42;
+  if (words.length > 1 && words.every((w) => (' ' + c).includes(' ' + w))) return 42;
   return 0;
 }
 
@@ -31,6 +33,10 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
   if (!scored.length)
     return { error: 'error: no control named "' + label + '" — look_again first' };
   const [top, second] = scored;
+  // "Settings" vs "Settings…" both norm to the query; the raw exact label wins.
+  const raw = String(label).trim().toLowerCase();
+  const exact = scored.filter((x) => String(x.c.label).trim().toLowerCase() === raw);
+  if (exact.length === 1 && exact[0].s >= top.s - 2) return { control: exact[0].c };
   if (second && second.s >= top.s - 2 &&
       Math.hypot(second.c.x - top.c.x, second.c.y - top.c.y) > 15)
     return { error: 'error: "' + label + '" is ambiguous: "' + top.c.label +
@@ -52,7 +58,10 @@ function cleanControls(list, cap = 80) {
     out.push({ label, x, y, ...(c.at ? { at: c.at } : {}) });
   }
   out.sort((a, b) => (Math.round(a.y / 24) - Math.round(b.y / 24)) || a.x - b.x);
-  return out.slice(0, cap);
+  // Over cap, keep the top and the bottom: a plain slice(0, cap) drops the
+  // comment box / footer actions on rich pages, which are often the target.
+  if (out.length > cap) return [...out.slice(0, cap - 20), ...out.slice(-20)];
+  return out;
 }
 
 // OmniParser icons merged under real controls: an icon on top of a known
@@ -219,11 +228,11 @@ function browserClickJs(label) {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const name=e=>norm(e.getAttribute('aria-label')||e.innerText||e.value||e.title||'');
   const score=c=>{if(!c)return 0;if(c===w)return 100;
+    if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w))return 84-p;
     if((' '+c).includes(' '+w))return 72-p;
-    if(c.includes(w))return 56-p;
-    const ws=w.split(' ');return ws.length>1&&ws.every(x=>c.includes(x))?42:0;};
+    const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
   const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
     .filter(vis).map(e=>({e,n:name(e),s:0})).map(o=>(o.s=score(o.n),o))
     .filter(o=>o.s>=42)

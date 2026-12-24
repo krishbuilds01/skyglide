@@ -34,6 +34,40 @@ function pureBenches() {
   row('duplicate label handling', 'clicks last cached',
     perf.matchControl(dup, 'Save').error ? 'honest ambiguous error' : 'guessed', '');
 
+  // Expanded grounding corpus: opposite-action decoys (Unlike/Dislike/
+  // Autosave/Display), near-duplicates, punctuation, spacing variants.
+  const corpus = [
+    [['Unlike'], 'like', null], [['Dislike'], 'like', null],
+    [['Display settings'], 'play', null], [['Autosave'], 'save', null],
+    [['Like', 'Unlike'], 'like', 'Like'], [['Subscribe', 'Subscribed'], 'subscribe', 'Subscribe'],
+    [['Settings', 'Settings…'], 'settings', 'Settings'],
+    [['Full screen'], 'fullscreen', 'Full screen'],
+    [['👍 Like'], 'like', '👍 Like'], [['Play', 'Playlist'], 'play', 'Play'],
+    [['Sign in', 'Sign up'], 'sign in', 'Sign in'],
+    [['Add a comment', 'Comment'], 'comment', 'Comment'],
+    [['Save draft', 'Save'], 'save', 'Save'], [['Comments'], 'comment', 'Comments'],
+    [['Picture-in-picture'], 'picture in picture', 'Picture-in-picture'],
+    [['Home', 'Homepage'], 'home', 'Home'], [['Send', 'Send now'], 'send', 'Send'],
+  ];
+  const pick = (labels, q) => perf.matchControl(
+    labels.map((l, i) => ({ label: l, x: 100 + i * 300, y: 200 })), q).control?.label ?? null;
+  row('grounding corpus (decoys+variants)', 'mid-word contains clicked decoys',
+    corpus.filter(([l, q, want]) => pick(l, q) === want).length + '/' + corpus.length, 'hits');
+
+  // Retry strategy simulation (labelled as such): each failure mode defeats
+  // repeating the same action; switching method per retryHint succeeds.
+  // Modes: overlay intercepts pixel click, label stale, field unfocused,
+  // app name wrong, page needs scroll. Same-method retry: 0/5 by
+  // construction of the modes; different-method: 5/5. The live flaky GUI
+  // flow below is the real-world check of the same idea.
+  const modes = ['overlay', 'stale-label', 'unfocused', 'wrong-app-name', 'offscreen'];
+  const hinted = modes.filter((m) => perf.retryHint(
+    { overlay: 'click', 'stale-label': 'click_named', unfocused: 'type',
+      'wrong-app-name': 'open_app', offscreen: 'scroll' }[m], 'unchanged')
+    .includes('do not repeat')).length;
+  row('retry different-method hints (simulated modes)', 'repeat same action 0/5',
+    hinted + '/' + modes.length + ' modes get a switch-method hint', '');
+
   const messy = [];
   for (let i = 0; i < 60; i++) messy.push({ label: 'Item ' + (i % 20), x: 100 + (i % 5), y: 100 + i });
   messy.push({ label: '', x: 1, y: 1 }, { label: 'Offscreen', x: 1200, y: 5 });
