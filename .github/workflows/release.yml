@@ -25,8 +25,12 @@ jobs:
             security unlock-keychain -p skyglide build.keychain
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k skyglide build.keychain
           fi
-      - name: Build universal DMG
-        run: ./scripts/make-dmg.sh
+      - name: Build Mac DMGs (Apple Silicon, Intel, universal)
+        run: |
+          ./scripts/make-dmg.sh arm64
+          ./scripts/make-dmg.sh x86_64
+          ./scripts/make-dmg.sh universal
+          ls -la dist/
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,11 +39,18 @@ jobs:
           tag="v$version"
           notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac and Windows.
 
-          **Mac:** download the DMG, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\", and talk.
+          **Which download?**
+          - **Mac, Apple Silicon (M1–M4):** \`Skyglide-$version-macOS-Apple-Silicon.dmg\`
+          - **Mac, Intel:** \`Skyglide-$version-macOS-Intel.dmg\`
+          - **Mac, not sure which chip:** \`Skyglide-$version.dmg\` (universal — works on Apple Silicon and Intel)
+          - **Windows 64-bit:** \`Skyglide-Windows-$version-64bit.exe\`
+          - **Windows 32-bit:** \`Skyglide-Windows-$version-32bit.exe\`
 
-          **Windows:** download the Skyglide-Windows EXE and run it (portable, nothing to install). SmartScreen warns because it is unsigned: More info → Run anyway. Paste your free Gemini key, hit Connect, and talk. Alt+Shift+Space toggles the panel; turn on \"Hey Skyglide\" in the panel for the wake word.
+          **Mac:** download the DMG for your chip, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\", and talk. Needs macOS 14 or later.
 
-          You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached). Mac needs macOS 14 or later; Windows needs Windows 10/11 64-bit."
+          **Windows:** download the EXE for your Windows (64-bit or 32-bit) and run it — portable, nothing to install. SmartScreen warns because it is unsigned: More info → Run anyway. Paste your free Gemini key, hit Connect, and talk. Alt+Shift+Space toggles the panel; turn on \"Hey Skyglide\" in the panel for the wake word. Needs Windows 10/11.
+
+          You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached)."
           gh release create "$tag" dist/*.dmg --title "Skyglide $tag" --notes "$notes" || gh release upload "$tag" dist/*.dmg --clobber
 
   windows:
@@ -49,13 +60,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - name: Build Windows exe
+      - name: Build Windows exes (64-bit and 32-bit)
         working-directory: windows
         run: |
           npm install
           npm version $(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g') --no-git-tag-version --allow-same-version
-          npx electron-builder --win portable
-      - name: Attach exe to release
+          npx electron-builder --win portable --x64 --ia32
+          version=$(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
+          mv "dist/Skyglide-Windows-$version-x64.exe" "dist/Skyglide-Windows-$version-64bit.exe"
+          mv "dist/Skyglide-Windows-$version-ia32.exe" "dist/Skyglide-Windows-$version-32bit.exe"
+          ls -la dist/
+      - name: Attach exes to release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -14,6 +14,8 @@ for ₹0.
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#requirements)
 [![Gemini Live free tier](https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white)](#is-it-really-free)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Repo visits](https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c)](https://github.com/krishbuilds01/skyglide)
+[![Downloads](https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?style=flat-square&label=downloads&color=0a3fd6&labelColor=04165c)](https://github.com/krishbuilds01/skyglide/releases)
 
 </div>
 
@@ -31,7 +33,11 @@ hands-free voice control of your computer, completely free and open source.
   browse the web, highlight anything on screen
 - **Accurate clicks** — screenshots plus the macOS accessibility control
   list, so it clicks real buttons, not guesses
-- **Fast** — predictable steps are batched into one model round trip
+- **Fast** — predictable steps are batched into one model round trip, and
+  it reads the exact control list (Mac accessibility, Windows UI Automation)
+  instead of a screenshot whenever it can, on both platforms
+- **Voice replies / Screen text** — two independent toggles: hear answers,
+  see them written on screen Skydive-style, both, or neither
 - **Safe** — Esc or grabbing the mouse stops it instantly; it asks before
   sending, paying or deleting, and never types passwords or one-time codes
 - **Private** — your API key stays in the macOS Keychain, traffic goes
@@ -43,9 +49,11 @@ hands-free voice control of your computer, completely free and open source.
 
 ## Install on Mac
 
-Download the latest **DMG** from
-[Releases](https://github.com/krishbuilds01/skyglide/releases/latest), drag
-Skyglide into Applications, and open it. The app is not notarized by Apple,
+Download the **DMG for your chip** from
+[Releases](https://github.com/krishbuilds01/skyglide/releases/latest) —
+`macOS-Apple-Silicon` for M1–M4, `macOS-Intel` for Intel Macs, or the plain
+universal DMG if you're not sure (it runs on both) — drag Skyglide into
+Applications, and open it. The app is not notarized by Apple,
 so on first launch use right-click → **Open**, or
 System Settings → Privacy & Security → **Open Anyway**.
 
@@ -69,9 +77,11 @@ cd skyglide
 
 ## Install on Windows
 
-Download `Skyglide-Windows-<version>.exe` from
-[Releases](https://github.com/krishbuilds01/skyglide/releases/latest) and run
-it — it's portable, nothing to install. Windows SmartScreen will warn because
+Download the **EXE for your Windows** from
+[Releases](https://github.com/krishbuilds01/skyglide/releases/latest) —
+`Skyglide-Windows-<version>-64bit.exe` for 64-bit Windows (most PCs), or
+`-32bit.exe` for 32-bit Windows — and run it. It's portable, nothing to
+install. Windows SmartScreen will warn because
 the app isn't signed with a paid certificate: click **More info → Run anyway**.
 
 Then paste your free Gemini API key in the panel and hit **Connect** — then
@@ -82,8 +92,9 @@ and feedback are exactly what this project needs most right now.
 
 ## Requirements
 
-- Mac: macOS 14 (Sonoma) or later — **Apple Silicon (M1–M4) and Intel**, one universal DMG
-- Windows: Windows 10/11 64-bit — portable EXE, no install
+- Mac: macOS 14 (Sonoma) or later — **Apple Silicon (M1–M4) and Intel**,
+  separate DMGs plus a universal one that runs on both
+- Windows: Windows 10/11, **64-bit and 32-bit** — portable EXE, no install
 - Free Gemini API key (no credit card, no billing)
 - Xcode Command Line Tools, only if building from source
 
@@ -110,7 +121,7 @@ Native Swift, no third-party dependencies.
 ```sh
 swift test             # tests
 ./scripts/build.sh     # build + install
-./scripts/make-dmg.sh  # universal DMG for a release
+./scripts/make-dmg.sh  # universal DMG (arm64 / x86_64 for one chip only)
 ```
 
 ## Credits & license

@@ -1,13 +1,20 @@
 #!/bin/bash
 # Builds .build/Skyglide.app and signs it, without installing it.
-# With --universal it runs on Intel Macs too, which takes twice as long.
+# --universal: Apple Silicon + Intel in one app. --arm64 / --x86_64: one
+# chip only, a smaller download. No flag: this Mac's chip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 name="Skyglide Signing"
 app=.build/Skyglide.app
 
-if [ "${1:-}" = --universal ]; then archs="arm64 x86_64"; else archs=$(uname -m); fi
+case "${1:-}" in
+    --universal) archs="arm64 x86_64" ;;
+    --arm64) archs="arm64" ;;
+    --x86_64) archs="x86_64" ;;
+    "") archs=$(uname -m) ;;
+    *) echo "usage: bundle.sh [--universal|--arm64|--x86_64]" >&2; exit 1 ;;
+esac
 binaries=()
 for arch in $archs; do
     swift build -c release --arch "$arch"

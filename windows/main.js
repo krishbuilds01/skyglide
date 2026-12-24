@@ -13,9 +13,12 @@ public class In {
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);
  [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
 "@
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 $ErrorActionPreference = 'Stop'
 `;
 const ps = createPs(INIT);
@@ -32,19 +35,24 @@ async function tool(name, a) {
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   const X = (v) => d.x + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.width - 1));
   const Y = (v) => d.y + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.height - 1));
-  const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 30; ` +
-    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 25; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 60 }`);
+  const clickAt = (x, y, btn, clicks) => ps(`[In]::SetCursorPos(${x},${y}); Start-Sleep -m 10; ` +
+    `1..${clicks} | % { [In]::mouse_event(${btn[0]},0,0,0,0); Start-Sleep -m 10; [In]::mouse_event(${btn[1]},0,0,0,0); Start-Sleep -m 25 }`);
   switch (name) {
     case 'click': case 'double_click': case 'triple_click': case 'right_click': case 'middle_click': {
       const btn = name === 'right_click' ? [8, 16] : name === 'middle_click' ? [32, 64] : [2, 4];
       const clicks = name === 'double_click' ? 2 : name === 'triple_click' ? 3 : 1;
       return done(await clickAt(X(a.x), Y(a.y), btn, clicks), 'clicked');
     }
+    case 'click_named': {
+      const c = controlCache.get(String(a.label || '').toLowerCase());
+      if (!c || Date.now() - c.at > 600000) return 'error: no control named "' + a.label + '" — look_again first';
+      return done(await clickAt(X(c.x), Y(c.y), [2, 4], 1), 'clicked ' + c.label);
+    }
     case 'move':
       return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)})`), 'moved');
     case 'drag_and_drop':
-      return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 60; [In]::mouse_event(2,0,0,0,0); ` +
-        `Start-Sleep -m 150; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 150; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
+      return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 30; [In]::mouse_event(2,0,0,0,0); ` +
+        `Start-Sleep -m 80; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 80; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
     case 'type': {
       if (a.x != null && a.y != null) {
         const r = await clickAt(X(a.x), Y(a.y), [2, 4], 1);
@@ -54,7 +62,7 @@ async function tool(name, a) {
       // clipboard is put back afterwards.
       const saved = clipboard.readText();
       const keys = (a.clear_first ? '^a' : '') + '^v' + (a.press_enter ? '{ENTER}' : '');
-      const r = await ps(`Set-Clipboard -Value '${esc(a.text)}'; Start-Sleep -m 40; ` +
+      const r = await ps(`Set-Clipboard -Value '${esc(a.text)}'; Start-Sleep -m 15; ` +
         `[System.Windows.Forms.SendKeys]::SendWait('${keys}')`);
       setTimeout(() => { if (clipboard.readText() === a.text) clipboard.writeText(saved); }, 500);
       return done(r, 'typed');
@@ -74,7 +82,7 @@ async function tool(name, a) {
       const amount = Math.min(5000, Math.max(20, a.amount || 500));
       const horiz = a.direction === 'left' || a.direction === 'right';
       const sign = a.direction === 'up' || a.direction === 'right' ? 1 : -1;
-      return done(await ps(`[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); Start-Sleep -m 30; ` +
+      return done(await ps(`[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); Start-Sleep -m 10; ` +
         `[In]::mouse_event(${horiz ? 4096 : 2048},0,0,${sign * amount},0)`), 'scrolled');
     }
     case 'open_app':
@@ -111,6 +119,32 @@ async function tool(name, a) {
   }
 }
 
+// One CDP socket, reused: a fresh WebSocket per eval was pure overhead.
+let cdpWs = null, cdpId = 0;
+const cdpPending = new Map();
+function cdpRun(url, expr) {
+  return new Promise((resolve) => {
+    const id = ++cdpId;
+    const bail = setTimeout(() => { cdpPending.delete(id); resolve('error: browser timeout'); }, 10000);
+    const send = () => {
+      cdpPending.set(id, { resolve, bail });
+      cdpWs.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }));
+    };
+    if (cdpWs && cdpWs.readyState === 1 && cdpWs.url === url) return send();
+    try { cdpWs && cdpWs.close(); } catch {}
+    cdpWs = new WebSocket(url);
+    cdpWs.onopen = send;
+    cdpWs.onmessage = (m) => {
+      const j = JSON.parse(m.data); const p = cdpPending.get(j.id);
+      if (p) { cdpPending.delete(j.id); clearTimeout(p.bail); p.resolve(j.result?.result?.value ?? 'done'); }
+    };
+    cdpWs.onerror = () => {
+      for (const p of cdpPending.values()) { clearTimeout(p.bail); p.resolve('error: browser error'); }
+      cdpPending.clear();
+    };
+  });
+}
+
 // Chrome DevTools Protocol, same as Mac.
 async function browser(name, a) {
   const list = async () => { try { return await (await fetch('http://127.0.0.1:9222/json/list')).json(); } catch { return null; } };
@@ -141,25 +175,23 @@ async function browser(name, a) {
         f=els.find(e=>n(e).includes(w))||f;}
       if(!f||f===document.body)return 'no field found';
       f.focus();document.execCommand('selectAll');
-      document.execCommand('insertText',false,${JSON.stringify(a.text || '')});return 'typed'})()`,
+      document.execCommand('insertText',false,${JSON.stringify(a.text || '')});return 'typed: '+String(f.value??f.innerText??'').slice(0,120)})()`,
   }[name];
-  const run = (expr) => new Promise((resolve) => {
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    const bail = setTimeout(() => { try { ws.close(); } catch {} resolve('error: browser timeout'); }, 10000);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }));
-    ws.onmessage = (m) => { const j = JSON.parse(m.data); if (j.id === 1) { clearTimeout(bail); ws.close(); resolve(j.result?.result?.value || 'done'); } };
-    ws.onerror = () => { clearTimeout(bail); resolve('error: browser error'); };
-  });
+  const run = (expr) => cdpRun(page.webSocketDebuggerUrl, expr);
   const result = await run(js);
   if (name === 'browser_open') {
     // Wait for the page itself, not a fixed 2.5 s: fast pages return at once.
-    for (let i = 0; i < 16; i++) {
-      await new Promise((r) => setTimeout(r, 300));
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 200));
       if (await run('document.readyState') === 'complete') break;
     }
     return browser('browser_read', {});
   }
-  if (name === 'browser_click') await new Promise((r) => setTimeout(r, 500));
+  if (name === 'browser_click' && !String(result).startsWith('not found')) {
+    await new Promise((r) => setTimeout(r, 400));
+    const page2 = await run("document.title+' | '+location.href+'\\n'+document.body.innerText.slice(0,800)");
+    return result + '\n' + page2;
+  }
   return result;
 }
 
@@ -217,22 +249,93 @@ ipcMain.on('state', (_, isConnected) => {
   if (connected) stopWake(); else startWake();
 });
 
-// One tool, no screenshot: the panel screenshots once after the whole batch,
-// like Mac, instead of paying 700 ms + a picture for every single step.
-ipcMain.handle('tool', async (_, name, args) => {
-  try { return await tool(name, args || {}); }
-  catch (e) { return 'error: ' + e.message; }
-});
-ipcMain.handle('shot', async () => {
+// --- Controls first, picture second, like Mac ---
+// The foreground window's real buttons/fields via UI Automation: exact names
+// and positions, far cheaper than a screenshot for the model to read. When
+// the list is rich the screenshot is skipped; sparse, failed or look_again
+// still gets the picture. Any UIA failure falls back to the picture.
+const CONTROLS = `
+$h = [In]::GetForegroundWindow()
+if ($h -ne [IntPtr]::Zero) {
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+  $types = @('Button','Edit','MenuItem','ListItem','CheckBox','RadioButton','TabItem','Hyperlink','ComboBox')
+  $script:found = @(); $script:seen = 0
+  function Walk($el, $depth) {
+    if ($script:found.Count -ge 60 -or $script:seen -ge 500 -or $depth -gt 7) { return }
+    $script:seen++
+    try {
+      $c = $el.Current
+      if ($c.Name -and $types -contains $c.ControlType.ProgrammaticName.Replace('ControlType.','')) {
+        $r = $c.BoundingRectangle
+        if ($r.Width -gt 0 -and $r.Width -lt 10000 -and $r.Height -gt 0 -and -not $c.IsOffscreen) {
+          $script:found += ('{0}|{1}|{2}' -f ($c.Name -replace '[|\r\n]',' '), [int]($r.X + $r.Width/2), [int]($r.Y + $r.Height/2))
+        }
+      }
+      $kids = $el.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+      foreach ($k in $kids) {
+        Walk $k ($depth + 1)
+        if ($script:found.Count -ge 60 -or $script:seen -ge 500) { break }
+      }
+    } catch {}
+  }
+  Walk $root 0
+  $script:found -join "\`n"
+}`;
+let controlCache = new Map(), lastFingerprint = '';
+async function screenshot() {
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const scale = Math.min(1, 1024 / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
   });
-  const source = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
   return source ? source.thumbnail.toJPEG(55).toString('base64') : null;
+}
+async function observe(forceShot, actedName) {
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const controls = [];
+  if (!forceShot) {
+    const out = await ps(CONTROLS);
+    if (out && !out.startsWith('error:')) {
+      for (const line of out.split('\n')) {
+        const m = line.match(/^(.*)\|(-?\d+)\|(-?\d+)$/);
+        if (!m) continue;
+        const x = Math.round((+m[2] - d.x) / d.width * 999);
+        const y = Math.round((+m[3] - d.y) / d.height * 999);
+        if (x >= 0 && x <= 999 && y >= 0 && y <= 999) controls.push({ label: m[1].trim(), x, y });
+      }
+    }
+  }
+  // click_named cache: unique labels only, replaced per observe, like Mac.
+  const counts = {};
+  for (const c of controls) counts[c.label.toLowerCase()] = (counts[c.label.toLowerCase()] || 0) + 1;
+  controlCache = new Map(controls.filter((c) => counts[c.label.toLowerCase()] === 1)
+    .map((c) => [c.label.toLowerCase(), { ...c, at: Date.now() }]));
+  const fingerprint = controls.map((c) => c.label + c.x + ',' + c.y).join(';');
+  const changed = fingerprint !== lastFingerprint;
+  if (controls.length) lastFingerprint = fingerprint;
+  const clickish = ['click', 'double_click', 'right_click', 'click_named', 'press_key', 'hotkey', 'type'].includes(actedName);
+  if (controls.length >= 6 && !(clickish && !changed)) {
+    return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
+      controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
+  }
+  const text = clickish && controls.length >= 6 && !changed
+    ? 'That action changed nothing on screen. Look at the picture and retry a different way.' : '';
+  return { text, shot: await screenshot() };
+}
+ipcMain.handle('observe', async (_, opts) => {
+  try { return await observe(!!opts?.force, opts?.acted || ''); }
+  catch { return { text: '', shot: await screenshot().catch(() => null) }; }
 });
+
+// One tool, no screenshot: the panel observes once after the whole batch,
+// like Mac, instead of paying 700 ms + a picture for every single step.
+ipcMain.handle('tool', async (_, name, args) => {
+  try { return await tool(name, args || {}); }
+  catch (e) { return 'error: ' + e.message; }
+});
+ipcMain.handle('shot', () => screenshot());
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
 
@@ -254,6 +357,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
   globalShortcut.register('Alt+Shift+Space', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
   panel.show();
+  ps('1').catch(() => {});
 });
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => { stopWake(); ps.close(); });

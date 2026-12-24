@@ -1,7 +1,7 @@
 {
   "build": {
     "appId": "com.krishbuilds01.skyglide",
-    "artifactName": "Skyglide-Windows-${version}.exe",
+    "artifactName": "Skyglide-Windows-${version}-${arch}.exe",
     "files": [
       "main.js",
       "ps.js",
@@ -24,8 +24,8 @@
   "main": "main.js",
   "name": "skyglide-windows",
   "scripts": {
-    "dist": "electron-builder --win portable",
+    "dist": "electron-builder --win portable --x64 --ia32",
     "start": "electron ."
   },
-  "version": "0.9.9"
+  "version": "1.4.0"
 }
