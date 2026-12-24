@@ -141,6 +141,14 @@ enum Instant {
         "wynk": "https://wynk.in",
         "edx": "https://www.edx.org",
         "nptel": "https://nptel.ac.in",
+        // Student daily sites, said plainly, not in the table.
+        "overleaf": "https://www.overleaf.com",
+        "excalidraw": "https://excalidraw.com",
+        "codingninjas": "https://www.codingninjas.com",
+        "takeuforward": "https://takeuforward.org",
+        "physicswallah": "https://www.pw.live",
+        "apnacollege": "https://www.apnacollege.in",
+        "primevideo": "https://www.primevideo.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -211,6 +219,8 @@ enum Instant {
         "whats app", "power point",
         "launchpad", "system preferences", "voice memos", "find my",
         "shortcuts", "books", "news", "stocks", "libreoffice", "gimp",
+        "automator", "stickies", "dictionary", "photo booth",
+        "font book",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -497,6 +507,33 @@ enum Instant {
         "video pause karo": ("system_key", ["key": "play_pause"]),
         "music pause karo": ("system_key", ["key": "play_pause"]),
         "gaana aage badhao": ("system_key", ["key": "next_track"]),
+        // Peeche/aage badhao, pause/play karo and tak-jao forms,
+        // said plainly all day.
+        "gaana peeche badhao": ("system_key", ["key": "previous_track"]),
+        "song aage badhao": ("system_key", ["key": "next_track"]),
+        "song peeche badhao": ("system_key", ["key": "previous_track"]),
+        "music aage badhao": ("system_key", ["key": "next_track"]),
+        "music peeche badhao": ("system_key", ["key": "previous_track"]),
+        "gaana pause karo": ("system_key", ["key": "play_pause"]),
+        "song pause karo": ("system_key", ["key": "play_pause"]),
+        "gaana play karo": ("system_key", ["key": "play_pause"]),
+        "song play karo": ("system_key", ["key": "play_pause"]),
+        "video play karo": ("system_key", ["key": "play_pause"]),
+        "upar tak jao": ("hotkey", ["keys": "cmd+up"]),
+        "sabse upar jao": ("hotkey", ["keys": "cmd+up"]),
+        "neeche tak jao": ("hotkey", ["keys": "cmd+down"]),
+        "sabse neeche jao": ("hotkey", ["keys": "cmd+down"]),
+        "zoom normal karo": ("hotkey", ["keys": "cmd+0"]),
+        "awaz band kar do": ("system_key", ["key": "mute"]),
+        "aawaz band kar do": ("system_key", ["key": "mute"]),
+        "aur scroll karo": ("scroll", ["direction": "down"]),
+        "aur neeche karo": ("scroll", ["direction": "down"]),
+        "aur upar karo": ("scroll", ["direction": "up"]),
+        "thoda aur scroll karo": ("scroll", ["direction": "down", "amount": "300"]),
+        "thoda aur neeche karo": ("scroll", ["direction": "down", "amount": "300"]),
+        "thoda aur upar karo": ("scroll", ["direction": "up", "amount": "300"]),
+        "thoda scroll": ("scroll", ["direction": "down", "amount": "300"]),
+        "zyada scroll": ("scroll", ["direction": "down", "amount": "1200"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -559,7 +596,7 @@ enum Instant {
                                     // "zara youtube kholo" / "bhai
                                     // scroll down": filler up front.
                                     "zara ", "bhai ", "arre ", "oye ",
-                                    "suno "]
+                                    "suno ", "dekho ", "sun na "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -653,7 +690,8 @@ enum Instant {
                                     " for me", " thank you", " thanks",
                                     // "open youtube na" / "scroll
                                     // down yaar": filler, not target.
-                                    " na", " toh", " yaar"]
+                                    " na", " toh", " yaar",
+                                    " bhai", " dost", " ji"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
@@ -1161,13 +1199,13 @@ enum Instant {
     }
 
     private static func stripPrefixes(_ seg: String) -> String {
-        // Prefixes start h/s/p/c/j/z/b/a/o only; most segments
+        // Prefixes start h/s/p/c/j/z/b/a/o/d only; most segments
         // start with a verb letter and skip the hasPrefix scans.
         guard let first = seg.utf8.first,
               first == 104 || first == 115 || first == 112
                 || first == 99 || first == 106 || first == 122
                 || first == 98 || first == 97
-                || first == 111 else { return seg }
+                || first == 111 || first == 100 else { return seg }
         var seg = seg
         var stripped = true
         while stripped {

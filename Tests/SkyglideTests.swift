@@ -3488,4 +3488,67 @@ import Testing
         #expect(Schedules.parse("hafte ke din subah 9 baje") != nil)
         #expect(Schedules.parse("har doosre din subah 9 baje") != nil)
     }
+
+    @Test func cont38DekhoBhaiTailHarTeesre() throws {
+        // Filler up front and at the tail is not the command.
+        #expect(Instant.parseIntents("dekho youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("sun na chrome kholo")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("scroll down bhai")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("open youtube dost")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("volume up ji")
+            .first?.args["key"] == "volume_up")
+        // Badhao/pause-play/tak-jao/aur-scroll forms.
+        #expect(Instant.parseIntents("gaana peeche badhao")
+            .first?.args["key"] == "previous_track")
+        #expect(Instant.parseIntents("song aage badhao")
+            .first?.args["key"] == "next_track")
+        #expect(Instant.parseIntents("gaana pause karo")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("video play karo")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("sabse upar jao")
+            .first?.args["keys"] == "cmd+up")
+        #expect(Instant.parseIntents("neeche tak jao")
+            .first?.args["keys"] == "cmd+down")
+        #expect(Instant.parseIntents("thoda aur scroll karo")
+            .first?.args["amount"] == "300")
+        #expect(Instant.parseIntents("zyada scroll")
+            .first?.args["amount"] == "1200")
+        #expect(Instant.parseIntents("awaz band kar do")
+            .first?.args["key"] == "mute")
+        // Targets that were not in the table.
+        #expect(Instant.parseIntents("open overleaf")
+            .first?.args["url"] == "https://www.overleaf.com")
+        #expect(Instant.parseIntents("open physicswallah")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open automator")
+            .first?.tool == "open_app")
+        #expect(Instant.clickCandidate("dekho click settings")
+            == "settings")
+        // Wake dekho/sunna, acha-suno filler, glydee split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "dekho skyglide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "acha suno skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glydee open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glydee is on") == nil)
+        // Schedules: har ordinal, minute mein, mein ek baar.
+        #expect(Schedules.parse("har teesre din subah 9 baje") != nil)
+        #expect(Schedules.parse("har doosre hafte subah 9 baje") != nil)
+        #expect(Schedules.parse("pandrah minute mein") != nil)
+        #expect(Schedules.parse("ek ghante mein") != nil)
+        #expect(Schedules.parse("har pandrah minute mein") != nil)
+        #expect(Schedules.parse(
+            "hafte mein ek baar somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "mahine mein ek baar 1 tareekh subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "saal mein ek baar 25 december subah 9 baje") != nil)
+    }
 }
