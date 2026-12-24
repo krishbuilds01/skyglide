@@ -18,8 +18,13 @@ enum VoicePreview {
     /// first panel open warms the disk cache, every click after is instant.
     static func prefetchAll() {
         Task {
-            for voice in Voice.allCases where cache[voice] == nil {
-                _ = await fetch(voice)
+            // Parallel, selected voice first: six sequential TTS calls took
+            // half a minute; together they land in a few seconds.
+            let ordered = [Settings.voice] + Voice.allCases.filter { $0 != Settings.voice }
+            await withTaskGroup(of: Void.self) { group in
+                for voice in ordered where cache[voice] == nil {
+                    group.addTask { _ = await fetch(voice) }
+                }
             }
         }
     }
@@ -42,7 +47,7 @@ enum VoicePreview {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
-            "contents": [["parts": [["text": "Hi, I'm Skyglide. Just talk, and I'll do it."]]]],
+            "contents": [["parts": [["text": "Hi, I'm Skyglide."]]]],
             "generationConfig": [
                 "responseModalities": ["AUDIO"],
                 "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice.rawValue]]],

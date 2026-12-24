@@ -61,7 +61,7 @@ async function fetchPreview(name){
  const key=$('key').value.trim();if(!key)throw new Error('no key');
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+key,
   {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-   contents:[{parts:[{text:"Hi, I'm Skyglide. Just talk, and I'll do it."}]}],
+   contents:[{parts:[{text:"Hi, I'm Skyglide."}]}],
    generationConfig:{responseModalities:['AUDIO'],
     speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}}})});
  const j=await r.json();
@@ -76,10 +76,11 @@ $('preview').onclick=async()=>{
  catch{setStatus('Preview failed — check key');}
  $('preview').textContent='▶';
 };
-if($('key').value.trim())(async()=>{
- for(const name of ['Charon','Orus','Puck','Kore','Aoede','Zephyr']){
-  try{await fetchPreview(name);}catch{break;}
- }})();
+if($('key').value.trim()){
+ const first=$('voiceName').value;
+ const names=[first,...['Charon','Orus','Puck','Kore','Aoede','Zephyr'].filter(n=>n!==first)];
+ Promise.all(names.map(n=>fetchPreview(n).catch(()=>{})));
+}
 ipcRenderer.invoke('version').then(v=>$('ver').textContent='v'+v);
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
 $('updates').onclick=async()=>{const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',{method:'HEAD'});
