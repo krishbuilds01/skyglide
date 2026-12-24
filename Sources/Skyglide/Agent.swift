@@ -572,7 +572,11 @@ final class Agent: ObservableObject {
     }
 
     private func sendFrameSoon() {
-        guard phase == .ready, !capturing, Date().timeIntervalSince(lastFrameAt) >= 1 else { return }
+        // Pseudo-live: the faster the mode, the fresher Gemini's view.
+        // Unchanged frames are still dropped by fingerprint, so a still
+        // screen costs nothing.
+        let gap = Settings.speedMode == .fast ? 0.4 : Settings.speedMode == .deliberate ? 2 : 1
+        guard phase == .ready, !capturing, Date().timeIntervalSince(lastFrameAt) >= gap else { return }
         Task { await sendFrame() }
     }
 
