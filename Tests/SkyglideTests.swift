@@ -4709,4 +4709,66 @@ import Testing
         #expect(Schedules.parse(
             "har saal 9 aktobar subah 9 baje") != nil)
     }
+
+    @Test func cont57KhalaKholoDabadoChandravaara() throws {
+        // Duplicate "google cloud" key trapped sitePhrases
+        // at runtime; phrase opens work again, console wins.
+        #expect(Instant.parseIntents("open google cloud")
+            .first?.args["url"]
+            == "https://console.cloud.google.com")
+        #expect(Instant.parseIntents("open google maps")
+            .first?.tool == "browser_open")
+        // Khala/baaji/ammachi prefix and tail.
+        #expect(Instant.parseIntents("khala youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("baaji scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("ammachi youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down baaji")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down akkayya")
+            .first?.args["direction"] == "down")
+        // F5/page/insert dabado, porkbun, dreamweaver.
+        #expect(Instant.parseIntents("f5 dabado")
+            .first?.args["key"] == "f5")
+        #expect(Instant.parseIntents("f11 dabado")
+            .first?.args["key"] == "f11")
+        #expect(Instant.parseIntents("page down dabado")
+            .first?.args["key"] == "pagedown")
+        #expect(Instant.parseIntents("insert dabado")
+            .first?.args["key"] == "insert")
+        #expect(Instant.parseIntents("open porkbun")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open wp engine")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open dreamweaver")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open bbedit")
+            .first?.tool == "open_app")
+        // Wake khala/baaji, skygladdi, sky gladdi split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "khala skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "baaji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skygladdi open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky gladdi open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky gladdi is on") == nil)
+        // Schedules: chandravaara, nishitha, farvarii.
+        #expect(Schedules.parse(
+            "har chandravaara subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har suryavaara subah 9 baje") != nil)
+        #expect(Schedules.parse("roz nishitha 12 baje") != nil)
+        #expect(Schedules.parse("roz pradosh 7 baje") != nil)
+        #expect(Schedules.parse(
+            "har saal 9 farvarii subah 9 baje") != nil)
+    }
 }
