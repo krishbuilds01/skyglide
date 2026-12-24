@@ -27,10 +27,12 @@ enum Endpoint {
         "and", "then", "or", "but", "to", "the", "a", "an", "for",
         "with", "on", "in", "at", "of", "my", "me", "um",
         "uh", "like", "so", "because", "if", "when", "after", "before",
+        "aur", "phir", "toh", "ke", "ko", "se", "mein", "wala", "wali",
     ]
     private static let completeEndings: Set<String> = [
         "now", "please", "thanks", "ok", "okay", "done", "it", "that",
         "this", "there", "up", "down", "back", "again",
+        "karo", "kholo", "chalao", "badhao", "jao", "do",
     ]
 
     /// 0 = clearly mid-sentence, 1 = clearly finished.
@@ -216,14 +218,15 @@ enum Observation {
         -> (kept: [String], omitted: Int) {
         func rank(_ line: String) -> Int {
             // Marked lines start "[3] StaticText …": rank by the role.
-            var line = line
-            if line.hasPrefix("["), let close = line.firstIndex(of: "]") {
-                line = String(line[line.index(after: close)...])
-                    .trimmingCharacters(in: .whitespaces)
+            // Substring view, no copied/trimmed string per line.
+            var rest = line[...]
+            if rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+                rest = rest[rest.index(after: close)...]
+                while rest.first == " " { rest = rest.dropFirst() }
             }
-            if line.hasPrefix("StaticText") || line.hasPrefix("Image")
-                || line.hasPrefix("Text ") { return 2 }
-            if line.hasPrefix("MenuBarItem") { return 1 }
+            if rest.hasPrefix("StaticText") || rest.hasPrefix("Image")
+                || rest.hasPrefix("Text ") { return 2 }
+            if rest.hasPrefix("MenuBarItem") { return 1 }
             return 0
         }
         // Rank once per line, not once per sort comparison

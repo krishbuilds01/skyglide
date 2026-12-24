@@ -853,19 +853,19 @@ final class Agent: ObservableObject {
             let ms = Date().timeIntervalSince(began) * 1000
             if ms > 25 { log.error("instant parse+dispatch \(ms, format: .fixed(precision: 1), privacy: .public) ms over 25 ms target") }
         }
-        if Instant.isStop(partial), worker != nil || !queue.isEmpty {
+        if Instant.isStop(partial, cleaned: cleaned), worker != nil || !queue.isEmpty {
             toolbox.cancelPremoves()
             interruptByUser(.escape)
             return
         }
         // Pre-move toward a named click target + AX prefetch, in
         // parallel with the model hearing the rest of the sentence.
-        toolbox.notePartial(partial, busy: worker != nil || !queue.isEmpty || localBusy)
+        toolbox.notePartial(partial, busy: worker != nil || !queue.isEmpty || localBusy, cleaned: cleaned)
         // Prune by age here too: local partials can fire searches
         // before any server transcript resets the window, and stale
         // keys then blocked the cap and grew without bound.
         instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 }
-        for intent in Instant.parseIntents(partial) where instantFired[intent.key] == nil {
+        for intent in Instant.parseIntents(partial, cleaned: cleaned) where instantFired[intent.key] == nil {
             // A growing search query refires as it grows, but cap it.
             if intent.key.hasPrefix("search:"),
                instantFired.keys.filter({ $0.hasPrefix("search:") }).count >= 3 { continue }

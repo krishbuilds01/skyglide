@@ -1211,3 +1211,41 @@ import Testing
         #expect(Tiers.classify(call, frontApp: "Chrome") == .reversible)
     }
 }
+
+@Suite struct Cont5Tests {
+    @Test func brightnessVolumeAndHinglishInstant() {
+        #expect(Instant.parseIntents("brightness up").first?.args["key"] == "brightness_up")
+        #expect(Instant.parseIntents("volume up a lot").first?.args["times"] == "4")
+        #expect(Instant.parseIntents("volume up").first?.key
+                != Instant.parseIntents("volume up a lot").first?.key)
+        #expect(Instant.parseIntents("aawaz badhao").first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("scroll down a little").first?.args["amount"] == "300")
+        #expect(Instant.parseIntents("open claude").first?.key == "nav:https://claude.ai")
+        #expect(Instant.parseIntents("mat kholo youtube").isEmpty)
+        #expect(Instant.parseIntents("nahi kholo chrome").isEmpty)
+    }
+
+    @Test func cleanedPartialPathMatchesRaw() {
+        let raw = "Open YouTube and scroll down"
+        #expect(Instant.parseIntents(raw, cleaned: Instant.clean(raw))
+                == Instant.parseIntents(raw))
+        #expect(Instant.isStop("band karo", cleaned: "band karo"))
+        #expect(Instant.clickCandidate("click save", cleaned: "click save") == "save")
+    }
+
+    @Test func axSignature() {
+        let a = Toolbox.axSignature(app: "Chrome", window: "Inbox", field: "",
+                                    lines: ["ab", "c"])
+        let b = Toolbox.axSignature(app: "Chrome", window: "Inbox", field: "",
+                                    lines: ["a", "bc"])
+        #expect(a != b)
+        #expect(a == Toolbox.axSignature(app: "Chrome", window: "Inbox",
+                                         field: "", lines: ["ab", "c"]))
+    }
+
+    @Test func hinglishEndpoint() {
+        #expect(Endpoint.score("chrome kholo aur") < 0.3)
+        #expect(Endpoint.score("youtube khol do") > 0.8)
+        #expect(Endpoint.tail(for: "chrome kholo aur") == 1.4)
+    }
+}

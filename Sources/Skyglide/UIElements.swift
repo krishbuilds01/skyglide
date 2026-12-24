@@ -113,6 +113,7 @@ enum UIElements {
         var queue = [(element: app, area: bounds)]
         var next = 0
         var found: [ElementRef] = []
+        var centresByLabel: [String: [(x: Int, y: Int)]] = [:]
         var menuBarItems = 0
         while next < queue.count, found.count < maxElements, Date() < deadline {
             var (element, area) = queue[next]
@@ -136,7 +137,11 @@ enum UIElements {
                    !(textOnly && found.count >= 40) {
                     let center = Screen.toNormalized(CGPoint(x: visible.midX, y: visible.midY), in: bounds)
                     // A button's own caption is usually listed again as text inside it.
-                    if !found.contains(where: { $0.element.label == label && abs($0.element.x - center.x) < 12 && abs($0.element.y - center.y) < 12 }) {
+                    // Same-label centres only: scanning all 48 found
+                    // per element was O(n^2) label compares per read.
+                    if !(centresByLabel[label] ?? []).contains(where: {
+                        abs($0.x - center.x) < 12 && abs($0.y - center.y) < 12 }) {
+                        centresByLabel[label, default: []].append(center)
                         let size = Screen.toNormalized(CGPoint(x: bounds.minX + visible.width,
                                                                y: bounds.minY + visible.height), in: bounds)
                         let screenElement = ScreenElement(role: String(node.role.dropFirst(2)), label: label,
@@ -303,22 +308,31 @@ enum UIElements {
             value = values[5] as? String ?? (values[5] as? NSNumber)?.stringValue
             children = (values[8] as? [AnyObject] ?? []).filter { CFGetTypeID($0) == AXUIElementGetTypeID() }.map { $0 as! AXUIElement }
 
-            var texts = [values[2], values[3], values[4]].compactMap { $0 as? String }
-            // Field contents can be private; only plain on-screen text is read back.
-            if role == "AXStaticText", let text = value { texts.insert(text, at: 0) }
-            if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
-                // Newlines in a label forge extra element lines for the model.
-                label = String(text.components(separatedBy: .whitespacesAndNewlines)
-                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
-            } else if role.hasPrefix("AXText") || role == "AXComboBox" {
-                label = isSecure ? "password field" : "unlabeled field"
-            }
+            label = Self.makeLabel(role: role, isSecure: isSecure, value: value,
+                                   texts: [values[2], values[3], values[4]])
 
             var origin = CGPoint.zero, size = CGSize.zero
             if CFGetTypeID(values[6]) == AXValueGetTypeID(), CFGetTypeID(values[7]) == AXValueGetTypeID(),
                AXValueGetValue(values[6] as! AXValue, .cgPoint, &origin), AXValueGetValue(values[7] as! AXValue, .cgSize, &size) {
                 frame = CGRect(origin: origin, size: size)
             }
+        }
+
+        static func makeLabel(role: String, isSecure: Bool, value: String?,
+                              texts raw: [AnyObject]) -> String? {
+            var texts = raw.compactMap { $0 as? String }
+            // Field contents can be private; only plain on-screen text is read back.
+            if role == "AXStaticText", let value { texts.insert(value, at: 0) }
+            if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                .first(where: { !$0.isEmpty }) {
+                // Newlines in a label forge extra element lines for the model.
+                return String(text.components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
+            }
+            if role.hasPrefix("AXText") || role == "AXComboBox" {
+                return isSecure ? "password field" : "unlabeled field"
+            }
+            return nil
         }
 
         /// Label/value/state only, for focus and signature polls.
@@ -331,14 +345,8 @@ enum UIElements {
             focused = values[7] as? Bool ?? false
             isSecure = (values[1] as? String) == "AXSecureTextField"
             value = values[5] as? String ?? (values[5] as? NSNumber)?.stringValue
-            var texts = [values[2], values[3], values[4]].compactMap { $0 as? String }
-            if role == "AXStaticText", let text = value { texts.insert(text, at: 0) }
-            if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
-                label = String(text.components(separatedBy: .whitespacesAndNewlines)
-                    .filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
-            } else if role.hasPrefix("AXText") || role == "AXComboBox" {
-                label = isSecure ? "password field" : "unlabeled field"
-            }
+            label = Self.makeLabel(role: role, isSecure: isSecure, value: value,
+                                   texts: [values[2], values[3], values[4]])
         }
     }
 }

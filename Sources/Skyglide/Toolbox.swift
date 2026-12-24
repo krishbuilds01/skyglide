@@ -287,8 +287,11 @@ final class Toolbox {
         }
         // Bound growth: entries nobody can use any more (freshness is
         // 120 s) still cost every resolve/prefix scan.
+        // Freshness is 120 s in resolveCached; keeping other apps'
+        // entries to 600 s only taxed every prefix scan.
+        let now = Date()
         elementCache = elementCache.filter {
-            $0.value.app != app && Date().timeIntervalSince($0.value.at) < 600
+            $0.value.app != app && now.timeIntervalSince($0.value.at) < 120
         }
         var seen: [String: ElementRef] = [:]
         var ambiguous: Set<String> = []
@@ -318,7 +321,7 @@ final class Toolbox {
             let e = ref.element
             elementCache["\(app)|\(label)"] = Cached(
                 x: e.x, y: e.y, width: e.width, height: e.height, role: e.role,
-                at: Date(), app: app, window: window, ax: ref.ax,
+                at: now, app: app, window: window, ax: ref.ax,
                 signature: ref.signature, label: e.label)
         }
         let primary = ["send", "next", "continue", "search", "sign in",
@@ -369,12 +372,13 @@ final class Toolbox {
         let name = front?.localizedName ?? currentApp
         let window = front.map { frontWindowKey(pid: $0.processIdentifier) } ?? cacheWindow
         let query = Self.cacheKey(label)
+        let now = Date()
         func fresh(_ hit: Cached) -> Bool {
             hit.app == name
                 && (hit.window == window || window.hasSuffix("|unknown"))
                 // 120 s, not 600: same window, scrolled content, and a
                 // remembered centre clicks whatever sits there now.
-                && Date().timeIntervalSince(hit.at) < 120
+                && now.timeIntervalSince(hit.at) < 120
         }
         if let hit = elementCache["\(name)|\(query)"], fresh(hit) { return hit }
         guard allowPrefix, query.count >= 3 else { return nil }
@@ -411,14 +415,14 @@ final class Toolbox {
     /// click, fully reversible: if nothing consumes the pre-move within
     /// 4 s the cursor glides back to where it started, and a real move
     /// retargets the glide mid-flight with velocity intact.
-    func notePartial(_ text: String, busy: Bool) {
+    func notePartial(_ text: String, busy: Bool, cleaned preCleaned: String? = nil) {
         prefetchAX()
         // Speculative prefetch during speech: a browser-bound partial
         // warms the CDP socket in parallel with the sentence.
-        let lower = text.lowercased()
+        let lower = preCleaned ?? text.lowercased()
         if ["chrome", "browser", "youtube", "google", "search", "website", "play"]
             .contains(where: lower.contains) { Browser.warm() }
-        guard !busy, let label = Instant.clickCandidate(text),
+        guard !busy, let label = Instant.clickCandidate(text, cleaned: preCleaned),
               let hit = resolveCached(label, allowPrefix: true) else { return }
         let centre = Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds)
         let pointer = Screen.pointer
@@ -1046,6 +1050,20 @@ final class Toolbox {
     /// pixels last — the screenshot is only taken when controls are sparse,
     /// the AX tree did not change (possible miss), or the model asked to
     /// look. A rich, changed AX tree is exact and cheaper than any picture.
+    /// FNV over app/window/field/lines, separator bytes included so
+    /// ["ab","c"] and ["a","bc"] cannot collide by concatenation.
+    nonisolated static func axSignature(app: String, window: String,
+                                        field: String, lines: [String]) -> String {
+        var hash: UInt64 = 1469598103934665603
+        func feed(_ s: String) {
+            for byte in s.utf8 { hash ^= UInt64(byte); hash &*= 1099511628211 }
+            hash ^= 0x7c; hash &*= 1099511628211
+        }
+        feed(app); feed(window); feed(field)
+        for line in lines { feed(line) }
+        return String(hash)
+    }
+
     func observe(after call: ToolCall) async throws -> (frame: Frame?, facts: [String: Any], needsPicture: Bool) {
         let clock = Clocks.begin("observe")
         defer { Clocks.end("observe", clock) }
@@ -1080,8 +1098,10 @@ final class Toolbox {
 
         currentApp = app.localizedName ?? "unknown"
         var lines = elements.map(\.line)
-        let signature = ([currentApp, focus.window ?? "", focus.field ?? ""]
-            + lines).joined(separator: "|")
+        // Hash, not a joined mega-string: 48 lines joined on every
+        // observe only to compare equality (bench/cont5-mac.js).
+        let signature = Self.axSignature(app: currentApp, window: focus.window ?? "",
+                                         field: focus.field ?? "", lines: lines)
         let axChanged = signature != lastAXSignature
         lastAXSignature = signature
         let sparse = elements.filter { $0.role != "MenuBarItem" }.count
@@ -1103,8 +1123,9 @@ final class Toolbox {
             // tree that did not move (verify the miss / canvas change).
             frame = try await Screen.capture(display)
             if let captured = frame {
+                let fingerprint = captured.fingerprint
                 unchanged = !axChanged && !axVerified
-                    && (lastFingerprint.map { !Frame.changed(captured.fingerprint, $0) } ?? false)
+                    && (lastFingerprint.map { !Frame.changed(fingerprint, $0) } ?? false)
                 // OCR/Omni only when controls are sparse or the click
                 // just missed. They are independent, run both.
                 if sparse < 4 || (unchanged && acting) {
@@ -1117,7 +1138,7 @@ final class Toolbox {
                     elements += extra
                     refs += extra.map { ElementRef(element: $0, ax: nil, signature: "") }
                 }
-                lastFingerprint = captured.fingerprint
+                lastFingerprint = fingerprint
                 if let zoom {
                     pendingRegion = nil
                     frame = captured.cropped(to: zoom) ?? captured

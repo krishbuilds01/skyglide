@@ -115,16 +115,27 @@ enum Browser {
     /// Only http/https may be navigated to. A javascript: or file: URL set
     /// via location.href would run in the page or read local files, so it
     /// is refused here in code, same as Linux/Windows browser_open.
+    private static let wrapPairs: [Character: Character] = ["<": ">", "(": ")", "{": "}",
+                                            "\"": "\"", "'": "'"]
+    private static let spokenTLDs: Set<String> = [
+        "com", "net", "org", "edu", "gov", "mil", "int", "info", "biz",
+        "name", "pro", "museum", "travel", "asia", "mobi", "tel", "app",
+        "dev", "page", "site", "online", "tech", "xyz", "store", "shop",
+        "cloud", "blog", "news", "art", "live", "media", "network",
+        "services", "solutions", "space", "studio", "systems", "today",
+        "tools", "video", "website", "wiki", "zone", "academy", "center",
+        "city", "clinic", "codes", "coffee", "community", "company",
+        "digital", "email", "group", "life", "photography", "agency",
+        "ai", "io", "co", "me", "tv", "gg", "fm", "cc", "in"]
+
     static func webURL(_ text: String) -> String? {
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Copied from chat/markdown: "<example.com>" / "(example.com)"
         // is the URL inside the wrapping (JS parity); a trailing
         // comma/semicolon is sentence punctuation. No '[': [::1]
         // brackets are URL syntax, stripping loops forever.
-        let wrap: [Character: Character] = ["<": ">", "(": ")", "{": "}",
-                                            "\"": "\"", "'": "'"]
         if let first = trimmed.first, let last = trimmed.last,
-           wrap[first] == last, trimmed.count > 2 {
+           Self.wrapPairs[first] == last, trimmed.count > 2 {
             trimmed = String(trimmed.dropFirst().dropLast())
                 .trimmingCharacters(in: .whitespaces)
         }
@@ -152,16 +163,7 @@ enum Browser {
             let spokenDot = trimmed.range(
                 of: "\\s+dot\\s+",
                 options: [.regularExpression, .caseInsensitive]) != nil
-            let realTld = tld.count == 2 || ["com", "net", "org", "edu",
-                "gov", "mil", "int", "info", "biz", "name", "pro",
-                "museum", "travel", "asia", "mobi", "tel", "app", "dev",
-                "page", "site", "online", "tech", "xyz", "store", "shop",
-                "cloud", "blog", "news", "art", "live", "media",
-                "network", "services", "solutions", "space", "studio",
-                "systems", "today", "tools", "video", "website", "wiki",
-                "zone", "academy", "center", "city", "clinic", "codes",
-                "coffee", "community", "company", "digital", "email",
-                "group", "life", "photography", "agency"].contains(tld)
+            let realTld = tld.count == 2 || Self.spokenTLDs.contains(tld)
             if !host.contains(where: { $0.isWhitespace }),
                host.contains("."), spokenDot ? tld.count >= 2 : realTld {
                 trimmed = collapsed

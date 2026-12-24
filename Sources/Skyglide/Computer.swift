@@ -605,6 +605,21 @@ final class Computer {
         name.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
+    /// Spoken/Windows names for Mac apps, built once not per open_app.
+    private static let appAliases: [String: [String]] = [
+        "code": ["visualstudiocode", "vscode"],
+        "vscode": ["visualstudiocode", "vscode"],
+        "files": ["finder"], "explorer": ["finder"],
+        "fileexplorer": ["finder"],
+        "settings": ["systemsettings"], "controlpanel": ["systemsettings"],
+        "store": ["appstore"], "word": ["microsoftword"],
+        "excel": ["microsoftexcel"], "powerpoint": ["microsoftpowerpoint"],
+        "notepad": ["textedit"], "camera": ["photobooth"],
+        "paint": ["preview"], "clock": ["clock"], "weather": ["weather"],
+        "terminal": ["terminal"], "activitymonitor": ["activitymonitor"],
+        "taskmanager": ["activitymonitor"],
+    ]
+
     /// Exact name first, then the shortest installed name containing it ("chrome" finds Google
     /// Chrome). Spaces don't count, because speech turns WhatsApp into "Whats App".
     static func match(_ name: String, in apps: [(plain: String, url: URL)]) -> URL? {
@@ -612,17 +627,7 @@ final class Computer {
         guard !wanted.isEmpty else { return nil }
         // Spoken/Windows names for Mac apps, and "code" is VS Code,
         // not the shortest name containing it (Xcode).
-        let aliases: [String: [String]] = [
-            "code": ["visualstudiocode", "vscode"],
-            "vscode": ["visualstudiocode", "vscode"],
-            "files": ["finder"], "explorer": ["finder"],
-            "fileexplorer": ["finder"],
-            "settings": ["systemsettings"], "controlpanel": ["systemsettings"],
-            "store": ["appstore"], "word": ["microsoftword"],
-            "excel": ["microsoftexcel"], "powerpoint": ["microsoftpowerpoint"],
-            "notepad": ["textedit"], "camera": ["photobooth"],
-        ]
-        if let preferred = aliases[wanted] {
+        if let preferred = Self.appAliases[wanted] {
             for plainName in preferred {
                 if let hit = apps.first(where: { $0.plain == plainName }) {
                     return hit.url

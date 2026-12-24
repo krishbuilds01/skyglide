@@ -30,6 +30,9 @@ enum Instant {
         "codechef": "https://www.codechef.com",
         "stackoverflow": "https://stackoverflow.com",
         "wikipedia": "https://www.wikipedia.org",
+        "claude": "https://claude.ai", "gemini": "https://gemini.google.com",
+        "perplexity": "https://www.perplexity.ai",
+        "outlook": "https://outlook.live.com", "hotmail": "https://outlook.live.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -116,15 +119,50 @@ enum Instant {
         "upar scroll karo": ("scroll", ["direction": "up"]),
         "peeche jao": ("go_back", [:]),
         "aage jao": ("go_forward", [:]),
+        "brightness up": ("system_key", ["key": "brightness_up"]),
+        "brightness down": ("system_key", ["key": "brightness_down"]),
+        "brightness up a lot": ("system_key", ["key": "brightness_up", "times": "4"]),
+        "brightness down a lot": ("system_key", ["key": "brightness_down", "times": "4"]),
+        "volume up a lot": ("system_key", ["key": "volume_up", "times": "4"]),
+        "volume down a lot": ("system_key", ["key": "volume_down", "times": "4"]),
+        "play music": ("system_key", ["key": "play_pause"]),
+        "resume music": ("system_key", ["key": "play_pause"]),
+        "scroll down a little": ("scroll", ["direction": "down", "amount": "300"]),
+        "scroll up a little": ("scroll", ["direction": "up", "amount": "300"]),
+        "aawaz badhao": ("system_key", ["key": "volume_up", "times": "2"]),
+        "aawaz kam karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "volume badhao": ("system_key", ["key": "volume_up", "times": "2"]),
+        "volume kam karo": ("system_key", ["key": "volume_down", "times": "2"]),
+        "brightness badhao": ("system_key", ["key": "brightness_up", "times": "2"]),
+        "brightness kam karo": ("system_key", ["key": "brightness_down", "times": "2"]),
+        "mute karo": ("system_key", ["key": "mute"]),
+        "neeche karo": ("scroll", ["direction": "down"]),
+        "upar karo": ("scroll", ["direction": "up"]),
     ]
 
     private static let blocked = ["don't", "dont", "do not", "not", "never", "should", "what", "why", "how",
-                   "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope"]
+                   "when", "where", "who", "is", "are", "did", "stop", "wait", "no", "nope",
+                   "mat", "nahi", "na"]
     private static let commandStarts: Set<String> = ["open", "launch", "start", "go",
         "goto", "visit", "search", "google", "play", "scroll", "click",
         "tap", "press", "close", "refresh", "reload", "switch", "zoom",
         "volume", "mute", "pause", "undo", "redo", "copy", "select",
         "show", "bring", "look", "page", "new", "next", "previous"]
+
+    private static let openVerbs = ["open ", "launch ", "start ", "go to ", "goto ", "visit ",
+                     "show me ", "bring up "]
+    private static let searchVerbs = ["search for ", "search ", "google ", "look up "]
+    private static let clickVerbs = ["click ", "tap ", "press ", "hit ", "choose ", "select "]
+    private static let clickVerbForms = ["click on ", "click ", "tap on ", "tap ", "press on ", "press ",
+                     "hit ", "choose ", "select "]
+    private static let labelSuffixes = [" button", " link", " icon", " tab", " please", " for me",
+                               " in the sidebar", " on the left", " on the right",
+                               " at the top", " at the bottom", " on the top",
+                               " on the bottom"]
+    private static let keyLabels: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
+                                     "backspace", "delete", "up", "down", "left", "right"]
+    private static let stopPhrases: Set<String> = ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
+         "ruk jao", "ruk", "band karo", "bas karo"]
 
     private static let domain = try! NSRegularExpression(
         pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
@@ -158,29 +196,37 @@ enum Instant {
     /// or nil. `complete` = a following segment exists, so this segment's
     /// words are final and a bare search query may fire.
     static func segmentIntent(_ raw: String, complete: Bool, opened: String = "") -> Intent? {
-        var seg = clean(raw)
-        seg = stripPrefixes(seg)
+        segmentIntent(cleaned: clean(raw), complete: complete, opened: opened)
+    }
+
+    /// Segment already through clean(): parseIntents cleans once for the
+    /// whole partial, re-cleaning every segment was repeat work on the
+    /// partial hot path (bench/cont5-mac.js).
+    static func segmentIntent(cleaned raw: String, complete: Bool, opened: String = "") -> Intent? {
+        var seg = stripPrefixes(raw)
         guard !seg.isEmpty, !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") })
         else { return nil }
         // "youtube kholo" / "chrome khol do": verb last, same targets.
         for suffix in [" khol do", " kholo", " khol"] where seg.hasSuffix(suffix) {
-            return segmentIntent("open " + String(seg.dropLast(suffix.count)),
+            return segmentIntent(cleaned: "open " + String(seg.dropLast(suffix.count)),
                                  complete: complete, opened: opened)
         }
 
         if let (tool, args) = commands[seg] {
-            let mark = args["keys"] ?? args["key"] ?? args["direction"] ?? ""
+            // times/amount ride in the key: "volume up a lot" after a
+            // plain "volume up" is a second action, not a dupe.
+            let mark = (args["keys"] ?? args["key"] ?? args["direction"] ?? "")
+                + ":" + (args["times"] ?? args["amount"] ?? "")
             return Intent(tool: tool, args: args,
                           key: "cmd:\(tool):\(mark)", label: seg)
         }
         // "switch to chrome" / "switch to youtube": same targets as open.
         if seg.hasPrefix("switch to ") {
-            return segmentIntent("open " + String(seg.dropFirst(10)),
+            return segmentIntent(cleaned: "open " + String(seg.dropFirst(10)),
                                  complete: complete, opened: opened)
         }
 
-        for verb in ["open ", "launch ", "start ", "go to ", "goto ", "visit ",
-                     "show me ", "bring up "] where seg.hasPrefix(verb) {
+        for verb in openVerbs where seg.hasPrefix(verb) {
             var target = String(seg.dropFirst(verb.count))
             if target.hasPrefix("the ") { target = String(target.dropFirst(4)) }
             for suffix in [" app", " website", " site", " page"] where target.hasSuffix(suffix) {
@@ -199,7 +245,7 @@ enum Instant {
             return nil // unknown target: could still grow ("open you…"), wait
         }
 
-        for verb in ["search for ", "search ", "google ", "look up "] where seg.hasPrefix(verb) {
+        for verb in searchVerbs where seg.hasPrefix(verb) {
             var query = String(seg.dropFirst(verb.count))
             var where_: String?
             for site in ["youtube", "google"] where query.hasSuffix(" on \(site)") {
@@ -228,8 +274,8 @@ enum Instant {
     /// split on "and then / then / and" and on the next verb ("open
     /// youtube go mr beast"); a trailing "go <words>" after an open is a
     /// search on whatever was opened.
-    static func parseIntents(_ text: String) -> [Intent] {
-        let cleaned = clean(text)
+    static func parseIntents(_ text: String, cleaned preCleaned: String? = nil) -> [Intent] {
+        let cleaned = preCleaned ?? clean(text)
         var parts: [String] = []
         let rest = cleaned
         // Split before go/search/play verbs and on conjunctions.
@@ -260,7 +306,7 @@ enum Instant {
         var opened = ""
         for (index, part) in parts.enumerated() {
             let complete = index < parts.count - 1
-            var intent = segmentIntent(part, complete: complete, opened: opened)
+            var intent = segmentIntent(cleaned: part, complete: complete, opened: opened)
             if intent == nil, !opened.isEmpty, part.hasPrefix("go ") {
                 let query = String(part.dropFirst(3))
                 if complete || query.split(separator: " ").count >= 2 {
@@ -272,7 +318,7 @@ enum Instant {
                 if intent.key.hasPrefix("nav:") { opened = intent.label }
             }
         }
-        if out.isEmpty, parts.count > 1, let whole = segmentIntent(cleaned, complete: false) {
+        if out.isEmpty, parts.count > 1, let whole = segmentIntent(cleaned: cleaned, complete: false) {
             return [whole]
         }
         return out
@@ -296,13 +342,13 @@ enum Instant {
     /// cursor to pre-move toward, never a click itself. Nil for
     /// questions, negations, keys ("press enter") and anything that is
     /// not clearly naming a control.
-    static func clickCandidate(_ partial: String) -> String? {
-        var seg = stripPrefixes(clean(partial))
+    static func clickCandidate(_ partial: String, cleaned preCleaned: String? = nil) -> String? {
+        var seg = stripPrefixes(preCleaned ?? clean(partial))
         guard !blocked.contains(where: { seg == $0 || seg.hasPrefix($0 + " ") }) else { return nil }
         // Last click segment wins: "open chrome and click sign in".
         // (Not a plain " and " split: "click save and close" is one
         // label, not two commands.)
-        let verbs = ["click ", "tap ", "press ", "hit ", "choose ", "select "]
+        let verbs = clickVerbs
         if !verbs.contains(where: { seg.hasPrefix($0) }) {
             // Only a verb after a separator starts a new command:
             // "click the press release" is one label, while
@@ -320,8 +366,7 @@ enum Instant {
             }
             if let latest { seg = String(seg[latest.lowerBound...]) }
         }
-        for verb in ["click on ", "click ", "tap on ", "tap ", "press on ", "press ",
-                     "hit ", "choose ", "select "] where seg.hasPrefix(verb) {
+        for verb in clickVerbForms where seg.hasPrefix(verb) {
             var label = String(seg.dropFirst(verb.count))
             for prefix in ["the ", "on the ", "on "] where label.hasPrefix(prefix) {
                 label = String(label.dropFirst(prefix.count))
@@ -329,18 +374,13 @@ enum Instant {
             var stripped = true
             while stripped {
                 stripped = false
-                for suffix in [" button", " link", " icon", " tab", " please", " for me",
-                               " in the sidebar", " on the left", " on the right",
-                               " at the top", " at the bottom", " on the top",
-                               " on the bottom"]
+                for suffix in labelSuffixes
                 where label.hasSuffix(suffix) {
                     label = String(label.dropLast(suffix.count))
                     stripped = true
                 }
             }
-            let keys: Set<String> = ["enter", "return", "escape", "esc", "tab", "space",
-                                     "backspace", "delete", "up", "down", "left", "right"]
-            guard !label.isEmpty, !keys.contains(label),
+            guard !label.isEmpty, !keyLabels.contains(label),
                   label.split(separator: " ").count <= 4 else { return nil }
             return label
         }
@@ -348,10 +388,8 @@ enum Instant {
     }
 
     /// Bare stop while working = barge-in, not a task for the model.
-    static func isStop(_ text: String) -> Bool {
-        ["stop", "cancel", "never mind", "nevermind", "wait stop", "stop it",
-         "ruk jao", "ruk", "band karo", "bas karo"]
-            .contains(clean(text))
+    static func isStop(_ text: String, cleaned preCleaned: String? = nil) -> Bool {
+        stopPhrases.contains(preCleaned ?? clean(text))
     }
 
     /// Model tool call that repeats a fast-path fire within the window:
@@ -363,7 +401,11 @@ enum Instant {
             if key.hasPrefix("cmd:") {
                 let mark = (call.args["keys"] ?? call.args["key"]
                     ?? call.args["direction"]) as? String ?? ""
-                if key == "cmd:\(call.name):\(clean(mark))" { return true }
+                let extra = (call.args["times"] as? String)
+                    ?? (call.args["amount"] as? String)
+                    ?? (call.args["times"] as? NSNumber)?.stringValue
+                    ?? (call.args["amount"] as? NSNumber)?.stringValue ?? ""
+                if key == "cmd:\(call.name):\(clean(mark)):\(extra)" { return true }
                 continue
             }
             if call.name == "open_app",
