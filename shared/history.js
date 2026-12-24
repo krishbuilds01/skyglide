@@ -24,7 +24,8 @@ function inverseFor(name, a, before) {
     case 'type':
       if (a.clear_first)
         return before.fieldText == null ? null : { kind: 'restore_text', text: before.fieldText };
-      return { kind: 'backspace', count: String(a.text ?? '').length + (a.press_enter ? 1 : 0) };
+      return { kind: 'backspace', window: before.window || null,
+        count: String(a.text ?? '').length + (a.press_enter ? 1 : 0) };
     case 'move_file':
       return before.movedTo ? { kind: 'move_back', from: before.movedTo, to: String(a.from || '') } : null;
     case 'trash_file':

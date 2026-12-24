@@ -90,6 +90,10 @@ async function captureBefore(name, a) {
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
       return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
     }
+    if (name === 'type' && !a.clear_first) {
+      const win = await ps('[In]::GetForegroundWindow().ToInt64()');
+      return { window: win && !win.startsWith('error:') ? win.trim() : null };
+    }
     if (name === 'type' && a.clear_first) {
       const saved = clipboard.readText();
       if (a.x != null && a.y != null) await toolInner('click', { x: a.x, y: a.y });
@@ -114,6 +118,11 @@ async function performUndo(u) {
       return 'routine restored';
     }
     case 'backspace': {
+      if (u.window) {
+        const win = await ps('[In]::GetForegroundWindow().ToInt64()');
+        if (win && !win.startsWith('error:') && win.trim() !== u.window)
+          return 'error: focus moved to another window — click back into the field and ask again';
+      }
       const n = Math.min(10000, u.count);
       const r = await ps(`1..${n} | % { [In]::keybd_event(8,0,0,0); [In]::keybd_event(8,0,2,0) }`);
       return r.startsWith('error:') ? r : 'typed text deleted';

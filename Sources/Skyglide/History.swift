@@ -74,7 +74,7 @@ enum History {
     /// clipboard text, previous routine steps, move/trash destination.
     static func record(_ name: String, _ args: [String: Any], result: String,
                        clipboard: String?, routineSteps: String?,
-                       movedTo: String?) {
+                       movedTo: String?, fieldText: String? = nil) {
         guard !skip.contains(name), !result.hasPrefix("error:") else { return }
         var entry = Entry(at: ISO8601DateFormatter().string(from: Date()),
                           tool: name, summary: summarize(name, args))
@@ -88,9 +88,13 @@ enum History {
                 entry.undoText = routineSteps
             }
         case "type":
-            // clear_first replaced text we did not capture on Mac yet:
-            // no undo rather than a wrong one.
-            if args["clear_first"] as? Bool != true {
+            if args["clear_first"] as? Bool == true {
+                // Only undoable when the replaced text was captured.
+                if let fieldText {
+                    entry.undoKind = "restore_text"
+                    entry.undoText = fieldText
+                }
+            } else {
                 entry.undoKind = "backspace"
                 entry.undoCount = ((args["text"] as? String)?.count ?? 0) +
                     (args["press_enter"] as? Bool == true ? 1 : 0)

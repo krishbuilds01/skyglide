@@ -20,6 +20,8 @@ final class Toolbox {
     private var elementCache: [String: (x: Int, y: Int, at: Date)] = [:]
     /// Region the model asked to zoom into; Agent sends that crop next.
     private var pendingRegion: CGRect?
+    /// Field text a clear_first type replaced, for undo capture.
+    private var capturedFieldText: String?
 
     func takePendingRegion() -> CGRect? {
         defer { pendingRegion = nil }
@@ -180,7 +182,8 @@ final class Toolbox {
         }
         History.record(call.name, call.args, result: result,
                        clipboard: clipboardBefore, routineSteps: routineBefore,
-                       movedTo: movedTo)
+                       movedTo: movedTo, fieldText: capturedFieldText)
+        capturedFieldText = nil
         try await settle(after: call)
         return ["result": result]
     }
@@ -224,6 +227,17 @@ final class Toolbox {
                 NSPasteboard.general.setString(entry.undoText ?? "", forType: .string)
             case "routine":
                 Routines.restore(entry.undoName ?? "", steps: entry.undoText)
+            case "restore_text":
+                let saved = NSPasteboard.general.string(forType: .string)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.undoText ?? "", forType: .string)
+                try await press("cmd+a")
+                try await press("cmd+v")
+                try await computer.pause(0.06)
+                NSPasteboard.general.clearContents()
+                if let saved {
+                    NSPasteboard.general.setString(saved, forType: .string)
+                }
             case "backspace":
                 try await press("backspace", times: Double(min(entry.undoCount ?? 0, 10000)))
             case "move_back":
@@ -510,7 +524,17 @@ final class Toolbox {
             try await computer.pause(0.15)
         }
         if args["clear_first"] as? Bool == true {
+            // Capture the text being replaced so undo can put it back;
+            // the user's clipboard is restored afterwards.
+            let saved = NSPasteboard.general.string(forType: .string)
             try await computer.press("cmd+a")
+            try await computer.press("cmd+c")
+            try await computer.pause(0.06)
+            capturedFieldText = NSPasteboard.general.string(forType: .string)
+            NSPasteboard.general.clearContents()
+            if let saved {
+                NSPasteboard.general.setString(saved, forType: .string)
+            }
             try await computer.press("backspace")
         }
         guard args["press_enter"] as? Bool == true else {

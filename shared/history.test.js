@@ -15,7 +15,7 @@ test('inverseFor covers clipboard, routine, type, clear, move, trash', () => {
   assert.deepEqual(inverseFor('save_routine', { name: 'x' }, { routineSteps: 'old steps' }),
     { kind: 'routine', name: 'x', steps: 'old steps' });
   assert.deepEqual(inverseFor('type', { text: 'hello', press_enter: true }, {}),
-    { kind: 'backspace', count: 6 });
+    { kind: 'backspace', window: null, count: 6 });
   assert.deepEqual(inverseFor('type', { text: 'new', clear_first: true }, { fieldText: 'was here' }),
     { kind: 'restore_text', text: 'was here' });
   // No capture -> no fake undo.
@@ -25,6 +25,8 @@ test('inverseFor covers clipboard, routine, type, clear, move, trash', () => {
   assert.deepEqual(inverseFor('trash_file', { path: '/a.txt' }, { trashedTo: '/Trash/a.txt' }),
     { kind: 'move_back', from: '/Trash/a.txt', to: '/a.txt' });
   assert.equal(inverseFor('click', { x: 1, y: 2 }, {}), null);
+  // Focus guard: typed-text undo remembers which window it typed into.
+  assert.equal(inverseFor('type', { text: 'hi' }, { window: '12345' }).window, '12345');
 });
 
 test('summaries never leak typed or clipboard text', () => {

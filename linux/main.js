@@ -78,16 +78,22 @@ async function captureBefore(name, a) {
       const all = JSON.parse(fs.readFileSync(file, 'utf8'));
       return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
     }
+    if (name === 'type' && !a.clear_first) {
+      const win = await xdo(['getactivewindow']);
+      return { window: win && !win.startsWith('error:') ? win.trim() : null };
+    }
     if (name === 'type' && a.clear_first) {
       // Read the field we are about to replace: select-all + copy, then put
       // the user's clipboard back. The type tool re-selects before typing.
       const saved = clipboard.readText();
+      const args = [];
       if (a.x != null && a.y != null) {
         const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-        await xdo(clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+        args.push(...clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
       }
-      await xdo(['key', 'ctrl+a']); await sleep(60);
-      await xdo(['key', 'ctrl+c']); await sleep(60);
+      // One xdotool run, not three spawns + JS sleeps (~350ms saved).
+      args.push('key', 'ctrl+a', 'sleep', '0.06', 'key', 'ctrl+c', 'sleep', '0.06');
+      await xdo(args);
       const fieldText = clipboard.readText();
       clipboard.writeText(saved);
       return { fieldText };
@@ -108,6 +114,11 @@ async function performUndo(u) {
       return 'routine restored';
     }
     case 'backspace': {
+      if (u.window) {
+        const win = await xdo(['getactivewindow']);
+        if (win && !win.startsWith('error:') && win.trim() !== u.window)
+          return 'error: focus moved to another window — click back into the field and ask again';
+      }
       const r = await xdo(['key', '--repeat', String(Math.min(10000, u.count)),
         '--delay', '0', 'BackSpace']);
       return r.startsWith('error:') ? r : 'typed text deleted';
