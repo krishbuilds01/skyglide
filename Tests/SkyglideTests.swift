@@ -5306,4 +5306,50 @@ import Testing
             "kal kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever whenever") == nil)
     }
+
+    @Test func cont68RestartedOpenUmOpenNoWaitSkyUmGlide() throws {
+        // Filler between duplicates, phrase said twice, and
+        // correction restarts retry on a miss only.
+        #expect(Instant.deduped("open um open chrome")
+            .contains("open chrome"))
+        #expect(Instant.deduped("scroll down scroll down")
+            .contains("scroll down"))
+        #expect(Instant.deduped("open chrome no wait open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("open um open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll please scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "youtube kholo youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open argocd no wait open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("sorry open argocd")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open argo cd")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open openshift")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("no wait stop"))
+        #expect(Instant.isStop("sorry ruk jao"))
+        // Wake: filler inside the split name still joins.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky um glide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "sky please glide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky um glide is on") == nil)
+        // Schedules restart on a miss only.
+        #expect(Schedules.parse(
+            "har um har somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "kal subah 9 baje kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever no wait") == nil)
+    }
 }

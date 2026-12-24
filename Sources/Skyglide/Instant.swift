@@ -569,6 +569,23 @@ enum Instant {
         "harness": "https://www.harness.io",
         "buildbuddy": "https://www.buildbuddy.io",
         "deepsource": "https://deepsource.com",
+        // Argo CD/Spinnaker/HashiCorp, said plainly.
+        "argocd": "https://argoproj.github.io/cd/",
+        "spinnaker": "https://spinnaker.io",
+        "vault": "https://www.vaultproject.io",
+        "consul": "https://www.consul.io",
+        "pulumi": "https://www.pulumi.com",
+        "vagrant": "https://www.vagrantup.com",
+        "packer": "https://www.packer.io",
+        "nomad": "https://www.nomadproject.io",
+        "rancher": "https://www.rancher.com",
+        "openshift": "https://www.openshift.com",
+        "istio": "https://istio.io",
+        "linkerd": "https://linkerd.io",
+        "envoy": "https://www.envoyproxy.io",
+        "nginx": "https://nginx.org",
+        "fastly": "https://www.fastly.com",
+        "akamai": "https://www.akamai.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -723,6 +740,9 @@ enum Instant {
         "sonar cloud": "https://sonarcloud.io",
         "code magic": "https://codemagic.io",
         "deep source": "https://deepsource.com",
+        "argo cd": "https://argoproj.github.io/cd/",
+        "open shift": "https://www.openshift.com",
+        "hashicorp vault": "https://www.vaultproject.io",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2440,9 +2460,49 @@ enum Instant {
                collapsed[index + 1] != word { continue }
             unstuttered.append(word)
         }
+        // Restarted ASR: filler between duplicates ("open um
+        // open chrome"), the whole phrase said twice ("scroll
+        // down scroll down"), or a correction ("open chrome no
+        // wait open youtube", "sorry open youtube"). Variants
+        // only; a matched command/search is never rewritten.
+        let fillers: Set<String> = ["um", "uh", "erm", "hmm",
+            "please", "matlab", "actually", "basically", "yaar",
+            "zara", "toh", "na", "ji"]
+        var restarted: [String] = []
+        for index in words.indices {
+            // w + filler(s) + w: drop the first try.
+            var next = index + 1
+            while next < words.count, fillers.contains(words[next]),
+                  next - index <= 2 { next += 1 }
+            if next > index + 1, next < words.count,
+               words[next] == words[index] {
+                restarted.append((Array(words[..<index])
+                    + Array(words[next...]))
+                    .joined(separator: " "))
+            }
+        }
+        if words.count >= 4, words.count % 2 == 0 {
+            let half = words.count / 2
+            if Array(words[..<half]) == Array(words[half...]) {
+                restarted.append(words[..<half]
+                    .joined(separator: " "))
+            }
+        }
+        for marker in [["no", "wait"], ["wait", "no"],
+                       ["arre", "nahi"], ["nahi", "nahi"],
+                       ["sorry"], ["oops"]] {
+            for index in words.indices
+            where index + marker.count < words.count
+                && Array(words[index..<(index + marker.count)])
+                    == marker {
+                restarted.append(words[(index + marker.count)...]
+                    .joined(separator: " "))
+            }
+        }
         var tries: [String] = []
         for variant in [collapsed.joined(separator: " "),
                         unstuttered.joined(separator: " ")]
+            + restarted
         where variant != text && !variant.isEmpty
             && !tries.contains(variant) {
             tries.append(variant)

@@ -360,6 +360,17 @@ final class WakeListener {
             // "skye glide" / "skai glide" are the same split.
             if ["sky", "skye", "skai"].contains(squeezed(raw[index])),
                index + 2 < raw.count,
+               ["um", "uh", "erm", "hmm", "please", "yaar", "ji",
+                "toh", "na"].contains(squeezed(raw[index + 1])),
+               ["glide", "glides", "glyde", "light", "guide",
+                "glade", "glaide", "gladdii", "glaadii", "gladii"]
+                .contains(squeezed(raw[index + 2])) {
+                // "hey sky um glide": filler inside the split name.
+                words.append("skyglide"); match.append("skyglide")
+                index += 3
+            } else if ["sky", "skye", "skai"]
+                .contains(squeezed(raw[index])),
+               index + 2 < raw.count,
                ["sky", "skye", "skai"].contains(squeezed(raw[index + 1])),
                ["glide", "glides", "glyde", "light", "guide", "glade",
                 "glaide", "gladdii", "glaadii", "gladii"]
