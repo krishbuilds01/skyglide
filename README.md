@@ -6,7 +6,7 @@
 
 ### Talk. It clicks. For $0.
 
-**The free, hands-free alternative to OpenAI Skydive — for Mac and Windows.**
+**The free, hands-free alternative to OpenAI Skydive — for Mac, Windows and Linux.**
 
 Say **"Hey Skyglide"** and tell your computer what to do. It clicks, types,
 scrolls, drags, opens apps, browses the web, writes on your screen and
@@ -101,6 +101,8 @@ for $0:
 | Wake word | ✅ "Hey Skyglide", hands-free | ❌ |
 | Mac | ✅ Apple Silicon **+ Intel**, macOS 14+ | macOS 26+, paid plan |
 | Windows | ✅ **64-bit + 32-bit** | ✅ paid plan |
+| Linux | ✅ AppImage + deb (preview) | ❌ |
+| Local LLM (offline, typed) | ✅ Ollama / OpenAI-compatible | ❌ |
 | Voice replies + screen text toggles | ✅ independent | Screen text mainly |
 | Canvas annotations, colours | ✅ many at once | ✅ |
 | Guide / teach mode | ✅ | ✅ |
@@ -128,6 +130,7 @@ Pick your file from [Releases](https://github.com/krishbuilds01/skyglide/release
 | Mac, Intel | `Skyglide-<version>-macOS-Intel.dmg` |
 | Windows 64-bit (most PCs) | `Skyglide-Windows-<version>-64bit.exe` |
 | Windows 32-bit | `Skyglide-Windows-<version>-32bit.exe` |
+| Linux x86_64 | `Skyglide-Linux-<version>-x86_64.AppImage` or `.deb` |
 
 **Mac:** drag Skyglide into Applications and open it. Not notarized, so
 first launch: right-click → **Open**, or System Settings → Privacy &
@@ -137,6 +140,22 @@ Recording (one "Allow all" button), paste your free key, done.
 **Windows:** portable EXE, nothing to install. SmartScreen warns because
 there's no paid certificate: **More info → Run anyway**. Paste your free
 key, hit Connect, talk.
+
+**Linux (preview):** AppImage (`chmod +x` then run) or the `.deb`.
+Mouse/keyboard control needs `xdotool` and tiling needs `wmctrl`
+(`sudo apt install xdotool wmctrl`; the deb pulls them in). Best on an
+**X11 session** — on Wayland, xdotool only drives XWayland apps, so native
+Wayland windows won't respond to clicks yet. No wake word on Linux yet;
+use Connect or `Alt+Shift+Space` to type.
+
+**Local LLM hybrid (Linux):** pick the brain in the panel — Gemini Live
+(voice), Local LLM (typed), or Hybrid (talk to Gemini, type for the local
+model). Local talks to [Ollama](https://ollama.com) at
+`http://127.0.0.1:11434` or any OpenAI-compatible server; use a vision
+model like `qwen2.5vl` or `llama3.2-vision` so it can see the screen.
+Nothing is downloaded by Skyglide, and local mode never leaves your
+machine — no key, no quota, works offline. It is slower and dumber than
+Gemini Live; that's the honest trade.
 
 **Free key (1 minute):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 — create a key in a project with **no billing attached**, so it can never
@@ -172,7 +191,7 @@ works as before.
 
 ## Development
 
-Native Swift (Mac) + Electron (Windows), no third-party dependencies on Mac.
+Native Swift (Mac) + Electron (Windows/Linux), no third-party dependencies on Mac.
 
 ```sh
 swift test                    # tests
