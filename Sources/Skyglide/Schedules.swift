@@ -139,7 +139,9 @@ enum Schedules {
         "baeesva": "22", "teeesva": "23", "chaubeesva": "24",
         "pachcheesva": "25", "chhabbeesva": "26", "sattaeesva": "27",
         "atthaeesva": "28", "unteesva": "29", "teesva": "30",
-        "ikteesva": "31"]
+        "ikteesva": "31",
+        // Ven forms, said whole too: terahven din.
+        "dasven": "10", "gyarahven": "11", "barahven": "12", "terahven": "13", "chaudahven": "14", "pandrahven": "15", "solahven": "16", "satrahven": "17", "atharahven": "18", "unneesven": "19", "beesven": "20", "ikkeesven": "21", "baeesven": "22", "teeesven": "23", "chaubeesven": "24", "pachcheesven": "25", "chhabbeesven": "26", "sattaeesven": "27", "atthaeesven": "28", "unteesven": "29", "teesven": "30", "ikteesven": "31"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
@@ -165,7 +167,11 @@ enum Schedules {
         "pratah": "morning", "usha": "morning",
         "madhyahna": "afternoon", "aparahna": "afternoon",
         "sayam": "evening", "saayam": "evening",
-        "nisha": "night"]
+        "nisha": "night",
+        // Fajr/maghrib/isha, said plainly all day.
+        "fajr": "morning", "maghrib": "evening",
+        "isha": "night", "zuhr": "afternoon",
+        "asr": "afternoon"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -188,7 +194,10 @@ enum Schedules {
         "guruwaar", "shukrawaar", "shaniwaar",
         // Itvaar/peer/juma, said plainly all week.
         "itvaar", "itvar", "aitvaar", "peer",
-        "jumeraat", "juma"]
+        "jumeraat", "juma",
+        // Biraspati/shukkar/sanichar, said plainly.
+        "biraspati", "brihaspati", "shukkar",
+        "sanichar", "aitwaar"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -203,7 +212,9 @@ enum Schedules {
         "budhwaar": 4, "guruwaar": 5, "shukrawaar": 6,
         "shaniwaar": 7,
         "itvaar": 1, "itvar": 1, "aitvaar": 1, "peer": 2,
-        "jumeraat": 5, "juma": 6]
+        "jumeraat": 5, "juma": 6,
+        "biraspati": 5, "brihaspati": 5, "shukkar": 6,
+        "sanichar": 7, "aitwaar": 1]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
@@ -633,7 +644,10 @@ enum Schedules {
                                      "atthaeesve": "28th",
                                      "unteesve": "29th",
                                      "teesve": "30th",
-                                     "ikteesve": "31st"][part],
+                                     "ikteesve": "31st",
+                                     // Ven: "mahine ke
+                                     // terahven din".
+                                     "dasven": "10th", "gyarahven": "11th", "barahven": "12th", "terahven": "13th", "chaudahven": "14th", "pandrahven": "15th", "solahven": "16th", "satrahven": "17th", "atharahven": "18th", "unneesven": "19th", "beesven": "20th", "ikkeesven": "21st", "baeesven": "22nd", "teeesven": "23rd", "chaubeesven": "24th", "pachcheesven": "25th", "chhabbeesven": "26th", "sattaeesven": "27th", "atthaeesven": "28th", "unteesven": "29th", "teesven": "30th", "ikteesven": "31st"][part],
                           mapped.last == "monthly",
                           index + 1 < parts.count,
                           parts[index + 1] == "din" {
