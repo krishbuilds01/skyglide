@@ -147,7 +147,14 @@ final class WakeListener {
         // "behna/captain/ustad skyglide" is a call too.
         "behna", "captain", "ustad", "baba", "mataji", "pitaji", "naniji", "chhote", "bade", "behnji", "bhaiji", "didiji", "maaji", "pardada", "pardadi", "parnana", "parnani",
         // "amma/anna/akka/paaji skyglide" is a call too.
-        "amma", "appa", "anna", "akka", "thangai", "thambi", "machan", "machi", "annan", "chechi", "chettan", "bhava", "bhauji", "vahini", "paaji", "veere", "veerji", "gurudev", "swamiji", "maharaj", "panditji", "bhaisaab", "dostji", "mitra", "sakhi", "ladle", "gudiya", "sonu", "monu", "chintu"]
+        "amma", "appa", "anna", "akka", "thangai", "thambi", "machan", "machi", "annan", "chechi", "chettan", "bhava", "bhauji", "vahini", "paaji", "veere", "veerji", "gurudev", "swamiji", "maharaj", "panditji", "bhaisaab", "dostji", "mitra", "sakhi", "ladle", "gudiya", "sonu", "monu", "chintu",
+        // "aai/bhua/veer/praji skyglide" is a call too.
+        "aai", "ajji", "ajja", "ajoba", "aaji", "bhua", "massi", "masad",
+        "fufad", "taya", "tayi", "veer", "bhenji", "praji", "puttar", "jethu",
+        "jethima", "pishi", "dadu", "thamma", "boudi", "mavshi", "atya", "baa",
+        "bapa", "foi", "masa", "masi", "ben", "thangi", "doddamma", "chikkamma",
+        "atte", "mava", "pinni", "babai", "periyamma", "athai", "paati", "thatha",
+        "ammaji", "sardarji"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -166,7 +173,8 @@ final class WakeListener {
         "skyglyidde", "skyglayde",
         "skyglydde", "skyglaydee", "skiglydde",
         "skygliidee", "skyglyiddee",
-        "skyglyidee", "skyglidddee", "skyglaidee"]
+        "skyglyidee", "skyglidddee", "skyglaidee",
+        "skygliidd", "skyglaydd", "skiglidee", "skyglaidd"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -285,7 +293,8 @@ final class WakeListener {
                 "glyid", "glyide", "gliid",
                 "glydd", "glidde", "glydee", "glyidde",
                 "glayde", "glydde", "glaydee", "gliidee",
-                "glyidee", "glidddee", "glaidee"]
+                "glyidee", "glidddee", "glaidee",
+                "gliidd", "glaydd", "glaidd"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
