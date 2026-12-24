@@ -367,6 +367,9 @@ async function toolInner(name, a) {
     case 'open_app': {
       const name = String(a.name || '').trim();
       if (!name) return 'error: no app name given';
+      // Start-Process would happily launch shutdown.exe: not an app.
+      if (/^(shutdown|restart|logoff)(\.exe)?$/i.test(name))
+        return 'error: "' + name + '" is a system power command, not an app — ask the user to do that themselves';
       const alias = { 'google chrome': 'chrome', edge: 'msedge', 'microsoft edge': 'msedge',
         word: 'winword', powerpoint: 'powerpnt', 'file explorer': 'explorer',
         vscode: 'code', 'visual studio code': 'code' }[name.toLowerCase()] || name;
@@ -971,6 +974,9 @@ app.whenReady().then(() => {
         steps = JSON.parse(fs.readFileSync(
           path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8'))[e.name] || '';
       } catch {}
+      // Routine deleted after scheduling: an empty instruction made
+      // the model improvise a task nobody asked for.
+      if (!String(steps).trim()) continue;
       try {
         const { Notification } = require('electron');
         if (Notification.isSupported())

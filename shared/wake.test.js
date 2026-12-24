@@ -19,3 +19,9 @@ test('wake phrase tolerates small-model hearings', () => {
   assert.equal(isWakePhrase('hey sky'), false);
   assert.equal(isWakePhrase('they skyglide'), false);
 });
+
+test('small-model mishearings of the wake phrase', () => {
+  assert.equal(isWakePhrase('hey sky glyde'), true);
+  assert.equal(isWakePhrase('hey skiglide'), true);
+  assert.equal(isWakePhrase('hey skyglides'), false);
+});

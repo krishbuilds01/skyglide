@@ -20,6 +20,7 @@ function clampRegion(r) {
 
 // Region (0-999) -> pixel rect in an image of imgW x imgH.
 function toPixels(region, imgW, imgH) {
+  if (!(imgW > 0) || !(imgH > 0)) return { x: 0, y: 0, width: 1, height: 1 };
   // Clamp inside the image: x=999 used to start the crop at imgW (outside).
   const x = Math.min(imgW - 1, Math.max(0, Math.round(region.x / 999 * imgW)));
   const y = Math.min(imgH - 1, Math.max(0, Math.round(region.y / 999 * imgH)));

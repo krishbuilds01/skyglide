@@ -2,7 +2,7 @@
 // "every weekday at 9, run my morning routine" — stored on-device, checked
 // by a 30 s timer in the app, fired through the same command path as the
 // type box. Specs (local time):
-//   daily 09:00 | weekdays 09:30 | weekly mon 18:00 | every 2h | every 45m
+//   daily 09:00 | weekdays 09:30 | weekends 10:00 | weekly mon 18:00 | every 2h
 //   in 30m | in 2h   (one-shot)
 // Only routines the user already saved can be scheduled, and the usual
 // confirm gate still applies to send/pay/delete steps when they run.
@@ -21,6 +21,8 @@ function parseSpec(spec) {
     m = [m[0], 'daily', m[1], m[2]];
   else if ((m = s.match(/^weekdays? (\d{1,2}):(\d{1,2})$/)))
     m = [m[0], 'weekdays', m[1], m[2]];
+  else if ((m = s.match(/^weekends? (\d{1,2}):(\d{1,2})$/)))
+    m = [m[0], 'weekends', m[1], m[2]];
   if (m) {
     const [h, min] = [+m[2], +m[3]];
     if (h > 23 || min > 59) return null;
@@ -49,6 +51,7 @@ function nextRun(spec, from) {
   for (let i = 0; i < 8; i++) {
     const okDay = p.kind === 'daily' ? true
       : p.kind === 'weekdays' ? (d.getDay() >= 1 && d.getDay() <= 5)
+      : p.kind === 'weekends' ? (d.getDay() === 0 || d.getDay() === 6)
       : d.getDay() === p.day;
     if (okDay && d > from) return d;
     d.setDate(d.getDate() + 1);
@@ -68,9 +71,15 @@ function createSchedules(file) {
   try {
     // Drop corrupt rows on load: a bad nextAt/spec crashed the 30s timer
     // (nextRun null .toISOString) and fired every check until then.
+    // Normalise + dedupe on load: a hand-edited "Morning" row never
+    // matched cancel("morning") and duplicates fired twice.
+    const seen = new Set();
     entries = (JSON.parse(fs.readFileSync(file, 'utf8')).entries || [])
       .filter((e) => e && typeof e.name === 'string' && parseSpec(e.spec) &&
-        Number.isFinite(new Date(e.nextAt).getTime()));
+        Number.isFinite(new Date(e.nextAt).getTime()))
+      .map((e) => ({ ...e, name: e.name.trim().toLowerCase(),
+        spec: String(e.spec).trim().toLowerCase() }))
+      .filter((e) => e.name && !seen.has(e.name) && seen.add(e.name));
   } catch {}
   const save = () => {
     try {
@@ -84,7 +93,7 @@ function createSchedules(file) {
       const parsed = parseSpec(spec);
       if (!String(name || '').trim()) return 'error: schedule needs a routine name';
       if (!parsed) return 'error: schedule format is "daily 09:00", "weekdays 09:30", ' +
-        '"weekly mon 18:00", "every 2h" or "in 30m"';
+        '"weekends 10:00", "weekly mon 18:00", "every 2h" or "in 30m"';
       const entry = {
         name: String(name).trim().toLowerCase(), spec: String(spec).trim().toLowerCase(),
         nextAt: nextRun(parsed, now || new Date()).toISOString(),

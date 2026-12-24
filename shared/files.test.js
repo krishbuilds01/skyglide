@@ -137,3 +137,15 @@ test('utf16 read, symlink-into-itself, trash orphan info kept', () => {
     path.join(trashHome, 'info/t.txt.trashinfo'), 'utf8'), 'OLD');
   fs.rmSync(dir, { recursive: true });
 });
+
+test('home/root protected, find trims + root-file honest, utf16be odd tail', () => {
+  assert.match(files.trash('~'), /refusing to trash/);
+  assert.match(files.move('~', '/tmp/nowhere-x'), /refusing to move/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-files2-'));
+  fs.writeFileSync(path.join(dir, 'u.txt'),
+    Buffer.from([0xfe, 0xff, 0, 72, 0])); // BE "H" + truncated byte
+  assert.equal(files.read(path.join(dir, 'u.txt')), 'H');
+  assert.match(files.find(' u ', dir), /u\.txt/);
+  assert.match(files.find('u', path.join(dir, 'u.txt')), /is a file/);
+  fs.rmSync(dir, { recursive: true });
+});

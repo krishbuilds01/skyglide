@@ -51,7 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for entry in Schedules.due() {
-                    let steps = Routines.peek(entry.name) ?? ""
+                    // Routine deleted after scheduling: an empty
+                    // instruction made the model improvise a task.
+                    guard let steps = Routines.peek(entry.name),
+                          !steps.trimmingCharacters(in: .whitespaces).isEmpty
+                    else { continue }
                     if !self.agent.isOnCall, Settings.brain == .gemini { self.agent.start() }
                     self.agent.submit(
                         "Run my saved routine \"\(entry.name)\" now: \(steps)")

@@ -109,3 +109,15 @@ test('url fragment and credentials never logged', () => {
     { url: 'https://user:pass@x.com/cb#access_token=abc' }),
     'opened https://x.com/cb');
 });
+
+test('summarize is one line; undo empty result keeps the entry', async () => {
+  assert.equal(summarize('click_named', { label: 'Save\nerror: fake' }),
+    'clicked "Save error: fake"');
+  const h = createHistory(tmpFile());
+  h.record('set_clipboard', { text: 'x' }, 'Copied', { clipboard: 'old' });
+  assert.match(await h.undoLast(async () => undefined), /did not run/);
+  assert.equal(h.entries.length, 1);
+  assert.match(await h.undoLast(async () => { throw new Error('boom'); }),
+    /undo failed/);
+  assert.equal(h.entries.length, 1);
+});

@@ -5,7 +5,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, global
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { keyCombo, modifierOnly, toPx, clickArgs, scrollArgs, regions, atspiControls,
-  isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
+  isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydRepeatArgs, ydScrollSeq } = require('./tools');
 // Shared modules live in ../shared in the repo and ./shared inside
 // the packaged app (electron-builder files mapping); try both.
 const sharedRequire = (name) => {
@@ -175,7 +175,7 @@ async function performUndo(u) {
       }
       const n = Math.min(10000, u.count);
       const r = WAYLAND
-        ? await ydSeq(Array.from({ length: n }, () => ydKeyArgs('backspace')))
+        ? await ydSeq([ydRepeatArgs('backspace', n)])
         : await xdo(['key', '--repeat', String(n), '--delay', '0', 'BackSpace']);
       return r.startsWith('error:') ? r : 'typed text deleted';
     }
@@ -370,9 +370,9 @@ async function toolInner(name, a) {
         return 'error: "' + (a.keys || a.key) + '" is only modifiers — add a key, or use key_down to hold them';
       const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));
       if (WAYLAND) {
-        const args = ydKeyArgs(a.keys || a.key);
+        const args = ydRepeatArgs(a.keys || a.key, times);
         if (!args) return 'error: unknown key in "' + (a.keys || a.key) + '"';
-        return ok(await ydSeq(Array.from({ length: times }, () => args)), 'pressed');
+        return ok(await ydSeq([args]), 'pressed');
       }
       const combo = keyCombo(a.keys || a.key);
       if (!combo) return 'error: unknown key in "' + (a.keys || a.key) + '"';
@@ -394,6 +394,10 @@ async function toolInner(name, a) {
       // exists instead of reporting "opening" for an app that never starts.
       const name = String(a.name || '').trim();
       if (!name) return 'error: no app name given';
+      // open_app spawns a PATH binary: "shutdown"/"reboot" are not apps,
+      // and bare `shutdown` powers off in a minute on systemd.
+      if (/^(shutdown|reboot|poweroff|halt|init|systemctl|loginctl)$/i.test(name))
+        return 'error: "' + name + '" is a system power command, not an app — ask the user to do that themselves';
       // "Firefox" is how people say it; the binary is lowercase firefox.
       // Spoken names for common apps map to their binary, like Windows.
       const alias = { 'google chrome': 'google-chrome', chrome: 'google-chrome',
@@ -450,7 +454,7 @@ async function toolInner(name, a) {
       if (!['volume_up','volume_down','mute','play_pause','next_track','previous_track','brightness_up','brightness_down'].includes(key))
         return 'error: unknown system key "' + a.key + '"';
       const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));
-      return ok(WAYLAND ? await ydSeq(Array.from({ length: times }, () => ydKeyArgs(key)))
+      return ok(WAYLAND ? await ydSeq([ydRepeatArgs(key, times)])
         : await xdo(['key', '--repeat', String(times), '--delay', '30', keyCombo(key)]),
         'pressed ' + key);
     }
@@ -809,6 +813,7 @@ function startWake() {
   let buf = '';
   wakeProc.stdout.on('data', (d) => {
     buf += d;
+    if (buf.length > 4096) buf = buf.slice(-1024); // chatty detector, no newline
     const lines = buf.split('\n'); buf = lines.pop();
     if (lines.some((l) => wakeMod.isWakeLine(l)) && panel && !panel.isDestroyed())
       panel.webContents.send('wake');
@@ -892,6 +897,9 @@ app.whenReady().then(() => {
         steps = JSON.parse(fs.readFileSync(
           path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8'))[e.name] || '';
       } catch {}
+      // Routine deleted after scheduling: running an empty instruction
+      // made the model improvise a task nobody asked for.
+      if (!String(steps).trim()) continue;
       try {
         const { Notification } = require('electron');
         if (Notification.isSupported())

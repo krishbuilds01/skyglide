@@ -5,7 +5,7 @@ import Foundation
 /// checked by a 30 s timer in the app, fired through the same submit
 /// path as the type box. Only saved routines can be scheduled, and the
 /// confirm gate still applies to send/pay/delete steps when they run.
-/// Specs (local time): daily 09:00 | weekdays 09:30 |
+/// Specs (local time): daily 09:00 | weekdays 09:30 | weekends 10:00 |
 /// weekly mon 18:00 | every 2h | every 45m | in 30m (one-shot)
 enum Schedules {
     struct Entry: Codable {
@@ -25,7 +25,16 @@ enum Schedules {
         guard let data = try? Data(contentsOf: file),
               let store = try? JSONDecoder().decode(Store.self, from: data)
         else { return [] }
-        return store.entries
+        // Normalise + dedupe: a hand-edited "Morning" row never matched
+        // cancel("morning") and duplicates fired twice (JS parity).
+        var seen = Set<String>()
+        return store.entries.compactMap { entry in
+            var e = entry
+            e.name = e.name.trimmingCharacters(in: .whitespaces).lowercased()
+            e.spec = e.spec.trimmingCharacters(in: .whitespaces).lowercased()
+            guard !e.name.isEmpty, seen.insert(e.name).inserted else { return nil }
+            return e
+        }
     }
 
     private static func save(_ entries: [Entry]) {
@@ -39,6 +48,7 @@ enum Schedules {
     enum Spec {
         case daily(hour: Int, minute: Int)
         case weekdays(hour: Int, minute: Int)
+        case weekends(hour: Int, minute: Int)
         case weekly(day: Int, hour: Int, minute: Int)
         case every(seconds: TimeInterval)
         case once(seconds: TimeInterval)
@@ -55,10 +65,12 @@ enum Schedules {
             return (hour, minute)
         }
         switch parts.count {
-        case 2 where parts[0] == "daily" || parts[0] == "weekdays" || parts[0] == "weekday":
+        case 2 where parts[0] == "daily" || parts[0] == "weekdays" || parts[0] == "weekday"
+            || parts[0] == "weekends" || parts[0] == "weekend":
             guard let (hour, minute) = time(parts[1]) else { return nil }
-            return parts[0] == "daily"
-                ? .daily(hour: hour, minute: minute)
+            if parts[0] == "daily" { return .daily(hour: hour, minute: minute) }
+            return parts[0].hasPrefix("weekend")
+                ? .weekends(hour: hour, minute: minute)
                 : .weekdays(hour: hour, minute: minute)
         case 3 where parts[0] == "every" && parts[1] == "day":
             guard let (hour, minute) = time(parts[2]) else { return nil }
@@ -74,8 +86,10 @@ enum Schedules {
             return .weekly(day: day, hour: hour, minute: minute)
         case 2 where parts[0] == "every" || parts[0] == "in":
             let value = parts[1]
+            // Cap before multiplying: a huge amount overflowed Int and
+            // trapped the app instead of returning nil (JS caps digits).
             guard let unit = value.last, unit == "m" || unit == "h",
-                  let amount = Int(value.dropLast()), amount > 0
+                  let amount = Int(value.dropLast()), amount > 0, amount <= 10080
             else { return nil }
             let seconds = TimeInterval(amount * (unit == "h" ? 3600 : 60))
             guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
@@ -92,6 +106,7 @@ enum Schedules {
             return from.addingTimeInterval(seconds)
         case .daily(let hour, let minute),
              .weekdays(let hour, let minute),
+             .weekends(let hour, let minute),
              .weekly(_, let hour, let minute):
             let calendar = Calendar.current
             var day = calendar.startOfDay(for: from)
@@ -101,6 +116,7 @@ enum Schedules {
                 switch spec {
                 case .daily: okDay = true
                 case .weekdays: okDay = weekday >= 2 && weekday <= 6
+                case .weekends: okDay = weekday == 1 || weekday == 7
                 case .weekly(let wanted, _, _): okDay = weekday == wanted
                 default: okDay = false
                 }
@@ -133,7 +149,7 @@ enum Schedules {
         }
         guard let parsed = parse(spec), let next = nextRun(parsed, after: now) else {
             return "error: schedule format is \"daily 09:00\", \"weekdays 09:30\", " +
-                "\"weekly mon 18:00\", \"every 2h\" or \"in 30m\""
+                "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\" or \"in 30m\""
         }
         let entry = Entry(name: name.trimmingCharacters(in: .whitespaces).lowercased(),
                           spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),

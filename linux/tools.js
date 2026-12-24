@@ -43,14 +43,15 @@ function toPx(v, offset, size) {
 // 4/5 wheel up/down, 6/7 wheel left/right.
 function clickArgs(x, y, button, clicks) {
   const args = ['mousemove', String(x), String(y)];
-  for (let i = 0; i < clicks; i++) args.push('click', String(button));
+  const n = Math.min(3, Math.max(1, Math.round(clicks) || 1));
+  for (let i = 0; i < n; i++) args.push('click', String(button));
   return args;
 }
 
 function scrollArgs(x, y, direction, amount) {
   const btn = { up: 4, down: 5, left: 6, right: 7 }[direction] || 5;
   // amount is points (~500 = half a screen); one wheel notch is ~40 points.
-  const notches = Math.max(1, Math.min(50, Math.round((amount || 500) / 40)));
+  const notches = Math.max(1, Math.min(50, Math.round((amount > 0 ? amount : 500) / 40)));
   return ['mousemove', String(x), String(y), 'click', '--repeat', String(notches), '--delay', '10', String(btn)];
 }
 
@@ -72,19 +73,31 @@ function regions(layout, wa) {
 // Parse one local-model reply into {say, tools, done}. Models wrap JSON in
 // prose or code fences; take the outermost {...} and validate tool shapes.
 function parseLocalReply(text) {
-  // Prose may contain braces before/after the JSON; try each '{' as the
-  // start until one parses as an object with say/tools/done.
-  // Cap the brace scan: it is quadratic on long prose with many braces.
+  // Prose may contain braces before/after the JSON. Balanced-brace scan
+  // (string-aware) from each '{': the old try-every-{start,end} pair was
+  // quadratic — 2000 braces froze the panel >30 s on a looping model.
   const str = String(text || '').slice(0, 65536);
   let j = null;
-  for (let start = str.indexOf('{'); start >= 0 && !j; start = str.indexOf('{', start + 1)) {
-    for (let end = str.lastIndexOf('}'); end > start; end = str.lastIndexOf('}', end - 1)) {
-      try {
-        const cand = JSON.parse(str.slice(start, end + 1));
-        if (cand && typeof cand === 'object' &&
-            ('tools' in cand || 'say' in cand || 'done' in cand)) { j = cand; break; }
-      } catch {}
+  for (let start = str.indexOf('{'), tries = 0;
+       start >= 0 && !j && tries < 24;
+       start = str.indexOf('{', start + 1), tries++) {
+    let depth = 0, inStr = false, esc = false, end = -1;
+    for (let i = start; i < str.length; i++) {
+      const c = str[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { end = i; break; }
     }
+    if (end < 0) continue;
+    try {
+      const cand = JSON.parse(str.slice(start, end + 1));
+      if (cand && typeof cand === 'object' && !Array.isArray(cand) &&
+          ('tools' in cand || 'say' in cand || 'done' in cand)) j = cand;
+    } catch {}
   }
   if (!j) return null;
   // Cap the batch: a looping model returning 500 tools would run them all.
@@ -94,7 +107,7 @@ function parseLocalReply(text) {
       args: (t.args && typeof t.args === 'object' && !Array.isArray(t.args)) ? t.args : {} })) : [];
   // done:"false" is truthy in JS and ended tasks the model meant to
   // continue; only a real true (or the string "true") is done.
-  return { say: typeof j.say === 'string' ? j.say.trim() : '', tools,
+  return { say: typeof j.say === 'string' ? j.say.trim().slice(0, 1000) : '', tools,
     done: j.done === true || j.done === 'true' };
 }
 
@@ -108,11 +121,12 @@ function atspiControls(list, bounds) {
     if (!label || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
     const x = Math.round((c.x - bounds.x) / bounds.width * 999);
     const y = Math.round((c.y - bounds.y) / bounds.height * 999);
-    if (x < 0 || x > 999 || y < 0 || y > 999) continue;
+    // NaN (zero-size bounds) passed both range checks and won clicks.
+    if (!(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
     const key = label.toLowerCase() + '@' + x + ',' + y;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ label, role: String(c.role || ''), x, y });
+    out.push({ label: label.slice(0, 80), role: String(c.role || '').slice(0, 30), x, y });
     if (out.length >= 60) break;
   }
   return out;
@@ -163,6 +177,15 @@ function ydHoldArgs(keys, down) {
   const codes = names.map((k) => EVDEV[k]);
   return ['key', ...(down ? codes : codes.reverse()).map((c) => c + (down ? ':1' : ':0'))];
 }
+// Repeat a key N times in ONE ydotool spawn: hotkey times / system_key /
+// undo-backspace used to spawn ydotool per press (10000 for a long undo).
+function ydRepeatArgs(keys, times) {
+  const once = ydKeyArgs(keys);
+  if (!once) return null;
+  const n = Math.min(10000, Math.max(1, Math.round(times) || 1));
+  const codes = once.slice(1);
+  return ['key', ...Array.from({ length: n }, () => codes).flat()];
+}
 // Scroll has no reliable ydotool wheel unit across versions; page keys
 // are predictable. amount ~500 points = one page.
 function ydScrollSeq(direction, amount) {
@@ -193,4 +216,4 @@ function modifierOnly(keys) {
 }
 
 module.exports = { KEY, keyCombo, modifierOnly, isOllama, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
-  atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq };
+  atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydRepeatArgs, ydScrollSeq };

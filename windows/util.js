@@ -4,19 +4,31 @@
 // Parse one local-model reply into {say, tools, done}. Models wrap JSON in
 // prose or code fences; take the outermost {...} and validate tool shapes.
 function parseLocalReply(text) {
-  // Prose may contain braces before/after the JSON; try each '{' as the
-  // start until one parses as an object with say/tools/done.
-  // Cap the brace scan: it is quadratic on long prose with many braces.
+  // Prose may contain braces before/after the JSON. Balanced-brace scan
+  // (string-aware) from each '{': the old try-every-{start,end} pair was
+  // quadratic — 2000 braces froze the panel >30 s on a looping model.
   const str = String(text || '').slice(0, 65536);
   let j = null;
-  for (let start = str.indexOf('{'); start >= 0 && !j; start = str.indexOf('{', start + 1)) {
-    for (let end = str.lastIndexOf('}'); end > start; end = str.lastIndexOf('}', end - 1)) {
-      try {
-        const cand = JSON.parse(str.slice(start, end + 1));
-        if (cand && typeof cand === 'object' &&
-            ('tools' in cand || 'say' in cand || 'done' in cand)) { j = cand; break; }
-      } catch {}
+  for (let start = str.indexOf('{'), tries = 0;
+       start >= 0 && !j && tries < 24;
+       start = str.indexOf('{', start + 1), tries++) {
+    let depth = 0, inStr = false, esc = false, end = -1;
+    for (let i = start; i < str.length; i++) {
+      const c = str[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { end = i; break; }
     }
+    if (end < 0) continue;
+    try {
+      const cand = JSON.parse(str.slice(start, end + 1));
+      if (cand && typeof cand === 'object' && !Array.isArray(cand) &&
+          ('tools' in cand || 'say' in cand || 'done' in cand)) j = cand;
+    } catch {}
   }
   if (!j) return null;
   // Cap the batch: a looping model returning 500 tools would run them all.
@@ -26,7 +38,7 @@ function parseLocalReply(text) {
       args: (t.args && typeof t.args === 'object' && !Array.isArray(t.args)) ? t.args : {} })) : [];
   // done:"false" is truthy in JS and ended tasks the model meant to
   // continue; only a real true (or the string "true") is done.
-  return { say: typeof j.say === 'string' ? j.say.trim() : '', tools,
+  return { say: typeof j.say === 'string' ? j.say.trim().slice(0, 1000) : '', tools,
     done: j.done === true || j.done === 'true' };
 }
 

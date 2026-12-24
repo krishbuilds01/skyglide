@@ -44,6 +44,7 @@ function createSpeech(opts = {}) {
 // Float32 mic samples -> 16-bit PCM wav bytes (what /transcribe expects).
 // Pure so tests can pin the header; the panel base64s the result.
 function encodeWav(samples, sampleRate = 16000) {
+  if (!(sampleRate > 0)) sampleRate = 16000; // 0/NaN wrote a junk header
   const n = samples.length, out = new Uint8Array(44 + n * 2), v = new DataView(out.buffer);
   const str = (off, s) => { for (let i = 0; i < s.length; i++) out[off + i] = s.charCodeAt(i); };
   str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt ');
@@ -52,7 +53,7 @@ function encodeWav(samples, sampleRate = 16000) {
   v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data');
   v.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++)
-    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32767, true);
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i] || 0)) * 32767, true);
   return out;
 }
 module.exports = { createSpeech, encodeWav };

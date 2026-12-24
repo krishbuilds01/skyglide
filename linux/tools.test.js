@@ -128,3 +128,21 @@ test('parseLocalReply done:"false" continues, name normalised', () => {
   assert.equal(r.say, 'hi');
   assert.equal(r.tools[0].name, 'click');
 });
+
+test('parseLocalReply brace flood does not hang, prose braces skipped', () => {
+  const t0 = Date.now();
+  assert.equal(parseLocalReply('{'.repeat(5000) + 'x' + '}'.repeat(5000)), null);
+  assert.ok(Date.now() - t0 < 2000, 'balanced scan, not quadratic pairs');
+  const r = parseLocalReply('note {see docs} {"say":"a } b","done":true} tail {x}');
+  assert.equal(r.say, 'a } b');
+  assert.equal(r.done, true);
+});
+
+test('atspiControls zero bounds yields no NaN control; ydRepeatArgs one argv', () => {
+  assert.deepEqual(atspiControls([{ label: 'A', x: 0, y: 0 }],
+    { x: 0, y: 0, width: 0, height: 0 }), []);
+  const { ydRepeatArgs } = require('./tools');
+  assert.equal(ydRepeatArgs('backspace', 3).length, 1 + 3 * 2);
+  assert.equal(ydRepeatArgs('banana', 3), null);
+  assert.deepEqual(clickArgs(1, 2, 1, NaN), ['mousemove', '1', '2', 'click', '1']);
+});

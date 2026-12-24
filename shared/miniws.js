@@ -10,8 +10,23 @@ class MiniWS {
     const u = new URL(url);
     this.sock = net.connect(Number(u.port) || 80, u.hostname);
     this.buf = Buffer.alloc(0); this.frag = [];
-    this.sock.on('error', () => { this.readyState = 3; this.onerror && this.onerror(); });
-    this.sock.on('close', () => { this.readyState = 3; this.onclose && this.onclose(); });
+    // Handshake deadline: a dead port that accepts but never answers
+    // left every later CDP call queued on a socket stuck connecting.
+    this.deadline = setTimeout(() => {
+      if (this.readyState === 0) { this.onerror && this.onerror(); this.sock.destroy(); }
+    }, 5000);
+    this.sock.on('error', () => {
+      clearTimeout(this.deadline);
+      if (this.readyState !== 3) { this.readyState = 3; this.onerror && this.onerror(); }
+    });
+    this.sock.on('close', () => {
+      clearTimeout(this.deadline);
+      // onclose once: error+close (and a close frame) used to fire it 2-3x.
+      if (!this.closedFired) {
+        this.closedFired = true; this.readyState = 3;
+        this.onclose && this.onclose();
+      }
+    });
     this.sock.on('connect', () => {
       const key = crypto.randomBytes(16).toString('base64');
       this.sock.write('GET ' + u.pathname + u.search + ' HTTP/1.1\r\nHost: ' + u.host +
@@ -23,9 +38,12 @@ class MiniWS {
       if (this.readyState === 0) {
         const end = this.buf.indexOf('\r\n\r\n');
         if (end < 0) return;
-        if (!this.buf.subarray(0, end).includes('101')) {
+        // Status line must be 101: "101" anywhere in the headers let a
+        // 404 with a stray header value through as a live socket.
+        if (!/^HTTP\/1\.[01] 101\b/.test(this.buf.subarray(0, end).toString())) {
           this.readyState = 3; this.onerror && this.onerror(); return this.sock.destroy();
         }
+        clearTimeout(this.deadline);
         this.buf = this.buf.subarray(end + 4);
         this.readyState = 1; this.onopen && this.onopen();
       }
@@ -44,6 +62,10 @@ class MiniWS {
       }
       const masked = this.buf[1] & 0x80;
       if (masked) off += 4;
+      if (len > 32 * 1024 * 1024) { // a bogus length buffered forever
+        this.readyState = 3; this.onerror && this.onerror();
+        return this.sock.destroy();
+      }
       if (this.buf.length < off + len) return;
       let payload = this.buf.subarray(off, off + len);
       if (masked) {
@@ -73,6 +95,14 @@ class MiniWS {
     this.sock.write(Buffer.concat([head, mask, masked]));
   }
   send(text) { if (this.readyState === 1) this.frame(0x81, Buffer.from(text)); }
-  close() { try { this.frame(0x88, Buffer.alloc(0)); this.sock.end(); } catch {} this.readyState = 3; }
+  close() {
+    // No close frame before the handshake: it corrupted the HTTP upgrade.
+    try {
+      if (this.readyState === 1) this.frame(0x88, Buffer.alloc(0));
+      this.sock.end();
+    } catch {}
+    clearTimeout(this.deadline);
+    this.readyState = 3;
+  }
 }
 module.exports = { MiniWS };

@@ -46,9 +46,13 @@ function list(dir) {
 
 function find(name, dir) {
   const root = expand(dir || '~');
-  const needle = String(name || '').toLowerCase();
+  const needle = String(name || '').trim().toLowerCase();
   if (!needle) return 'error: find needs a name';
   if (!exists(root)) return 'error: no such folder ' + root;
+  try {
+    if (!fs.statSync(root).isDirectory())
+      return 'error: ' + root + ' is a file, not a folder — read_file it';
+  } catch { return 'error: no such folder ' + root; }
   const hits = [];
   let seen = 0, capped = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
@@ -85,11 +89,19 @@ function find(name, dir) {
     : `Nothing matching "${name}" under ${root}`) + note;
 }
 
+// The home folder / filesystem root are never a move or trash target:
+// "trash ~" from a misheard command would take the user's whole life.
+const isProtected = (p) => {
+  const abs = path.resolve(p);
+  return abs === path.parse(abs).root || abs === path.resolve(os.homedir());
+};
+
 function move(from, to) {
   const src = expand(from);
   let dest = expand(to);
   if (!src || !dest) return 'error: move needs from and to';
   if (!exists(src)) return 'error: no such file ' + src;
+  if (isProtected(src)) return 'error: refusing to move your home folder or the filesystem root';
   if (!fs.existsSync(path.dirname(path.resolve(dest))))
     return 'error: destination folder does not exist: ' + path.dirname(dest);
   try {
@@ -116,7 +128,12 @@ function move(from, to) {
     try {
       fs.cpSync(src, dest, { recursive: true, errorOnExist: true });
       fs.rmSync(src, { recursive: true });
-    } catch (e2) { return 'error: ' + e2.message; }
+    } catch (e2) {
+      // A half-copied destination blocked every retry with "already
+      // exists"; it is ours (errorOnExist), so clean it up.
+      try { fs.rmSync(dest, { recursive: true, force: true }); } catch {}
+      return 'error: ' + e2.message;
+    }
   }
   return 'Moved to ' + dest;
 }
@@ -140,6 +157,7 @@ function trash(file, trashHome) {
   if (!expand(file)) return 'error: trash needs a path';
   const src = path.resolve(expand(file));
   if (!exists(src)) return 'error: no such file ' + src;
+  if (isProtected(src)) return 'error: refusing to trash your home folder or the filesystem root';
   const home = trashHome || path.join(os.homedir(), '.local', 'share', 'Trash');
   const filesDir = path.join(home, 'files');
   const infoDir = path.join(home, 'info');
@@ -155,9 +173,14 @@ function trash(file, trashHome) {
       dest = path.join(filesDir,
         path.basename(src, ext) + ' ' + i + ext);
     }
+    // DeletionDate is local time in the freedesktop spec; UTC read back
+    // hours off in the desktop Trash UI (IST: 5.5 h wrong).
+    const now = new Date(), p2 = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}` +
+      `T${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`;
     fs.writeFileSync(path.join(infoDir, path.basename(dest) + '.trashinfo'),
       '[Trash Info]\nPath=' + src.split('/').map(encodeURIComponent).join('/') + '\n' +
-      'DeletionDate=' + new Date().toISOString().slice(0, 19) + '\n');
+      'DeletionDate=' + stamp + '\n');
     const moved = move(src, dest);
     if (moved.startsWith('error:')) {
       try { fs.rmSync(path.join(infoDir, path.basename(dest) + '.trashinfo')); } catch {}
@@ -171,8 +194,13 @@ function read(file) {
   const target = expand(file);
   if (!target) return 'error: read_file needs a path';
   try {
-    if (fs.statSync(target).isDirectory())
+    const st = fs.statSync(target);
+    if (st.isDirectory())
       return 'error: ' + target + ' is a folder — list_files it';
+    // A FIFO/device blocks openSync forever (named pipe with no writer
+    // froze the whole app); only regular files are readable text.
+    if (!st.isFile())
+      return 'error: ' + target + ' is not a regular file, cannot read it';
     // Read only the head: a 2GB file used to be loaded whole to slice 8k.
     const fd = fs.openSync(target, 'r');
     const buf = Buffer.alloc(32000);
@@ -185,7 +213,9 @@ function read(file) {
     if (head[0] === 0xff && head[1] === 0xfe)
       return head.subarray(2).toString('utf16le').slice(0, 8000) || '(empty file)';
     if (head[0] === 0xfe && head[1] === 0xff) {
-      const swapped = Buffer.from(head.subarray(2));
+      // Odd tail byte (truncated write): swap16 throws on odd length.
+      const body = head.subarray(2, 2 + ((head.length - 2) & ~1));
+      const swapped = Buffer.from(body);
       swapped.swap16();
       return swapped.toString('utf16le').slice(0, 8000) || '(empty file)';
     }

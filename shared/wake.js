@@ -18,6 +18,6 @@ const isWakeLine = (line) => String(line ?? '').trim().toUpperCase() === 'WAKE';
 function isWakePhrase(text) {
   const t = String(text ?? '').toLowerCase().replace(/[^a-z ]+/g, ' ')
     .replace(/\s+/g, ' ').trim();
-  return /(^| )hey sky ?glide( |$)/.test(t);
+  return /(^| )hey (sky ?glide|sky ?glyde|skiglide)( |$)/.test(t);
 }
 module.exports = { isWakeLine, isWakePhrase };

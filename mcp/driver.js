@@ -185,8 +185,10 @@ function macDriver() {
   }
   async function screenshot() {
     const file = shotFile('.png');
-    if (await run('screencapture', ['-x', file]) === null)
+    if (await run('screencapture', ['-x', file]) === null) {
+      fs.rmSync(path.dirname(file), { recursive: true, force: true });
       throw new Error('screencapture failed — allow Screen Recording for the app running this server');
+    }
     const data = fs.readFileSync(file).toString('base64');
     fs.rmSync(path.dirname(file), { recursive: true, force: true });
     return { data, mimeType: 'image/png' };
@@ -290,8 +292,10 @@ function windowsDriver() {
       $g=[System.Drawing.Graphics]::FromImage($bmp);
       $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);
       $bmp.Save('${file.replace(/'/g, "''")}'); $g.Dispose(); $bmp.Dispose()`;
-    if (await ps(script) === null || !fs.existsSync(file))
+    if (await ps(script) === null || !fs.existsSync(file)) {
+      fs.rmSync(path.dirname(file), { recursive: true, force: true });
       throw new Error('screenshot failed via PowerShell');
+    }
     const data = fs.readFileSync(file).toString('base64');
     fs.rmSync(path.dirname(file), { recursive: true, force: true });
     return { data, mimeType: 'image/png' };
@@ -321,7 +325,7 @@ function windowsDriver() {
     async scroll(x, y, direction, amount) {
       const horiz = direction === 'left' || direction === 'right';
       const sign = direction === 'up' || direction === 'right' ? 1 : -1;
-      const delta = sign * Math.min(5000, Math.max(20, amount || 500));
+      const delta = sign * Math.round(Math.min(5000, Math.max(20, amount || 500)));
       const script = mouse + `
         $w=[M]::GetSystemMetrics(0); $h=[M]::GetSystemMetrics(1);
         [M]::SetCursorPos([int](${clamp999(x)}/999*($w-1)),[int](${clamp999(y)}/999*($h-1)));

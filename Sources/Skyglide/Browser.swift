@@ -126,7 +126,8 @@ enum Browser {
         }
         let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
         // A local dev server is http: https://localhost:3000 fails TLS.
-        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|\\[::1\\])([:/?#]|$)",
+        // LAN/mDNS hosts too (router/NAS), shared/perf.js parity.
+        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+|0\\.0\\.0\\.0|\\[::1\\]|[a-z0-9-]+\\.local)([:/?#]|$)",
                                options: [.regularExpression, .caseInsensitive]) != nil
         let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
             ? trimmed : (local ? "http://" : "https://") + bare

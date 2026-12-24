@@ -214,6 +214,17 @@ async function cdpBench() {
   row('list_files 2000-entry folder', ms(statAll) + 'ms stat-all',
     ms(performance.now() - lt) + 'ms stat-shown-only', '');
   fs.rmSync(big, { recursive: true, force: true });
+  // Local-model reply with a brace flood: quadratic pair scan froze the
+  // panel >30 s; balanced scan returns null immediately.
+  const { parseLocalReply } = require('../linux/tools');
+  lt = performance.now();
+  parseLocalReply('{'.repeat(5000) + 'x' + '}'.repeat(5000));
+  row('local reply 5000-brace flood', '>30s freeze (quadratic)',
+    ms(performance.now() - lt) + 'ms balanced scan', '');
+  row('navigate LAN router 192.168.1.1', 'https (TLS fail)',
+    perf.webUrl('192.168.1.1') ? 'http, opens' : 'rejected', '');
+  row('schedule weekends 10:00', 'rejected',
+    require('../shared/schedule').parseSpec('weekends 10:00') ? 'Saturday 10:00' : 'rejected', '');
 }
 
 function guiBenches() {

@@ -565,6 +565,9 @@ import Testing
         #expect(Schedules.parse("weekly monday 18:00") != nil)
         #expect(Schedules.parse("every day 09:00") != nil)
         #expect(Schedules.parse("weekly funday 09:00") == nil)
+        #expect(Schedules.parse("every 999999999h") == nil) // overflow guard
+        let weekends = Schedules.nextRun(Schedules.parse("weekends 10:00")!, after: thu8)!
+        #expect(calendar.component(.weekday, from: weekends) == 7) // Saturday
         let daily = Schedules.nextRun(Schedules.parse("daily 09:00")!, after: thu8)!
         #expect(calendar.component(.day, from: daily) == 24)
         let weekdays = Schedules.nextRun(Schedules.parse("weekdays 09:00")!, after: fri10)!

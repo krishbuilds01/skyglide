@@ -30,21 +30,35 @@ enum LocalBrain {
     /// Parse one reply into say/tools/done. Models wrap JSON in prose or
     /// code fences; take the outermost {...} and validate tool shapes.
     static func parse(_ text: String) -> Reply? {
-        // Prose may contain braces before/after the JSON; try each '{'
-        // until one parses with say/tools/done (Linux/Windows parity).
+        // Balanced-brace scan (string-aware) from each '{': trying every
+        // {start,end} pair was quadratic and froze on brace-heavy prose
+        // (Linux/Windows parity, same 64k cap).
+        let chars = Array(text.prefix(65536))
         var object: [String: Any]?
-        var start = text.firstIndex(of: "{")
-        while let s = start, object == nil {
-            var end = text.lastIndex(of: "}")
-            while let e = end, s < e, object == nil {
-                if let cand = try? JSONSerialization.jsonObject(
-                    with: Data(text[s...e].utf8)) as? [String: Any],
-                   cand["tools"] != nil || cand["say"] != nil || cand["done"] != nil {
-                    object = cand
+        var tries = 0
+        for start in chars.indices where chars[start] == "{" && object == nil {
+            tries += 1
+            if tries > 24 { break }
+            var depth = 0, inString = false, escaped = false, end = -1
+            for i in start..<chars.count {
+                let c = chars[i]
+                if inString {
+                    if escaped { escaped = false }
+                    else if c == "\\" { escaped = true }
+                    else if c == "\"" { inString = false }
+                } else if c == "\"" { inString = true }
+                else if c == "{" { depth += 1 }
+                else if c == "}" {
+                    depth -= 1
+                    if depth == 0 { end = i; break }
                 }
-                end = text[..<e].lastIndex(of: "}")
             }
-            start = text[text.index(after: s)...].firstIndex(of: "{")
+            guard end >= 0,
+                  let cand = try? JSONSerialization.jsonObject(
+                    with: Data(String(chars[start...end]).utf8)) as? [String: Any],
+                  cand["tools"] != nil || cand["say"] != nil || cand["done"] != nil
+            else { continue }
+            object = cand
         }
         guard let object else { return nil }
         // Cap the batch: a looping model returning 500 tools would run them all.
@@ -56,8 +70,13 @@ enum LocalBrain {
             return ToolCall(id: UUID().uuidString, name: name,
                             args: tool["args"] as? [String: Any] ?? [:])
         }.prefix(20))
-        return Reply(say: object["say"] as? String ?? "", tools: tools,
-                     done: object["done"] as? Bool ?? false)
+        // done:"true" from small models means done; done:"false" must not
+        // end the task (JS parity). Say is capped like JS.
+        let say = (object["say"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Reply(say: String(say.prefix(1000)), tools: tools,
+                     done: (object["done"] as? Bool ?? false)
+                        || (object["done"] as? String) == "true")
     }
 
     @MainActor static var prompt: String {

@@ -57,6 +57,7 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
 // Control list the model reads: drop junk, dedupe near-identical entries,
 // reading order (top-to-bottom, left-to-right), capped so it stays cheap.
 function cleanControls(list, cap = 80) {
+  if (!(cap > 0)) return [];
   const out = [], byLabel = new Map(); // dedupe checks only same-label bucket
   for (const c of list || []) {
     const label = String(c?.label ?? '').trim().slice(0, 80);
@@ -90,12 +91,17 @@ function mergeIcons(controls, icons) {
   return out;
 }
 
+// Sorted + coords rounded to a 4-unit grid: the same controls in a
+// different order, or jittered 1-2 units by the a11y tree, are the same
+// screen — resending the picture for that was a wasted model turn.
 const fingerprint = (list) =>
-  (list || []).map((c) => norm(c.label) + '@' + c.x + ',' + c.y).join(';');
+  (list || []).map((c) => norm(c.label) + '@' +
+    Math.round(c.x / 4) + ',' + Math.round(c.y / 4)).sort().join(';');
 
 // Diff grid sized to the screen's aspect (a fixed 48x30 squashes ultrawide
 // and portrait), ~1440 cells either way.
 function gridFor(w, h) {
+  if (!(w > 0) || !(h > 0)) return { cols: 48, rows: 30 };
   const cols = Math.max(16, Math.min(72, Math.round(Math.sqrt(1440 * w / Math.max(1, h)))));
   return { cols, rows: Math.max(10, Math.round(1440 / cols)) };
 }
@@ -105,7 +111,7 @@ function gridFor(w, h) {
 // bottom edges), or unchanged when only a cell or two flickered (clock,
 // cursor blink) so the caller can skip sending another picture.
 function diffBitmap(prev, cur, cols, rows, { threshold = 24, pad = 3 } = {}) {
-  if (!prev || !cur || prev.length !== cur.length)
+  if (!prev || !cur || prev.length !== cur.length || cur.length < cols * rows * 4)
     return { changed: 1, frac: 1, crop: null, unchanged: false };
   let minX = cols, minY = rows, maxX = -1, maxY = -1, changed = 0;
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
@@ -225,18 +231,20 @@ function retryHint(name, outcome) {
 // CDP target list cache: /json/list was fetched on every browser tool call.
 // Cache a few seconds, invalidate on error so a restarted Chrome is found.
 function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
-  let at = -1e9, value = null, inflight = null, gen = 0;
+  let at = -1e9, value = null, inflight = null, inflightGen = -1, gen = 0;
   return {
     async get() {
       if (value && now() - at < ttl) return value;
       // Concurrent callers share one /json/list fetch, not one each.
-      if (!inflight) {
+      if (!inflight || inflightGen !== gen) {
+        // Invalidate during a fetch (Chrome restarted): the stale list
+        // must neither repopulate the cache nor be served to a caller
+        // who arrived after the invalidate — they get a fresh fetch.
         const mine = gen;
+        inflightGen = mine;
         inflight = fetchList()
-          // Invalidate during a fetch (Chrome restarted) must not let the
-          // stale in-flight list repopulate the cache afterwards.
           .then((v) => { if (mine === gen) { value = v; at = now(); } return v; })
-          .finally(() => { inflight = null; });
+          .finally(() => { if (inflightGen === mine) inflight = null; });
       }
       return inflight;
     },
@@ -267,7 +275,9 @@ function webUrl(text) {
   const bare = t.replace(/^\/\//, ''); // //example.com means https://example.com
   // A local dev server is http, not https: "localhost:3000" opened as
   // https://localhost:3000 just fails TLS against the dev server.
-  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])([:\/?#]|$)/i.test(bare);
+  // LAN addresses and mDNS names are plain http too (router/NAS/dev box):
+  // https://192.168.1.1 just fails TLS like localhost did.
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|\[::1\]|[a-z0-9-]+\.local)([:\/?#]|$)/i.test(bare);
   const full = hasScheme ? t : (local ? 'http://' : 'https://') + bare;
   try {
     const u = new URL(full);
@@ -345,7 +355,7 @@ function browserClickJs(label) {
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
     if(e.disabled||e.getAttribute('aria-disabled')==='true')return false;
-    if(e.closest('[aria-hidden="true"]'))return false;
+    if(e.closest('[aria-hidden="true"],[inert]'))return false;
     const s=getComputedStyle(e);
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const score=c=>{if(!c)return 0;if(c===w)return 100;
@@ -455,7 +465,8 @@ function browserTypeJs(field, text) {
   const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden)$/.test(e.type||'')
     ||e.isContentEditable)&&!e.disabled&&!e.readOnly;
   const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
-    return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
+    return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'
+      &&+s.opacity>0.05&&!e.closest('[aria-hidden="true"],[inert]');};
   let f=null;
   if(w){const lab=e=>{const l=(()=>{const el=e.labels&&e.labels[0];
         if(!el)return '';const c=el.cloneNode(true);
@@ -492,6 +503,10 @@ function browserTypeJs(field, text) {
   if(f&&f.type==='password')
     return 'error: that is a password field — ask the user to type it themselves';
   if(!f)return 'no field found — click the field first';
+  // A role=textbox/combobox div that is not contentEditable matched the
+  // selector but has no value setter — setting one threw a page error.
+  if(!/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)&&!f.isContentEditable)
+    return 'error: that field is not editable — click it and type instead';
   f.focus();f.scrollIntoView({block:'center'});
   if(f.tagName==='SELECT'){
     const opts=[...f.options].filter(o=>!o.disabled);
@@ -514,8 +529,11 @@ function browserTypeJs(field, text) {
       :'error: dropdown did not take "'+text+'"';}
   // Programmatic set bypasses maxlength (real typing stops there): mimic
   // typing and say partial, or the form later rejects text we claimed typed.
-  const capped=f.maxLength>0&&text.length>f.maxLength
+  let capped=f.maxLength>0&&text.length>f.maxLength
     ?text.slice(0,f.maxLength):text;
+  // Never split a surrogate pair at the cap (lone half = broken glyph).
+  if(capped.length<text.length&&/[\uD800-\uDBFF]$/.test(capped))
+    capped=capped.slice(0,-1);
   const set=v=>{const proto=f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto,'value').set.call(f,v);
     f.dispatchEvent(new Event('input',{bubbles:true}));
@@ -534,7 +552,7 @@ function browserTypeJs(field, text) {
     const d=/[a-z]/i.test(text)?new Date(text):null;
     const iso=d&&!isNaN(d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
       '-'+String(d.getDate()).padStart(2,'0'):null;
-    const tm=text.match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+    const tm=text.match(/^(1[0-2]|0?[1-9]):([0-5]\d)\s*(am|pm)$/i);
     const conv=f.type==='date'?iso
       :f.type==='time'&&tm?String((+tm[1]%12)+(tm[3].toLowerCase()==='pm'?12:0))
         .padStart(2,'0')+':'+tm[2]
@@ -555,7 +573,7 @@ function browserTypeJs(field, text) {
 // Page text plus the exact clickable labels (Mac read() parity: Win/Linux
 // browser_read used to return text only, so the model guessed labels).
 // Short reads (after a navigating click) skip the list to stay cheap.
-const browserReadJs = (limit = 3000) => (limit | 0) <= 800
+const browserReadJs = (limit = 3000) => (limit = Math.min(20000, Math.max(0, limit | 0))) <= 800
   ? `document.title+' | '+location.href+'\\n'+(document.body?document.body.innerText.slice(0,${Math.max(0, limit | 0)}):'')`
   : `(()=>{${COLLECT_JS}const head=document.title+' | '+location.href+'\\n'+
     (document.body?document.body.innerText.slice(0,${limit | 0}):'');

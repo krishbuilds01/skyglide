@@ -130,3 +130,20 @@ test('refused connection errors instead of hanging', async () => {
   });
   assert.equal(ws.readyState, 3);
 });
+
+test('non-101 status with 101 in a header is refused, onclose once', async () => {
+  const server = net.createServer((sock) => {
+    sock.once('data', () => sock.end(
+      'HTTP/1.1 404 Not Found\r\nX-Trace: abc101def\r\n\r\n'));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const ws = new MiniWS('ws://127.0.0.1:' + server.address().port + '/x');
+  let closes = 0, opened = false;
+  ws.onclose = () => closes++;
+  ws.onopen = () => { opened = true; };
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(opened, false);
+  assert.equal(ws.readyState, 3);
+  assert.ok(closes <= 1);
+  server.close();
+});

@@ -100,6 +100,8 @@ async function callTool(name, args) {
       return text(await driver.click(clamp999(a.x), clamp999(a.y), button, clicks));
     }
     case 'type': {
+      if (a.text != null && typeof a.text !== 'string')
+        throw new Error('type text must be a string');
       const t = String(a.text ?? '');
       if (!t && !a.press_enter) throw new Error('type needs text');
       if (t.length > 10000) throw new Error('type text too long (max 10000 chars)');
@@ -117,7 +119,8 @@ async function callTool(name, args) {
         clamp999(a.x ?? 500), clamp999(a.y ?? 500), direction, a.amount));
     }
     case 'hotkey': {
-      if (!String(a.keys || '').trim()) throw new Error('hotkey needs keys');
+      if (typeof a.keys !== 'string' || !a.keys.trim())
+        throw new Error('hotkey needs keys');
       return text(await driver.hotkey(String(a.keys)));
     }
     default:

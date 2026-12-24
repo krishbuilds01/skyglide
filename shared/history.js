@@ -46,19 +46,23 @@ function inverseFor(name, a, before) {
 // Human line for the history list. No text contents, ever.
 function summarize(name, a) {
   a = a || {};
-  const at = a.x != null && a.y != null ? ` at ${Math.round(a.x)},${Math.round(a.y)}` : '';
+  // One line, capped: a label/path with newlines forged extra history
+  // rows ("Save\nerror: fake") in the list the model reads back.
+  const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').slice(0, 80);
+  const at = Number.isFinite(a.x) && Number.isFinite(a.y)
+    ? ` at ${Math.round(a.x)},${Math.round(a.y)}` : '';
   switch (name) {
     case 'type': return `typed ${String(a.text ?? '').length} chars${a.clear_first ? ' (replaced field)' : ''}`;
     case 'set_clipboard': return `copied ${String(a.text ?? '').length} chars to clipboard`;
-    case 'save_routine': return `saved routine "${a.name}"`;
-    case 'open_app': return `opened ${a.name}`;
+    case 'save_routine': return `saved routine "${clean(a.name)}"`;
+    case 'open_app': return `opened ${clean(a.name)}`;
     case 'navigate': case 'browser_open':
       // No query/credentials in the log: ?token=... is a secret.
       return `opened ${String(a.url || '').replace(/^(https?:\/\/)[^/@]+@/i, '$1').split(/[?#]/)[0].slice(0, 80)}`; // #access_token= is a secret too
-    case 'click_named': return `clicked "${a.label}"`;
-    case 'move_file': return `moved ${a.from} -> ${a.to}`;
-    case 'trash_file': return `trashed ${a.path}`;
-    case 'hotkey': case 'press_key': return `pressed ${a.keys || a.key}`;
+    case 'click_named': return `clicked "${clean(a.label)}"`;
+    case 'move_file': return `moved ${clean(a.from)} -> ${clean(a.to)}`;
+    case 'trash_file': return `trashed ${clean(a.path)}`;
+    case 'hotkey': case 'press_key': return `pressed ${clean(a.keys || a.key)}`;
     default: return name.replace(/_/g, ' ') + at;
   }
 }
@@ -115,8 +119,13 @@ function createHistory(file) {
       for (let i = entries.length - 1; i >= 0; i--) {
         if (!entries[i].undo) continue;
         const entry = entries[i];
-        const result = await exec(entry.undo);
-        if (String(result).startsWith('error:')) return result;
+        let result;
+        try { result = await exec(entry.undo); }
+        catch (e) { return 'error: undo failed (' + (e.message || e) + ')'; }
+        // An empty/undefined result is not a performed undo: removing
+        // the entry claimed success for an action that never ran.
+        if (!result || String(result).startsWith('error:'))
+          return result || 'error: undo did not run';
         entries.splice(i, 1);
         save();
         return `undid: ${entry.summary}`;

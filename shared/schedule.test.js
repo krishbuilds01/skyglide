@@ -89,3 +89,10 @@ test('full day names and every-day specs parse', () => {
     { kind: 'weekdays', h: 9, min: 30 });
   assert.equal(parseSpec('weekly funday 9:00'), null);
 });
+
+test('weekends spec lands on Saturday', () => {
+  assert.deepEqual(parseSpec('weekends 10:00'), { kind: 'weekends', h: 10, min: 0 });
+  const next = nextRun('weekends 10:00', thu(9, 0)); // Thu 2026-12-24
+  assert.equal(next.getDay(), 6);
+  assert.equal(next.getHours(), 10);
+});

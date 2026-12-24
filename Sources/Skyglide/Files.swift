@@ -38,8 +38,12 @@ enum Files {
         }
         var hits: [String] = []
         let root = url(path)
-        guard fm.fileExists(atPath: root.path) else {
+        var rootIsDir: ObjCBool = false
+        guard fm.fileExists(atPath: root.path, isDirectory: &rootIsDir) else {
             return "error: no such folder \(root.path)"
+        }
+        guard rootIsDir.boolValue else {
+            return "error: \(root.path) is a file, not a folder — read_file it"
         }
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return "Cannot read \(path)" }
@@ -49,7 +53,8 @@ enum Files {
             seen += 1
             if seen > 20000 { capped = true; break }
             if item.path.contains("/Library/") { walk.skipDescendants(); continue }
-            if item.lastPathComponent.localizedCaseInsensitiveContains(name) {
+            if item.lastPathComponent.localizedCaseInsensitiveContains(
+                name.trimmingCharacters(in: .whitespaces)) {
                 hits.append(item.path)
                 if hits.count >= 50 { break }
             }
@@ -59,7 +64,16 @@ enum Files {
                              : hits.joined(separator: "\n")) + note
     }
 
+    // Home/root are never a move or trash target (shared/files.js parity).
+    private static func isProtected(_ u: URL) -> Bool {
+        let p = u.standardizedFileURL.path
+        return p == "/" || p == fm.homeDirectoryForCurrentUser.path
+    }
+
     static func move(_ from: String, to: String) throws -> String {
+        guard !isProtected(url(from)) else {
+            throw ActionError("refusing to move your home folder or the filesystem root")
+        }
         var dest = url(to)
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: dest.path, isDirectory: &isDir), isDir.boolValue {
@@ -87,6 +101,9 @@ enum Files {
     }
 
     static func trash(_ path: String) throws -> String {
+        guard !isProtected(url(path)) else {
+            throw ActionError("refusing to trash your home folder or the filesystem root")
+        }
         var trashed: NSURL?
         try fm.trashItem(at: url(path), resultingItemURL: &trashed)
         // The destination rides along so history/undo can move it back.
@@ -99,6 +116,12 @@ enum Files {
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: url(path).path, isDirectory: &isDir), isDir.boolValue {
             throw ActionError("\(url(path).path) is a folder — list_files it")
+        }
+        // A FIFO/device blocks the open forever; regular files only.
+        let regular = (try? url(path).resourceValues(forKeys: [.isRegularFileKey]))?
+            .isRegularFile ?? false
+        guard regular else {
+            throw ActionError("\(url(path).path) is not a regular file, cannot read it")
         }
         // Head only: a huge file was loaded whole to take 8000 chars.
         let handle = try FileHandle(forReadingFrom: url(path))

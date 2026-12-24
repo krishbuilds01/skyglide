@@ -300,3 +300,29 @@ test('webUrl local dev http, mangled schemes refused; icon corner stays corner',
     [{ label: 'Save', x: 1, y: 1, at: Date.now() + 1e9 }], 'Save').error,
     /no control/);
 });
+
+test('cap/grid/diff guards and LAN http', () => {
+  assert.deepEqual(p.cleanControls([{ label: 'a', x: 1, y: 1 }], 0), []);
+  assert.deepEqual(p.gridFor(NaN, 0), { cols: 48, rows: 30 });
+  assert.equal(p.diffBitmap(new Uint8Array(4), new Uint8Array(4), 48, 30).unchanged, false);
+  assert.equal(p.webUrl('192.168.1.1:8080'), 'http://192.168.1.1:8080/');
+  assert.equal(p.webUrl('nas.local'), 'http://nas.local/');
+  assert.equal(p.webUrl('172.32.0.1'), 'https://172.32.0.1/');
+  assert.equal(
+    p.fingerprint([{ label: 'Save', x: 100, y: 100 }, { label: 'Open', x: 200, y: 100 }]),
+    p.fingerprint([{ label: 'Open', x: 201, y: 99 }, { label: 'Save', x: 101, y: 100 }]));
+});
+
+test('cdpTargetCache invalidate during fetch serves fresh list', async () => {
+  let n = 0;
+  const cache = p.cdpTargetCache(async () => {
+    const v = ++n;
+    await new Promise((r) => setTimeout(r, 20));
+    return v;
+  });
+  const a = cache.get();
+  await new Promise((r) => setTimeout(r, 5));
+  cache.invalidate();
+  assert.equal(await cache.get(), 2);
+  assert.equal(await a, 1);
+});
