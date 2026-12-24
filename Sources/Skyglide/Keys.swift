@@ -54,6 +54,14 @@ enum Keys {
         "leftshift": "shift", "rightshift": "shift",
         "leftsuper": "cmd", "rightsuper": "cmd",
         "leftcmd": "cmd", "rightcmd": "cmd",
+        // "left_option" / "left_command" / "altgr" spellings (JS parity):
+        // names arrive with underscores stripped.
+        "altgr": "option", "leftoption": "option", "rightoption": "option",
+        "leftcommand": "cmd", "rightcommand": "cmd",
+        "leftwin": "cmd", "rightwin": "cmd",
+        "leftmeta": "cmd", "rightmeta": "cmd",
+        "leftcontrol": "ctrl", "rightcontrol": "ctrl",
+        "numpadperiod": "numpaddecimal", "kpperiod": "numpaddecimal",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but
@@ -100,7 +108,8 @@ enum Keys {
             "asterisk": "*", "star": "*", "leftparen": "(",
             "openparen": "(", "rightparen": ")", "closeparen": ")",
             "leftbrace": "{", "rightbrace": "}",
-            "leftbracket": "[", "rightbracket": "]"]
+            "leftbracket": "[", "rightbracket": "]",
+            "dot": ".", "fullstop": ".", "hyphen": "-", "dash": "-"]
         names = names.map { symbolNames[$0] ?? $0 }
         // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1): they
         // used to throw Unknown key while "+" alone already expanded.

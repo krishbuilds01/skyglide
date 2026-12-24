@@ -9,9 +9,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const DAYS = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2,
-  tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4,
-  fri: 5, friday: 5, sat: 6, saturday: 6 };
+const DAYS = { sun: 0, sunday: 0, sundays: 0, mon: 1, monday: 1, mondays: 1,
+  tue: 2, tues: 2, tuesday: 2, tuesdays: 2, wed: 3, wednesday: 3,
+  wednesdays: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, thursdays: 4,
+  fri: 5, friday: 5, fridays: 5, sat: 6, saturday: 6, saturdays: 6 };
 
 // "9am" / "9:30 pm" / "12:00am" -> [hour24, minute], or null. People say
 // am/pm, and the model copies them into the spec: rejecting "daily 9am"
@@ -38,6 +39,30 @@ function parseSpec(spec) {
   const s = String(spec || '').trim().toLowerCase()
     .replace(/\b(a\.m\.|p\.m\.)/g, (m) => m[0] + 'm') // "9 a.m." is 9am
     .replace(/\s+/g, ' ')
+    // "in two hours" / "daily nine am": word numbers are how it is said.
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g,
+      (m) => ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+        seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 }[m]))
+    // "daily 9 in the morning" / "friday 6 in the evening": the
+    // daypart already says am or pm, like "every morning at 9".
+    .replace(/(\d{1,2}(?::\d{1,2})?) in the (morning|afternoon|evening|night)\b/g,
+      (m, t, w) => t + (w === 'morning' ? 'am' : 'pm'))
+    // "9am every monday" / "9am on monday" word order.
+    .replace(/^(\d{1,2}(?::\d{1,2})?\s*(?:am|pm)) (?:every|on) ([a-z]+)$/,
+      (m, t, d) => DAYS[d] != null ? 'weekly ' + d + ' ' + t : m)
+    // "weekly on monday" / "every week on monday" / "on weekdays".
+    .replace(/^weekly on ([a-z]+) /, 'weekly $1 ')
+    .replace(/^every week on ([a-z]+) /, 'weekly $1 ')
+    .replace(/^on (weekdays?|weekends?) /, '$1 ')
+    // "every friday evening" / "monday evening" / "fridays evening":
+    // a weekly daypart, not a rejected guess.
+    .replace(/^(?:every )?([a-z]+) (morning|afternoon|evening|night)s?$/,
+      (m, d, w) => DAYS[d] != null ? 'weekly ' + d + ' ' +
+        { morning: '9:00am', afternoon: '2:00pm',
+          evening: '6:00pm', night: '9:00pm' }[w] : m)
+    // "weekday mornings 8am": daypart named, time given anyway.
+    .replace(/^(weekdays?|weekends?) (?:morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?\s*(?:am|pm))$/,
+      (m, k, t) => (k.endsWith('s') ? k : k + 's') + ' ' + t)
     .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:every hour|hourly)$/, 'every 1h')
     // "at 9pm tomorrow" / "9pm tonight" word order, "every other day".
@@ -65,6 +90,12 @@ function parseSpec(spec) {
     .replace(/^every minute$/, 'every 1m')
     .replace(/^(every|in) half (?:an? )?hour$/, '$1 30m')
     .replace(/^after /, 'in ') // "after 30 minutes" is "in 30m"
+    .replace(/^(every|in) an? hour$/, '$1 1h') // "after an hour" too
+    .replace(/^(every|in) an? (minute|day|week)$/,
+      (m, k, u) => k + ' 1' + u[0])
+    // "in an hour and a half" / "every 2 hours and a half".
+    .replace(/^(every|in) (?:an? )?(\d+)? ?hours? and a half$/,
+      (m, k, n) => k + ' ' + (n || 1) + 'h30m')
     // "9am daily" / "9am weekdays" word order.
     .replace(/^(\d{1,2}(?::\d{1,2})?\s*(?:am|pm)) (daily|every day|weekdays?|weekends?)$/,
       '$2 $1')
@@ -86,6 +117,8 @@ function parseSpec(spec) {
     .replace(/^every (weekdays?|weekends?) /, '$1 ')
     .replace(/^every ([a-z]+) (?=\d|noon|midnight)/, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
     .replace(/(\d{1,2})\.(\d{2})\s*(am|pm)$/, '$1:$2$3')
+    // "daily 09:00 hrs" is a time with a unit tail, not a duration.
+    .replace(/^((?:daily|weekdays?|weekends?|tomorrow|tonight) \d{1,2}(?::\d{1,2})?\s*(?:am|pm)?) (?:hrs?|hours)$/, '$1')
     .replace(/\bnoon$/, '12:00pm').replace(/\bmidnight$/, '12:00am');
   let m;
   if ((m = s.match(/^(?:daily|every day) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)))
@@ -137,9 +170,18 @@ function parseSpec(spec) {
   }
   // "monthly on the 1st 9am" / "on the 1st 9am" / "every month 9am":
   // rent/payday routines are monthly, not daily-with-a-note.
-  if ((m = s.match(/^(?:monthly|every month)(?: on the (\d{1,2})(?:st|nd|rd|th)?)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
+  // "monthly on 1st" / "on 1st of every month" / "1st of the month" /
+  // "every month on the first" / "last day of month" (dom 31 clamps
+  // to the real last day) are the same monthly routine said plainly.
+  if ((m = s.match(/^(?:monthly|every month)(?: on (?:the )?(\d{1,2}|first)(?:st|nd|rd|th)?)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
+      (m = s.match(/^(?:on (?:the )?)?(\d{1,2}|first)(?:st|nd|rd|th)? (?:of )?(?:every month|the month|month) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
       (m = s.match(/^on the (\d{1,2})(?:st|nd|rd|th)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
-    const dom = +(m[1] || 1), t = parseTime(m[2], m[3], m[4]);
+    // fall through to the monthly return below
+  } else if ((m = s.match(/^(?:(?:monthly|every month)(?: on)? (?:the )?last day|(?:on the )?last day of (?:the )?month) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    m = [m[0], '31', m[1], m[2], m[3]];
+  }
+  if (m) {
+    const dom = m[1] === 'first' ? 1 : +(m[1] || 1), t = parseTime(m[2], m[3], m[4]);
     if (!t || dom < 1 || dom > 31) return null;
     return { kind: 'monthly', dom, h: t[0], min: t[1] };
   }

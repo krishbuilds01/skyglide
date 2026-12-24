@@ -139,6 +139,15 @@ VK.left_ctrl = 162; VK.right_ctrl = 163;
 VK.left_shift = 160; VK.right_shift = 161;
 VK.left_alt = 164; VK.right_alt = 165;
 VK.left_super = 91; VK.right_super = 92;
+VK.altgr = 165; VK.left_option = 164; VK.right_option = 165;
+VK.left_command = 91; VK.right_command = 92;
+VK.left_win = 91; VK.right_win = 92;
+VK.left_meta = 91; VK.right_meta = 92;
+VK.left_control = 162; VK.right_control = 163;
+VK.context_menu = 93; VK.apps = 93;
+VK.calculator = 183; VK.mail = 180; VK.browser = 172;
+VK.search_key = 170; VK.favorites = 171; VK.sleep = 95;
+VK.numpad_period = 110; VK.kp_period = 110;
 const esc = (s) => String(s).replace(/'/g, "''");
 // A PowerShell error comes back as "error: ..." and is shown to the model as-is,
 // so it retries a different way instead of believing a click that never happened.
@@ -153,7 +162,8 @@ function vkKeys(text) {
     at: '@', hash: '#', pound: '#', dollar: '$', percent: '%', caret: '^',
     ampersand: '&', asterisk: '*', star: '*', left_paren: '(', open_paren: '(',
     right_paren: ')', close_paren: ')', left_brace: '{', right_brace: '}',
-    left_bracket: '[', right_bracket: ']' };
+    left_bracket: '[', right_bracket: ']', dot: '.', full_stop: '.',
+    hyphen: '-', dash: '-' };
   const names = t.split('+').map((k) => { k = k.trim();
     const n = k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
     return SYMBOL_NAMES[n] || n; });
@@ -430,7 +440,11 @@ async function toolInner(name, a) {
       // "ctrl++" is ctrl+plus, not modifiers alone (Linux parity).
       if (!String(a.keys || a.key || '').trim().endsWith('++') &&
           names.length && names.every((k) =>
-          ['ctrl','control','alt','shift','win','cmd','super','meta','command','option','opt'].includes(k)))
+          ['ctrl','control','alt','shift','win','cmd','super','meta','command','option','opt',
+           'left_alt','right_alt','left_ctrl','right_ctrl','left_shift','right_shift',
+           'left_super','right_super','altgr','left_option','right_option',
+           'left_command','right_command','left_win','right_win','left_meta',
+           'right_meta','left_control','right_control'].includes(k)))
         return 'error: "' + (a.keys || a.key) + '" is only modifiers — add a key, or use key_down to hold them';
       const keys = vkKeys(a.keys || a.key);
       if (!keys) return 'error: unknown key in "' + (a.keys || a.key) + '"';
@@ -605,6 +619,8 @@ async function toolInner(name, a) {
 // with SetWindowPos, like Mac. "Split Chrome into 4" needs this; dragging
 // corners with the mouse is how the model used to give up.
 function tileScript(layout, app, wa = { x: 0, y: 0, width: 1920, height: 1080 }) {
+  // "left half of screen" / "top-left corner" (perf.js parity).
+  layout = layout.replace(/_(of_)?(the_)?(screen|window|corner)$/, '');
   return `
 $app = '${esc(app)}'; $layout = '${esc(layout)}'
 $fgPid = 0
@@ -630,11 +646,11 @@ $tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $rw, $hh)
 $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $rw, $rh)
 $regions = switch ($layout) {
   { $_ -in 'quadrants','quarters','grid','2x2' } { @($tl, $tr, $bl, $br) }
-  { $_ -in 'halves','split' } { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
-  { $_ -in 'left','west','left_side' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
-  { $_ -in 'right','east','right_side' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
-  { $_ -in 'top','north','upper','top_side' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
-  { $_ -in 'bottom','south','lower','bottom_side' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
+  { $_ -in 'halves','split','side_by_side','2_columns','two_columns','vertical_halves' } { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
+  { $_ -in 'left','west','left_side','left_column' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
+  { $_ -in 'right','east','right_side','right_column' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
+  { $_ -in 'top','north','upper','top_side','upper_half' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
+  { $_ -in 'bottom','south','lower','bottom_side','lower_half' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
   { $_ -in 'top_left','topleft','nw','north_west','northwest' } { @($tl) }
   { $_ -in 'top_right','topright','ne','north_east','northeast' } { @($tr) }
   { $_ -in 'bottom_left','bottomleft','sw','south_west','southwest' } { @($bl) }
@@ -643,10 +659,10 @@ $regions = switch ($layout) {
   { $_ -in 'right_half','half_right' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
   { $_ -in 'top_half','half_top' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
   { $_ -in 'bottom_half','half_bottom' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
-  { $_ -in 'thirds' } { @( @($wa.X, $wa.Y, $tw, $wa.Height), @(($wa.X + $tw), $wa.Y, $tw, $wa.Height), @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
-  { $_ -in 'left_third','third_left','left_1/3' } { @( @($wa.X, $wa.Y, $tw, $wa.Height) ) }
-  { $_ -in 'center_third','centre_third','third_center','center_1/3','centre_1/3' } { @( @(($wa.X + $tw), $wa.Y, $tw, $wa.Height) ) }
-  { $_ -in 'right_third','third_right','right_1/3' } { @( @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
+  { $_ -in 'thirds','3_columns','three_columns' } { @( @($wa.X, $wa.Y, $tw, $wa.Height), @(($wa.X + $tw), $wa.Y, $tw, $wa.Height), @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
+  { $_ -in 'left_third','third_left','left_1/3','first_third','left_one_third' } { @( @($wa.X, $wa.Y, $tw, $wa.Height) ) }
+  { $_ -in 'center_third','centre_third','third_center','center_1/3','centre_1/3','second_third','center_one_third','centre_one_third' } { @( @(($wa.X + $tw), $wa.Y, $tw, $wa.Height) ) }
+  { $_ -in 'right_third','third_right','right_1/3','third_third','last_third','right_one_third' } { @( @(($wa.X + 2 * $tw), $wa.Y, ($wa.Width - 2 * $tw), $wa.Height) ) }
   { $_ -in 'left_two_thirds','two_thirds_left','left_2/3' } { @( @($wa.X, $wa.Y, (2 * $tw), $wa.Height) ) }
   { $_ -in 'top_third','top_1/3' } { @( @($wa.X, $wa.Y, $wa.Width, $th) ) }
   { $_ -in 'middle_third' } { @( @($wa.X, ($wa.Y + $th), $wa.Width, $th) ) }
@@ -671,7 +687,12 @@ $regions = switch ($layout) {
   { $_ -match '^(top|bottom)_(\d{1,3})(%|_percent)$' -or $_ -match '^(\d{1,3})(%|_percent)_(top|bottom)$' } { $side = if ($Matches[1] -match '^\d') { $p = [int]$Matches[1]; $Matches[3] } else { $p = [int]$Matches[2]; $Matches[1] }; if ($p -lt 1 -or $p -gt 99) { @() } else { $h = [int][Math]::Floor($wa.Height * $p / 100); if ($side -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
   { $_ -match '^(left|right)_(\d)/(\d)$' } { $n = [int]$Matches[2]; $d = [int]$Matches[3]; if ($d -eq 0 -or $n -lt 1 -or $n -ge $d) { @() } else { $w = [int][Math]::Floor($wa.Width * $n / $d); if ($Matches[1] -eq 'left') { @( @($wa.X, $wa.Y, $w, $wa.Height) ) } else { @( @(($wa.X + $wa.Width - $w), $wa.Y, $w, $wa.Height) ) } } }
   { $_ -match '^(top|bottom)_(\d)/(\d)$' } { $n = [int]$Matches[2]; $d = [int]$Matches[3]; if ($d -eq 0 -or $n -lt 1 -or $n -ge $d) { @() } else { $h = [int][Math]::Floor($wa.Height * $n / $d); if ($Matches[1] -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
-  { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen','entire_screen','whole_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
+  { $_ -in 'rows','2_rows','two_rows','stacked','horizontal_halves' } { @( @($wa.X, $wa.Y, $wa.Width, $hh), @(($wa.X), ($wa.Y + $hh), $wa.Width, $rh) ) }
+  { $_ -in 'top_center','top_centre','top_middle' } { @( @(($wa.X + [int][Math]::Floor($hw / 2)), $wa.Y, $hw, $hh) ) }
+  { $_ -in 'bottom_center','bottom_centre','bottom_middle' } { @( @(($wa.X + [int][Math]::Floor($hw / 2)), ($wa.Y + $hh), $hw, $hh) ) }
+  { $_ -in 'left_center','left_centre','left_middle' } { @( @($wa.X, ($wa.Y + [int][Math]::Floor($hh / 2)), $hw, $hh) ) }
+  { $_ -in 'right_center','right_centre','right_middle' } { @( @(($wa.X + $hw), ($wa.Y + [int][Math]::Floor($hh / 2)), $rw, $hh) ) }
+  { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen','entire_screen','whole_screen','whole','entire','whole_window','entire_window','full_window','maximize_window','maximise_window' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }
 if ($regions.Count -eq 0) { Write-Output "error: unknown layout $layout"; return }

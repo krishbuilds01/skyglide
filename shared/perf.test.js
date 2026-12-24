@@ -639,3 +639,49 @@ test('side/center-half/percent-first tiling, space in url path', () => {
   assert.equal(p.webUrl('example .com'), null);
   assert.equal(p.webUrl('two words'), null);
 });
+
+test('dashboard glyphs, erase synonyms, rows tiling, wrapped urls', () => {
+  assert.equal(p.norm('📊'), 'dashboard');
+  assert.equal(p.norm('🔥'), 'trending');
+  assert.equal(p.norm('🆕'), 'new');
+  assert.equal(p.norm('↖'), 'top left');
+  assert.equal(p.norm('⏳'), 'wait');
+  assert.equal(p.norm('🚪'), 'exit');
+  assert.equal(p.scoreLabel('Delete', 'erase'), 90);
+  assert.equal(p.scoreLabel('Search', 'lookup'), 90);
+  assert.equal(p.scoreLabel('Close', 'exit'), 90);
+  assert.equal(p.scoreLabel('Checkout', 'place order'), 90);
+  assert.equal(p.scoreLabel('Cart', 'shopping cart'), 90);
+  assert.ok(p.scoreLabel('Delete', 'delete') >
+    p.scoreLabel('Delete', 'erase'));
+  const wa = { x: 0, y: 0, width: 1000, height: 800 };
+  assert.deepEqual(p.regions('left half of screen', wa), [[0, 0, 500, 800]]);
+  assert.deepEqual(p.regions('upper half', wa), [[0, 0, 1000, 400]]);
+  assert.deepEqual(p.regions('top-left corner', wa), [[0, 0, 500, 400]]);
+  assert.deepEqual(p.regions('first third', wa), [[0, 0, 333, 800]]);
+  assert.deepEqual(p.regions('side by side', wa),
+    [[0, 0, 500, 800], [500, 0, 500, 800]]);
+  assert.deepEqual(p.regions('rows', wa),
+    [[0, 0, 1000, 400], [0, 400, 1000, 400]]);
+  assert.deepEqual(p.regions('top middle', wa), [[250, 0, 500, 400]]);
+  assert.deepEqual(p.regions('middle of screen', wa), [[250, 200, 500, 400]]);
+  assert.deepEqual(p.regions('whole window', wa), [[0, 0, 1000, 800]]);
+  // Copied from chat: wrapping punctuation is not part of the URL,
+  // and a host with brackets/commas in it can never resolve.
+  assert.equal(p.webUrl('<example.com>'), 'https://example.com/');
+  assert.equal(p.webUrl('(example.com)'), 'https://example.com/');
+  assert.equal(p.webUrl('"example.com"'), 'https://example.com/');
+  assert.equal(p.webUrl('example.com,'), 'https://example.com/');
+  assert.equal(p.webUrl('exa,mple.com'), null);
+  assert.equal(p.webUrl('[::1]:3000'), 'http://[::1]:3000/');
+  // Multi-label LAN names are plain http like single-label ones.
+  assert.equal(p.webUrl('foo.bar.local'), 'http://foo.bar.local/');
+  assert.equal(p.webUrl('a.b.lan'), 'http://a.b.lan/');
+  assert.equal(p.webUrl('dev.example.internal'),
+    'http://dev.example.internal/');
+  // browser_type conversions ride in the generated JS.
+  const type = p.browserTypeJs('f', 't');
+  assert.match(type, /basicIso/);
+  assert.match(type, /darkblue/);
+  assert.match(type, /two thousand|five hundred/);
+});

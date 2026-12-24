@@ -336,6 +336,15 @@ async function cdpBench() {
     perf.webUrl('tel:123') === null &&
     perf.regions('left_third', { x: 0, y: 0, width: 900, height: 600 })
       ? 'refused / tiles' : 'BROKEN', '');
+  row('friday evening / last day / wrapped url / rows tile',
+    'rejected; (example.com) opened as fake host; unknown layout',
+    sched.parseSpec('every friday evening') &&
+    sched.parseSpec('last day of month 9am') &&
+    perf.webUrl('(example.com)') === 'https://example.com/' &&
+    perf.webUrl('foo.bar.local') === 'http://foo.bar.local/' &&
+    perf.regions('rows', { x: 0, y: 0, width: 900, height: 600 }) &&
+    perf.norm('📊') === 'dashboard'
+      ? 'parses; unwrapped; http LAN; tiles; glyph named' : 'BROKEN', '');
   const alt = Float32Array.from({ length: 4800 }, (_, i) => (i % 2 ? 1 : -1));
   row('mic 48k->16k HF alias (fan hiss into speech band)',
     'full amplitude alias',

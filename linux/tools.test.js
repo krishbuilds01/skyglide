@@ -265,3 +265,23 @@ test('numpad underscore, sided mods, percent tiling parity', () => {
   assert.deepEqual(regions('top_two_thirds', wa), [[0, 0, 1000, 400]]);
   assert.deepEqual(regions('left 2/3', wa), [[0, 0, 666, 600]]);
 });
+
+test('altgr/sided spellings, context menu, rows tiling parity', () => {
+  assert.equal(keyCombo('altgr'), 'Alt_R');
+  assert.equal(keyCombo('left_option+tab'), 'Alt_L+Tab');
+  assert.equal(keyCombo('left_command+space'), 'Super_L+space');
+  assert.equal(keyCombo('left_win+l'), 'Super_L+l');
+  assert.equal(keyCombo('context_menu'), 'Menu');
+  assert.equal(keyCombo('calculator'), 'XF86Calculator');
+  assert.equal(keyCombo('numpad_period'), 'KP_Decimal');
+  assert.equal(keyCombo('ctrl+dot'), 'ctrl+period');
+  assert.deepEqual(ydKeyArgs('altgr+e'),
+    ['key', '100:1', '18:1', '18:0', '100:0']);
+  const wa = { x: 0, y: 0, width: 1000, height: 800 };
+  assert.deepEqual(regions('left half of screen', wa), [[0, 0, 500, 800]]);
+  assert.deepEqual(regions('rows', wa),
+    [[0, 0, 1000, 400], [0, 400, 1000, 400]]);
+  assert.deepEqual(regions('top middle', wa), [[250, 0, 500, 400]]);
+  assert.deepEqual(regions('side by side', wa),
+    [[0, 0, 500, 800], [500, 0, 500, 800]]);
+});

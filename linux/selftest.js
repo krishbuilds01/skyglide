@@ -76,6 +76,7 @@ const mock = http.createServer((req, res) => {
         '<button onclick="document.title=\'glyph closed\'">✕</button>' +
         '<button onclick="document.title=\'signed in\'">Sign in</button>' +
         '<button onclick="document.title=\'liked\'">👍🏽</button>' +
+        '<button onclick="document.title=\'dash\'">📊</button>' +
         '<label for="when">When</label><input id="when" type="datetime-local">' +
         '<label for="amt">Amount</label><input id="amt" type="number">' +
         '<label for="col">Colour</label><input id="col" type="color">' +
@@ -874,6 +875,18 @@ async function main() {
       check('browser_click sign in by synonym', String(si).startsWith('clicked'), String(si).slice(0, 60));
       const lk = await inv('browser_click', { label: 'like' });
       check('browser_click skin-tone glyph', String(lk).startsWith('clicked'), String(lk).slice(0, 60));
+      const dash = await inv('browser_click', { label: 'dashboard' });
+      check('browser_click dashboard glyph', String(dash).startsWith('clicked'), String(dash).slice(0, 60));
+      const words = await inv('browser_type', { field: 'Amount', text: 'two thousand' });
+      check('browser_type word number amount', String(words).includes('2000'), String(words).slice(0, 60));
+      const dblue = await inv('browser_type', { field: 'Colour', text: 'dark blue' });
+      check('browser_type dark blue colour', String(dblue).includes('#00008b'), String(dblue).slice(0, 60));
+      const bracket = await inv('browser_type', { field: 'Email', text: 'john [at] gmail [dot] com' });
+      check('browser_type bracket email', String(bracket).includes('john@gmail.com'), String(bracket).slice(0, 60));
+      const halfTwo = await inv('browser_type', { field: 'Time', text: 'half past two' });
+      check('browser_type half past two', String(halfTwo).includes('02:30'), String(halfTwo).slice(0, 60));
+      const basic = await inv('browser_type', { field: 'Date', text: '20261224' });
+      check('browser_type basic iso date', String(basic).includes('2026-12-24'), String(basic).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));

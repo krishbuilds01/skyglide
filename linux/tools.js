@@ -60,6 +60,16 @@ KEY.left_alt = 'Alt_L'; KEY.right_alt = 'Alt_R';
 KEY.left_ctrl = 'Control_L'; KEY.right_ctrl = 'Control_R';
 KEY.left_shift = 'Shift_L'; KEY.right_shift = 'Shift_R';
 KEY.left_super = 'Super_L'; KEY.right_super = 'Super_R';
+KEY.altgr = 'Alt_R'; KEY.left_option = 'Alt_L'; KEY.right_option = 'Alt_R';
+KEY.left_command = 'Super_L'; KEY.right_command = 'Super_R';
+KEY.left_win = 'Super_L'; KEY.right_win = 'Super_R';
+KEY.left_meta = 'Super_L'; KEY.right_meta = 'Super_R';
+KEY.left_control = 'Control_L'; KEY.right_control = 'Control_R';
+KEY.context_menu = 'Menu'; KEY.apps = 'Menu';
+KEY.calculator = 'XF86Calculator'; KEY.mail = 'XF86Mail';
+KEY.browser = 'XF86WWW'; KEY.search_key = 'XF86Search';
+KEY.favorites = 'XF86Favorites'; KEY.sleep = 'XF86Sleep';
+KEY.numpad_period = 'KP_Decimal'; KEY.kp_period = 'KP_Decimal';
 // Shifted symbols are shift+base on a US layout (Mac Keys.shifted parity):
 // xdotool key 'ctrl+!' silently ignores the '!' and presses ctrl alone.
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
@@ -77,7 +87,8 @@ const SYMBOL_NAMES = { underscore: '_', tilde: '~', pipe: '|', colon: ':',
   at: '@', hash: '#', pound: '#', dollar: '$', percent: '%', caret: '^',
   ampersand: '&', asterisk: '*', star: '*', left_paren: '(', open_paren: '(',
   right_paren: ')', close_paren: ')', left_brace: '{', right_brace: '}',
-  left_bracket: '[', right_bracket: ']' };
+  left_bracket: '[', right_bracket: ']', dot: '.', full_stop: '.',
+  hyphen: '-', dash: '-' };
 const keyName = (k) => k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
 const keyNames = (keys) => String(keys || '').trim().toLowerCase()
   .split('+').map((k) => { const n = keyName(k.trim());
@@ -127,7 +138,8 @@ function scrollArgs(x, y, direction, amount) {
 
 // Tile regions for a work area, same layouts as Mac/Windows.
 function regions(layout, wa) {
-  layout = String(layout || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  layout = String(layout || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+    .replace(/_(?:of_)?(?:the_)?(?:screen|window|corner)$/, ''); // perf.js parity
   layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
     split: 'halves', maximize: 'full', maximise: 'full', maximized: 'full',
     fullscreen: 'full', full_screen: 'full',
@@ -170,6 +182,24 @@ function regions(layout, wa) {
     left_side: 'left', right_side: 'right', top_side: 'top',
     bottom_side: 'bottom', center_half: 'center', middle_half: 'center',
     centre_half: 'center', entire_screen: 'full', whole_screen: 'full',
+    upper_half: 'top', lower_half: 'bottom',
+    left_column: 'left', right_column: 'right',
+    first_third: 'left_third', second_third: 'center_third',
+    third_third: 'right_third', last_third: 'right_third',
+    left_one_third: 'left_third', right_one_third: 'right_third',
+    center_one_third: 'center_third', centre_one_third: 'center_third',
+    side_by_side: 'halves', '2_columns': 'halves',
+    two_columns: 'halves', '3_columns': 'thirds',
+    three_columns: 'thirds', '2_rows': 'rows', two_rows: 'rows',
+    stacked: 'rows', vertical_halves: 'halves', whole: 'full',
+    entire: 'full',
+    horizontal_halves: 'rows', whole_window: 'full',
+    entire_window: 'full', full_window: 'full',
+    maximize_window: 'full', maximise_window: 'full',
+    top_centre: 'top_center', top_middle: 'top_center',
+    bottom_centre: 'bottom_center', bottom_middle: 'bottom_center',
+    left_centre: 'left_center', left_middle: 'left_center',
+    right_centre: 'right_center', right_middle: 'right_center',
     }[layout] || layout;
   // "left 40%" / "left 1/4" ultrawide split (perf.js parity).
   const pct = layout.match(/^(left|right|top|bottom)_(\d{1,3})(%|_percent)$/) ||
@@ -194,7 +224,13 @@ function regions(layout, wa) {
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
   const bl = [wa.x, wa.y + hh, hw, rh], br = [wa.x + hw, wa.y + hh, rw, rh];
   return {
-    quadrants: [tl, tr, bl, br], halves: [[wa.x, wa.y, hw, wa.height], [wa.x + hw, wa.y, rw, wa.height]],
+    quadrants: [tl, tr, bl, br],
+    rows: [[wa.x, wa.y, wa.width, hh], [wa.x, wa.y + hh, wa.width, rh]],
+    top_center: [[wa.x + Math.floor(hw / 2), wa.y, hw, hh]],
+    bottom_center: [[wa.x + Math.floor(hw / 2), wa.y + hh, hw, hh]],
+    left_center: [[wa.x, wa.y + Math.floor(hh / 2), hw, hh]],
+    right_center: [[wa.x + hw, wa.y + Math.floor(hh / 2), rw, hh]],
+    halves: [[wa.x, wa.y, hw, wa.height], [wa.x + hw, wa.y, rw, wa.height]],
     left: [[wa.x, wa.y, hw, wa.height]], right: [[wa.x + hw, wa.y, rw, wa.height]],
     top: [[wa.x, wa.y, wa.width, hh]], bottom: [[wa.x, wa.y + hh, wa.width, rh]],
     top_left: [tl], top_right: [tr], bottom_left: [bl], bottom_right: [br],
@@ -335,6 +371,15 @@ EVDEV.left_alt = 56; EVDEV.right_alt = 100;
 EVDEV.left_ctrl = 29; EVDEV.right_ctrl = 97;
 EVDEV.left_shift = 42; EVDEV.right_shift = 54;
 EVDEV.left_super = 125; EVDEV.right_super = 126;
+EVDEV.altgr = 100; EVDEV.left_option = 56; EVDEV.right_option = 100;
+EVDEV.left_command = 125; EVDEV.right_command = 126;
+EVDEV.left_win = 125; EVDEV.right_win = 126;
+EVDEV.left_meta = 125; EVDEV.right_meta = 126;
+EVDEV.left_control = 29; EVDEV.right_control = 97;
+EVDEV.context_menu = 139; EVDEV.apps = 139;
+EVDEV.calculator = 140; EVDEV.mail = 155; EVDEV.browser = 150;
+EVDEV.search_key = 217; EVDEV.favorites = 156; EVDEV.sleep = 142;
+EVDEV.numpad_period = 83; EVDEV.kp_period = 83;
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();
@@ -400,7 +445,10 @@ function isOllama(base) {
 const MODIFIERS = new Set(['ctrl', 'control', 'alt', 'shift', 'win', 'cmd',
   'super', 'meta', 'command', 'option', 'opt', 'fn',
   'left_alt', 'right_alt', 'left_ctrl', 'right_ctrl',
-  'left_shift', 'right_shift', 'left_super', 'right_super']);
+  'left_shift', 'right_shift', 'left_super', 'right_super',
+  'altgr', 'left_option', 'right_option', 'left_command',
+  'right_command', 'left_win', 'right_win', 'left_meta', 'right_meta',
+  'left_control', 'right_control']);
 function modifierOnly(keys) {
   const text = String(keys || '').trim().toLowerCase();
   // "ctrl++" is ctrl+plus (zoom in), not modifiers alone: the empty

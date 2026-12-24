@@ -80,6 +80,16 @@ KEY.left_alt = 'Alt_L'; KEY.right_alt = 'Alt_R';
 KEY.left_ctrl = 'Control_L'; KEY.right_ctrl = 'Control_R';
 KEY.left_shift = 'Shift_L'; KEY.right_shift = 'Shift_R';
 KEY.left_super = 'Super_L'; KEY.right_super = 'Super_R';
+KEY.altgr = 'Alt_R'; KEY.left_option = 'Alt_L'; KEY.right_option = 'Alt_R';
+KEY.left_command = 'Super_L'; KEY.right_command = 'Super_R';
+KEY.left_win = 'Super_L'; KEY.right_win = 'Super_R';
+KEY.left_meta = 'Super_L'; KEY.right_meta = 'Super_R';
+KEY.left_control = 'Control_L'; KEY.right_control = 'Control_R';
+KEY.context_menu = 'Menu'; KEY.apps = 'Menu';
+KEY.calculator = 'XF86Calculator'; KEY.mail = 'XF86Mail';
+KEY.browser = 'XF86WWW'; KEY.search_key = 'XF86Search';
+KEY.favorites = 'XF86Favorites'; KEY.sleep = 'XF86Sleep';
+KEY.numpad_period = 'KP_Decimal'; KEY.kp_period = 'KP_Decimal';
 const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
   '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
   '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
@@ -91,7 +101,8 @@ const SYMBOL_NAMES = { underscore: '_', tilde: '~', pipe: '|', colon: ':',
   at: '@', hash: '#', pound: '#', dollar: '$', percent: '%', caret: '^',
   ampersand: '&', asterisk: '*', star: '*', left_paren: '(', open_paren: '(',
   right_paren: ')', close_paren: ')', left_brace: '{', right_brace: '}',
-  left_bracket: '[', right_bracket: ']' };
+  left_bracket: '[', right_bracket: ']', dot: '.', full_stop: '.',
+  hyphen: '-', dash: '-' };
 function keyCombo(keys) {
   const text = String(keys || '').trim().toLowerCase();
   // "page down" / "arrow left" like linux/tools.js; lone '-' is minus.
@@ -309,7 +320,12 @@ function macDriver() {
         right_alt: 'option down', left_ctrl: 'control down',
         right_ctrl: 'control down', left_shift: 'shift down',
         right_shift: 'shift down', left_super: 'command down',
-        right_super: 'command down' };
+        right_super: 'command down', altgr: 'option down',
+        left_option: 'option down', right_option: 'option down',
+        left_command: 'command down', right_command: 'command down',
+        left_win: 'command down', right_win: 'command down',
+        left_meta: 'command down', right_meta: 'command down',
+        left_control: 'control down', right_control: 'control down' };
       const codes = { enter: 36, return: 36, tab: 48, escape: 53, esc: 53,
         backspace: 51, delete: 117, space: 49, up: 126, down: 125,
         left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121,
@@ -325,7 +341,7 @@ function macDriver() {
         numpad_divide: 75, kp_add: 69, kp_plus: 69, numpad_add: 69,
         kp_subtract: 78, kp_minus: 78, numpad_subtract: 78,
         kp_multiply: 67, kp_divide: 75, kp_decimal: 65, kp_enter: 76,
-        kp_equal: 81, numpad_equal: 81,
+        kp_equal: 81, numpad_equal: 81, numpad_period: 65, kp_period: 65,
         '-': 27, '=': 24, ',': 43, '.': 47, '/': 44, ';': 41, "'": 39,
         '`': 50, '\\': 42, '[': 33, ']': 30 };
       for (let i = 1; i <= 20; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90][i - 1];

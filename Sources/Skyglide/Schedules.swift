@@ -78,6 +78,101 @@ enum Schedules {
         }
         // "after 30 minutes" is "in 30m" (JS parity).
         if parts.first == "after" { parts[0] = "in" }
+        // "in two hours" / "daily nine am" / "mondays 9am" (JS parity).
+        let wordNums = ["one": "1", "two": "2", "three": "3", "four": "4",
+                        "five": "5", "six": "6", "seven": "7", "eight": "8",
+                        "nine": "9", "ten": "10", "eleven": "11",
+                        "twelve": "12"]
+        let pluralDays = ["sundays": "sunday", "mondays": "monday",
+                          "tuesdays": "tuesday", "wednesdays": "wednesday",
+                          "thursdays": "thursday", "fridays": "friday",
+                          "saturdays": "saturday"]
+        parts = parts.map { wordNums[$0] ?? pluralDays[$0] ?? $0 }
+        let dayNames = ["sun", "sunday", "mon", "monday", "tue", "tues",
+                        "tuesday", "wed", "wednesday", "thu", "thur",
+                        "thurs", "thursday", "fri", "friday", "sat",
+                        "saturday"]
+        // "daily 9 in the morning" / "friday 6 in the evening".
+        if let i = parts.firstIndex(of: "in"), i > 0, i + 2 < parts.count,
+           parts[i + 1] == "the",
+           ["morning", "afternoon", "evening", "night"].contains(parts[i + 2]) {
+            parts[i - 1] += parts[i + 2] == "morning" ? "am" : "pm"
+            parts.removeSubrange(i...(i + 2))
+        }
+        // "9am every monday" / "weekly on monday" / "every week on
+        // monday" / "on weekdays 9am" word order (JS parity).
+        if parts.count == 3, ["every", "on"].contains(parts[1]),
+           dayNames.contains(parts[2]) {
+            parts = ["weekly", parts[2], parts[0]]
+        }
+        if parts.count == 4, parts[0] == "weekly", parts[1] == "on" {
+            parts.remove(at: 1)
+        }
+        if parts.count == 5, parts[0] == "every", parts[1] == "week",
+           parts[2] == "on" {
+            parts = ["weekly", parts[3], parts[4]]
+        }
+        if parts.count >= 3, parts[0] == "on",
+           ["weekday", "weekdays", "weekend", "weekends"].contains(parts[1]) {
+            parts.removeFirst()
+        }
+        // "every friday evening" / "monday evening": weekly daypart.
+        let daypartTime = ["morning": "9:00am", "mornings": "9:00am",
+                           "afternoon": "2:00pm", "afternoons": "2:00pm",
+                           "evening": "6:00pm", "evenings": "6:00pm",
+                           "night": "9:00pm", "nights": "9:00pm"]
+        if let when = parts.last.flatMap({ daypartTime[$0] }) {
+            if parts.count == 2, dayNames.contains(parts[0]) {
+                parts = ["weekly", parts[0], when]
+            } else if parts.count == 3, parts[0] == "every",
+                      dayNames.contains(parts[1]) {
+                parts = ["weekly", parts[1], when]
+            }
+        }
+        // "weekday mornings 8am": daypart named, time given anyway.
+        if parts.count == 3,
+           ["weekday", "weekdays", "weekend", "weekends"].contains(parts[0]),
+           daypartTime[parts[1]] != nil {
+            parts = [(parts[0].hasSuffix("s") ? parts[0] : parts[0] + "s"),
+                     parts[2]]
+        }
+        // "in an hour and a half" / "every 2 hours and a half".
+        if parts.count >= 5, ["every", "in"].contains(parts[0]),
+           Array(parts.suffix(3)) == ["and", "a", "half"],
+           parts.contains("hour") || parts.contains("hours") {
+            let n = parts.first(where: { Int($0) != nil }) ?? "1"
+            parts = [parts[0], n + "h30m"]
+        }
+        // "daily 09:00 hrs": a time with a unit tail, not a duration.
+        if parts.count >= 3, ["hrs", "hr", "hours"].contains(parts.last ?? ""),
+           ["daily", "weekday", "weekdays", "weekend", "weekends",
+            "tomorrow", "tonight"].contains(parts[0]) {
+            parts.removeLast()
+        }
+        // Monthly said plainly (JS parity): canonicalise to the
+        // "monthly on the N time" shape the parser below knows.
+        if parts.contains("last"), parts.contains("day"),
+           parts.contains("month") || parts.contains("monthly") {
+            parts = ["monthly", "on", "the", "31st", parts.last ?? ""]
+        } else if let of = parts.firstIndex(of: "of"), of > 0,
+                  parts.contains("month") {
+            // "on 1st of every month 9am" / "1st of the month 9am"
+            let dom = parts[of - 1] == "first" ? "1st" : parts[of - 1]
+            parts = ["monthly", "on", "the", dom, parts.last ?? ""]
+        } else {
+            if let i = parts.firstIndex(of: "first"),
+               parts.contains("month") || parts.contains("monthly") {
+                parts[i] = "1st" // "every month on the first 9am"
+            }
+            // "monthly on 1st 9am" (no "the")
+            if parts.count == 4, parts[0] == "monthly", parts[1] == "on" {
+                parts.insert("the", at: 2)
+            }
+            if parts.count == 5, parts[0] == "every", parts[1] == "month",
+               parts[2] == "on", parts[3] != "the" {
+                parts.insert("the", at: 3)
+            }
+        }
         // "9am daily" / "9am weekdays" / "9am every day" word order.
         if parts.count == 2,
            ["daily", "weekday", "weekdays", "weekend", "weekends"]

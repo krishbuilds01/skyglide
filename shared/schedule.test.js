@@ -292,3 +292,49 @@ test('monthly, every N days, daypart bare hour', () => {
   assert.deepEqual(parseSpec('every weekday morning 9'),
     { kind: 'weekdays', h: 9, min: 0 });
 });
+
+test('weekday evenings, word numbers, last day of month', () => {
+  assert.deepEqual(parseSpec('every friday evening'),
+    { kind: 'weekly', day: 5, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('monday evening'),
+    { kind: 'weekly', day: 1, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('daily 9 in the morning'),
+    { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('friday 6 in the evening'),
+    { kind: 'weekly', day: 5, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('9am every monday'),
+    { kind: 'weekly', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('weekly on monday 9am'),
+    { kind: 'weekly', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every week on monday 9am'),
+    { kind: 'weekly', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('on weekdays 9am'),
+    { kind: 'weekdays', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('weekday mornings 8am'),
+    { kind: 'weekdays', h: 8, min: 0 });
+  assert.deepEqual(parseSpec('mondays 9am'),
+    { kind: 'weekly', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('monthly on 1st 9am'),
+    { kind: 'monthly', dom: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('on 1st of every month 9am'),
+    { kind: 'monthly', dom: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every month on the first 9am'),
+    { kind: 'monthly', dom: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('last day of month 9am'),
+    { kind: 'monthly', dom: 31, h: 9, min: 0 });
+  const feb = nextRun('last day of month 9am', new Date(2026, 1, 1));
+  assert.equal(feb.getMonth(), 1); assert.equal(feb.getDate(), 28);
+  assert.deepEqual(parseSpec('in two hours'),
+    { kind: 'once', ms: 7200000 });
+  assert.deepEqual(parseSpec('every two hours'),
+    { kind: 'every', ms: 7200000 });
+  assert.deepEqual(parseSpec('daily nine am'),
+    { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('after an hour'),
+    { kind: 'once', ms: 3600000 });
+  assert.deepEqual(parseSpec('in an hour and a half'),
+    { kind: 'once', ms: 5400000 });
+  assert.deepEqual(parseSpec('daily 09:00 hrs'),
+    { kind: 'daily', h: 9, min: 0 });
+  assert.equal(parseSpec('tomorrow'), null); // no time is still a guess
+});
