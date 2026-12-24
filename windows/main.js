@@ -44,7 +44,7 @@ function displayTool(name, a) {
     const cursor = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     return displaysMod.describeDisplays(all, cursor.id, pinnedDisplayId);
   }
-  const r = displaysMod.lookDisplay(all, Math.round(Number(a.index)));
+  const r = displaysMod.lookDisplay(all, Number(a.index));
   if (r.error) return r.error;
   pinnedDisplayId = r.pinnedId;
   lastThumb = null; controlCache = new Map(); // coords now mean another screen
@@ -120,7 +120,11 @@ function vkKeys(text) {
   if (t === '+' || t.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   const keys = names.flatMap((k) => k === 'plus' ? [16, 187]
     : [VK[k] || (k.length === 1 && /[a-z0-9]/.test(k) ? k.toUpperCase().charCodeAt(0) : null)]);
-  return keys.length && !keys.includes(null) ? keys : null;
+  if (!keys.length || keys.includes(null)) return null;
+  // "a+b" / "ctrl+ctrl+c" are typos, not combos (Linux/Mac reject too).
+  if (keys.filter((k) => ![16, 17, 18, 91].includes(k)).length > 1) return null;
+  if (new Set(keys).size !== keys.length) return null;
+  return keys;
 }
 
 // The navy logo pointer on screen while Skyglide works, like Mac, with the
@@ -228,7 +232,8 @@ async function tool(name, a) {
     let all = {};
     try { all = JSON.parse(fs.readFileSync(
       path.join(app.getPath('home'), '.skyglide-memory.json'), 'utf8')); } catch {}
-    if (!all[String(a.name || '').trim().toLowerCase()])
+    const savedRoutine = all[String(a.name || '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase()];
+    if (typeof savedRoutine !== 'string' || !savedRoutine.trim())
       return 'error: no saved routine "' + a.name + '" — save_routine first, then schedule it';
     return schedules.add(a.name, a.spec);
   }
@@ -284,9 +289,12 @@ async function saveScreenshot(a) {
   const t = new Date(), p2 = (n) => String(n).padStart(2, '0');
   const base = `Screenshot ${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} at ${p2(t.getHours())}.${p2(t.getMinutes())}.${p2(t.getSeconds())}`;
   fs.mkdirSync(folder, { recursive: true }); // fresh profile may have no Pictures yet
-  let file = path.join(folder, base + '.png');
-  for (let i = 2; fs.existsSync(file); i++) file = path.join(folder, `${base} (${i}).png`);
-  fs.writeFileSync(file, img.toPNG());
+  const png = img.toPNG(); let file;
+  for (let i = 1; ; i++) { // wx: exists-then-write raced a same-second shot
+    file = path.join(folder, base + (i > 1 ? ` (${i})` : '') + '.png');
+    try { fs.writeFileSync(file, png, { flag: 'wx' }); break; }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
   return 'Saved screenshot to ' + file;
 }
 // Held key/mouse must never stick: Esc, disconnect and quit all release.
@@ -482,12 +490,14 @@ async function toolInner(name, a) {
       if (name === 'save_routine') {
         if (!String(a.steps || '').trim()) return 'error: routine needs steps';
         if (String(a.steps).length > 4000) return 'error: routine steps too long (max 4000 chars)';
-        all[String(a.name).trim().toLowerCase()] = String(a.steps);
+        // Flatten+cap the name: a newline forged rows in list_routines.
+        const rname = String(a.name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
+        all[rname] = String(a.steps);
         fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
         try { fs.chmodSync(file, 0o600); } catch {}
-        return 'saved: ' + a.name; }
+        return 'saved: ' + rname; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
-      const key = String(a.name).trim().toLowerCase();
+      const key = String(a.name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       if (all[key]) return all[key];
       // Smart memory: find by meaning (word overlap), not exact name.
       const q = new Set(String(a.name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));

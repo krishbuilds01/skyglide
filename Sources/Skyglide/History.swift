@@ -49,6 +49,12 @@ enum History {
         "list_files", "find_files", "read_file", "save_screenshot"]
 
     static func summarize(_ name: String, _ args: [String: Any]) -> String {
+        // One line, capped (history.js parity): a label/path with newlines
+        // forged extra history rows in the list the model reads back.
+        func clean(_ value: String) -> String {
+            String(value.split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ").prefix(80))
+        }
         switch name {
         case "type":
             let count = (args["text"] as? String)?.count ?? 0
@@ -56,8 +62,8 @@ enum History {
                 (args["clear_first"] as? Bool == true ? " (replaced field)" : "")
         case "set_clipboard":
             return "copied \((args["text"] as? String)?.count ?? 0) chars to clipboard"
-        case "save_routine": return "saved routine \"\(args["name"] as? String ?? "")\""
-        case "open_app": return "opened \(args["name"] as? String ?? "")"
+        case "save_routine": return "saved routine \"\(clean(args["name"] as? String ?? ""))\""
+        case "open_app": return "opened \(clean(args["name"] as? String ?? ""))"
         case "navigate", "browser_open":
             // No query/fragment/credentials in the log (history.js parity).
             var raw = args["url"] as? String ?? ""
@@ -66,15 +72,15 @@ enum History {
                !raw[scheme.upperBound..<at.lowerBound].contains("/") {
                 raw.removeSubrange(scheme.upperBound...at.lowerBound)
             }
-            let clean = raw.split(whereSeparator: { $0 == "?" || $0 == "#" })
+            let stripped = raw.split(whereSeparator: { $0 == "?" || $0 == "#" })
                 .first.map(String.init) ?? raw
-            return "opened \(String(clean.prefix(80)))"
-        case "click_named": return "clicked \"\(args["label"] as? String ?? "")\""
+            return "opened \(clean(stripped))"
+        case "click_named": return "clicked \"\(clean(args["label"] as? String ?? ""))\""
         case "move_file":
-            return "moved \(args["from"] as? String ?? "") -> \(args["to"] as? String ?? "")"
-        case "trash_file": return "trashed \(args["path"] as? String ?? "")"
-        case "hotkey": return "pressed \(args["keys"] as? String ?? "")"
-        case "press_key": return "pressed \(args["key"] as? String ?? "")"
+            return "moved \(clean(args["from"] as? String ?? "")) -> \(clean(args["to"] as? String ?? ""))"
+        case "trash_file": return "trashed \(clean(args["path"] as? String ?? ""))"
+        case "hotkey": return "pressed \(clean(args["keys"] as? String ?? ""))"
+        case "press_key": return "pressed \(clean(args["key"] as? String ?? ""))"
         default: return name.replacingOccurrences(of: "_", with: " ")
         }
     }

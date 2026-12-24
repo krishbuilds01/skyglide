@@ -187,7 +187,7 @@ const NO_SHOT = ['write', 'highlight', 'clear_annotations', 'confirm',
   'browser_type', 'history', 'undo', 'save_screenshot', 'key_down',
   'key_up', 'schedule_routine', 'list_schedules', 'cancel_schedule',
   'demo', 'list_files', 'find_files', 'move_file', 'make_folder',
-  'trash_file', 'read_file', 'list_displays'];
+  'trash_file', 'read_file', 'list_displays', 'end_call'];
 // Which call (if any) earns the post-batch observe. Only the LAST call
 // counts: [click, browser_click] used to observe anyway because an
 // earlier call acted, re-sending a screenshot after the browser result

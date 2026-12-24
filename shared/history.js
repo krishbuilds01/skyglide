@@ -58,7 +58,7 @@ function summarize(name, a) {
     case 'open_app': return `opened ${clean(a.name)}`;
     case 'navigate': case 'browser_open':
       // No query/credentials in the log: ?token=... is a secret.
-      return `opened ${String(a.url || '').replace(/^(https?:\/\/)[^/@]+@/i, '$1').split(/[?#]/)[0].slice(0, 80)}`; // #access_token= is a secret too
+      return `opened ${clean(String(a.url || '').replace(/^(https?:\/\/)[^/@]+@/i, '$1').split(/[?#]/)[0])}`; // #access_token= is a secret too
     case 'click_named': return `clicked "${clean(a.label)}"`;
     case 'move_file': return `moved ${clean(a.from)} -> ${clean(a.to)}`;
     case 'trash_file': return `trashed ${clean(a.path)}`;

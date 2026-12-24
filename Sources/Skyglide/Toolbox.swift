@@ -151,7 +151,7 @@ final class Toolbox {
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
-        tool("schedule_routine", "Run a saved routine later: spec daily 09:00, weekdays 09:30, weekends 10:00, weekly mon 18:00, every 2h, in 30m.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
+        tool("schedule_routine", "Run a saved routine later: spec daily 09:00, weekdays 09:30, weekends 10:00, weekly mon 18:00, every 2h, in 30m, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
         tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),

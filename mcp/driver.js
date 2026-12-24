@@ -48,7 +48,12 @@ function keyCombo(keys) {
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !k)) return null;
   const mapped = names.map((k) => KEY[k] || (k.length === 1 ? k : null));
-  return mapped.includes(null) ? null : mapped.join('+');
+  if (mapped.includes(null)) return null;
+  // "a+b" / "ctrl+ctrl+c" are typos, not combos (other platforms reject too).
+  const mods = ['ctrl', 'alt', 'shift', 'super'];
+  if (mapped.filter((k) => !mods.includes(k)).length > 1) return null;
+  if (new Set(mapped).size !== mapped.length) return null;
+  return mapped.join('+');
 }
 
 function fakeDriver() {

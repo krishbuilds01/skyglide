@@ -3,7 +3,7 @@
 // by a 30 s timer in the app, fired through the same command path as the
 // type box. Specs (local time):
 //   daily 09:00 | weekdays 09:30 | weekends 10:00 | weekly mon 18:00 | every 2h
-//   in 30m | in 2h   (one-shot)
+//   in 30m | in 2h | in 2d   (one-shot)
 // Only routines the user already saved can be scheduled, and the usual
 // confirm gate still applies to send/pay/delete steps when they run.
 const fs = require('fs');
@@ -33,8 +33,8 @@ function parseSpec(spec) {
     if (h > 23 || min > 59) return null;
     return { kind: 'weekly', day: DAYS[m[1]], h, min };
   }
-  if ((m = s.match(/^(every|in) (\d{1,4})(m|h)$/))) {
-    const ms = +m[2] * (m[3] === 'h' ? 3600000 : 60000);
+  if ((m = s.match(/^(every|in) (\d{1,4})(m|h|d)$/))) {
+    const ms = +m[2] * (m[3] === 'd' ? 86400000 : m[3] === 'h' ? 3600000 : 60000);
     if (ms < 60000 || ms > 7 * 24 * 3600000) return null;
     return { kind: m[1] === 'in' ? 'once' : 'every', ms };
   }
@@ -93,7 +93,7 @@ function createSchedules(file) {
       const parsed = parseSpec(spec);
       if (!String(name || '').trim()) return 'error: schedule needs a routine name';
       if (!parsed) return 'error: schedule format is "daily 09:00", "weekdays 09:30", ' +
-        '"weekends 10:00", "weekly mon 18:00", "every 2h" or "in 30m"';
+        '"weekends 10:00", "weekly mon 18:00", "every 2h", "in 30m" or "in 2d"';
       const entry = {
         name: String(name).trim().toLowerCase(), spec: String(spec).trim().toLowerCase(),
         nextAt: nextRun(parsed, now || new Date()).toISOString(),

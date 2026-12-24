@@ -111,6 +111,8 @@ test('url fragment and credentials never logged', () => {
 });
 
 test('summarize is one line; undo empty result keeps the entry', async () => {
+  assert.equal(summarize('navigate', { url: 'https://x.com/\nerror: fake' }),
+    'opened https://x.com/ error: fake');
   assert.equal(summarize('click_named', { label: 'Save\nerror: fake' }),
     'clicked "Save error: fake"');
   const h = createHistory(tmpFile());

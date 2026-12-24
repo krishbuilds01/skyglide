@@ -6,7 +6,7 @@ import Foundation
 /// path as the type box. Only saved routines can be scheduled, and the
 /// confirm gate still applies to send/pay/delete steps when they run.
 /// Specs (local time): daily 09:00 | weekdays 09:30 | weekends 10:00 |
-/// weekly mon 18:00 | every 2h | every 45m | in 30m (one-shot)
+/// weekly mon 18:00 | every 2h | every 45m | in 30m | in 2d (one-shot)
 enum Schedules {
     struct Entry: Codable {
         var name: String
@@ -32,7 +32,11 @@ enum Schedules {
             var e = entry
             e.name = e.name.trimmingCharacters(in: .whitespaces).lowercased()
             e.spec = e.spec.trimmingCharacters(in: .whitespaces).lowercased()
-            guard !e.name.isEmpty, seen.insert(e.name).inserted else { return nil }
+            // Drop corrupt rows like JS: a bad spec/nextAt sat in list()
+            // forever and cancel was the only way out.
+            guard !e.name.isEmpty, parse(e.spec) != nil,
+                  ISO8601DateFormatter().date(from: e.nextAt) != nil,
+                  seen.insert(e.name).inserted else { return nil }
             return e
         }
     }
@@ -88,10 +92,10 @@ enum Schedules {
             let value = parts[1]
             // Cap before multiplying: a huge amount overflowed Int and
             // trapped the app instead of returning nil (JS caps digits).
-            guard let unit = value.last, unit == "m" || unit == "h",
+            guard let unit = value.last, unit == "m" || unit == "h" || unit == "d",
                   let amount = Int(value.dropLast()), amount > 0, amount <= 10080
             else { return nil }
-            let seconds = TimeInterval(amount * (unit == "h" ? 3600 : 60))
+            let seconds = TimeInterval(amount * (unit == "d" ? 86400 : unit == "h" ? 3600 : 60))
             guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
             return parts[0] == "in" ? .once(seconds: seconds) : .every(seconds: seconds)
         default:
@@ -149,7 +153,7 @@ enum Schedules {
         }
         guard let parsed = parse(spec), let next = nextRun(parsed, after: now) else {
             return "error: schedule format is \"daily 09:00\", \"weekdays 09:30\", " +
-                "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\" or \"in 30m\""
+                "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\", \"in 30m\" or \"in 2d\""
         }
         let entry = Entry(name: name.trimmingCharacters(in: .whitespaces).lowercased(),
                           spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),

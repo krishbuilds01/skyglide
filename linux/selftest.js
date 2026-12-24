@@ -270,6 +270,31 @@ async function main() {
     check('mic blocked status is shown, not overwritten',
       /Microphone blocked/.test(await ev("document.getElementById('status').textContent")),
       await ev("document.getElementById('status').textContent"));
+    // Decl required is per-tool (label/path were optional everywhere),
+    // dictate refuses while Gemini's mic is open, end_call hangs up
+    // after replying (Mac parity).
+    const declJson = JSON.parse(await ev("JSON.stringify(decl)"));
+    const reqOf = (n) => declJson.find((d) => d.name === n).parameters.required;
+    check('decl required: label/path/seconds required, optionals stay optional',
+      reqOf('click_named').includes('label') && reqOf('trash_file').includes('path') &&
+      reqOf('wait').includes('seconds') && !reqOf('type').includes('x') &&
+      !reqOf('find_files').includes('path') && !!declJson.find((d) => d.name === 'end_call'));
+    await ev("startMic=()=>{};document.getElementById('connect').click()");
+    await sleep(300);
+    await ev("window.__sockets[4].open();window.__sockets[4].msg({setupComplete:{}})");
+    await sleep(300);
+    await ev("document.getElementById('localSpeech').checked=true;paintSpeech();" +
+      "document.getElementById('dictate').click()");
+    await sleep(200);
+    check('dictate while connected refused (no double-hear)',
+      /just talk/.test(await ev("document.getElementById('status').textContent")),
+      await ev("document.getElementById('status').textContent"));
+    await ev("window.__sockets[4].msg({toolCall:{functionCalls:[{id:'9',name:'end_call',args:{}}]}})");
+    await sleep(600);
+    check('end_call replies then hangs up',
+      /toolResponse/.test(await ev("window.__sockets[4].sent.join(' ')")) &&
+      /mic off|Listening/.test(await ev("document.getElementById('status').textContent")),
+      await ev("document.getElementById('status').textContent"));
     await ev("disconnect();window.WebSocket=window.__realWS;" +
       "document.getElementById('key').value='';require('electron').ipcRenderer.invoke('key-set','');location.reload()");
     await sleep(1200);

@@ -167,11 +167,20 @@ async function handle(msg) {
 if (require.main === module) {
   const rl = readline.createInterface({ input: process.stdin });
   let queue = Promise.resolve();
+  const cancelled = new Set(); // ids cancelled while queued behind a slow call
   rl.on('line', (line) => {
     if (!line.trim()) return;
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
+    if (msg.method === 'notifications/cancelled') {
+      // A queued click the client cancelled must never land.
+      if (msg.params?.requestId != null) {
+        cancelled.add(msg.params.requestId);
+        if (cancelled.size > 200) cancelled.clear();
+      }
+      return;
+    }
     // ping/initialize/tools-list must not queue behind a 15s screenshot:
     // clients time the whole session out waiting for a pong.
     if (msg.method !== 'tools/call') {
@@ -181,6 +190,7 @@ if (require.main === module) {
       return;
     }
     queue = queue.then(async () => {
+      if (cancelled.delete(msg.id)) return;
       const out = await handle(msg);
       if (out) process.stdout.write(JSON.stringify(out) + '\n');
     }).catch(() => {});

@@ -19,7 +19,7 @@ function readingMs(text){const words=String(text||'').trim().split(/\s+/).filter
  return Math.min(11000,Math.max(2500,1400+words*340));}
 function fadeOut(el,ms){setTimeout(()=>{el.style.opacity='0';setTimeout(()=>el.remove(),300);},ms);}
 ipcRenderer.on('write',(_,a)=>{const el=document.createElement('div');el.className='board';
- a=a||{};el.textContent=String(a.text??'');const col=String(a.color||'black').toLowerCase();
+ a=a||{};el.textContent=String(a.text??'').slice(0,500);const col=String(a.color||'black').toLowerCase();
  el.style.background=COLORS[col]||COLORS.black;
  if(['yellow','white'].includes(col))el.style.color='#000';
  el.style.fontSize=a.size==='big'?'28px':a.size==='small'?'14px':'18px';
@@ -34,7 +34,7 @@ ipcRenderer.on('highlight',(_,a)=>{a=a||{};const el=document.createElement('div'
  const hx=Math.min(999,Math.max(0,Number(a.x)||0)),hy=Math.min(999,Math.max(0,Number(a.y)||0));
  el.style.left=Math.max(0,(hx-hw/2)/1000*innerWidth)+'px';el.style.top=Math.max(0,(hy-hh/2)/1000*innerHeight)+'px';
  el.style.width=(hw/1000*innerWidth)+'px';el.style.height=(hh/1000*innerHeight)+'px';
- if(a.label){const t=document.createElement('div');t.textContent=a.label;
+ if(a.label){const t=document.createElement('div');t.textContent=String(a.label).slice(0,120);
   t.style.cssText='position:absolute;top:-30px;left:50%;transform:translateX(-50%);background:#0a84ff;color:#fff;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap';
   el.appendChild(t);}
  document.body.appendChild(el);

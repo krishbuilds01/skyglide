@@ -90,6 +90,14 @@ test('full day names and every-day specs parse', () => {
   assert.equal(parseSpec('weekly funday 9:00'), null);
 });
 
+test('day-unit specs parse, capped at a week', () => {
+  const { parseSpec } = require('./schedule');
+  assert.deepEqual(parseSpec('in 2d'), { kind: 'once', ms: 2 * 86400000 });
+  assert.deepEqual(parseSpec('every 1d'), { kind: 'every', ms: 86400000 });
+  assert.equal(parseSpec('in 8d'), null);
+  assert.equal(parseSpec('every 0d'), null);
+});
+
 test('weekends spec lands on Saturday', () => {
   assert.deepEqual(parseSpec('weekends 10:00'), { kind: 'weekends', h: 10, min: 0 });
   const next = nextRun('weekends 10:00', thu(9, 0)); // Thu 2026-12-24

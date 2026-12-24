@@ -255,6 +255,17 @@ async function cdpBench() {
     'truncation noted to the model', '');
   row('local Connect, model not pulled', 'said ready, first task failed',
     'model checked, pull hint shown', '');
+  row('Windows Updates button second check', 'updating latched, button dead',
+    'resets after every check', '');
+  row('decl omits label/path/seconds', 'optional everywhere, error turn burned',
+    'required per tool (Mac parity)', '');
+  row('say goodbye on Win/Linux', 'no end_call tool, stayed connected',
+    'end_call replies then hangs up', '');
+  row('dictate while Gemini connected', 'both mics heard it, command ran twice',
+    'refused with honest status', '');
+  row('schedule in 2d', 'rejected, only m/h units', 'parses (all platforms)', '');
+  row('MCP cancelled queued click', 'cancel ignored, click landed',
+    'queued call skipped', '');
 }
 
 function guiBenches() {

@@ -130,7 +130,9 @@ function paintKey(){
  const has=!!$('key').value.trim();
  $('keyAction').innerHTML=(has?'Change':'Add')+' <span class="chev">›</span>';
  $('keyAction').className='linkVal'+(has?'':' warn');
- if(!has&&!connected)setStatus('Add your Gemini key');}
+ if(!has&&!connected)setStatus('Add your Gemini key');
+ else if(has&&!connected&&$('status').textContent==='Add your Gemini key')
+  setStatus($('wake').checked?'Listening for “Hey Skyglide”':'Disconnected — mic off');}
 $('keyRow').onclick=()=>{const f=$('keyFields');
  f.style.display=f.style.display==='none'?'block':'none';fitPanel();
  if(f.style.display!=='none')$('key').focus();};
@@ -314,7 +316,7 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['write','Canvas annotation: text anywhere on screen, independent of cursor, many at once (batch several). Optional color black/red/blue/green/yellow/white, size small/normal/big, seconds',['text','x','y','color','size','seconds']],
 ['clear_annotations','Remove every on-screen annotation and highlight',[]],
 ['confirm','Hard review pause: Approve/Cancel on screen, waits. MUST use before sending, posting, paying, deleting, submitting, installing. Only proceed if approved',['message']],
-['highlight','Box something on screen',['x','y','width','height']],
+['highlight','Box something on screen, optional label',['x','y','width','height','label']],
 ['get_clipboard','Read the clipboard text',[]],['set_clipboard','Put text on the clipboard',['text']],
 ['browser_open','Open URL in Chrome, exact control. Prefer for web tasks',['url']],
 ['browser_read','Read Chrome page text plus exact clickable labels',[]],['browser_click','Click Chrome button, link, checkbox, radio, switch, dropdown option or custom control by label e.g. Like, Remember me',['label']],
@@ -323,7 +325,7 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['get_routine','Load routine',['name']],['list_routines','List routines',[]],
 ['history','What you did recently, newest first. Use when user asks what you did',['count']],
 ['undo','Undo the last reversible action (clipboard, routine, typed text). Use when user says undo that',[]],
-['schedule_routine','Run a saved routine later: spec daily 09:00, weekdays 09:30, weekends 10:00, weekly mon 18:00, every 2h, in 30m',['name','spec']],
+['schedule_routine','Run a saved routine later: spec daily 09:00, weekdays 09:30, weekends 10:00, weekly mon 18:00, every 2h, in 30m, in 2d',['name','spec']],
 ['list_schedules','List scheduled routines',[]],['cancel_schedule','Cancel a scheduled routine',['name']],
 ['look_region','Zoom into a screen region (centre x,y, size w,h in 0-999) to read small text; next screenshot is the crop',['x','y','w','h']],
 ['demo','Safe scripted demo tour on screen, touches nothing. Use when user asks for a demo',[]],
@@ -332,13 +334,19 @@ const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['move_file','Move or rename a file/folder. Never overwrites. Ask before moving many files',['from','to']],
 ['make_folder','Create a folder',['path']],
 ['trash_file','Move a file to Trash (recoverable). Always ask the user first',['path']],
-['read_file','Read a text file (first 8000 characters)',['path']]];
-const OPTIONAL=['width','height','w','h','count','path','amount','x','y','clear_first','press_enter','times','field','app','color','size','seconds','label','left','top','right','bottom'];
+['read_file','Read a text file (first 8000 characters)',['path']],
+['end_call','Hang up this call. Use when the user says goodbye or asks you to disconnect or stop listening',[]]];
+// Optional per tool only: a flat list made label/path/seconds optional
+// everywhere, so the model could omit them and burn a turn on the error.
+const OPTIONAL={type:['x','y','clear_first','press_enter'],scroll:['x','y','amount'],
+ mouse_down:['x','y'],mouse_up:['x','y'],highlight:['width','height','label'],
+ write:['color','size','seconds'],save_screenshot:['left','top','right','bottom'],
+ look_region:['w','h'],history:['count'],find_files:['path'],tile_windows:['app'],
+ browser_type:['field'],press_key:['times'],system_key:['times']};
 const decl=TOOLS.map(([name,description,props])=>({name,description,parameters:{type:'OBJECT',
  properties:Object.fromEntries(props.map(p=>[p,{type:['clear_first','press_enter'].includes(p)?'BOOLEAN':
   ['x','y','width','height','w','h','count','amount','seconds','times','destination_x','destination_y','index','left','top','right','bottom'].includes(p)?'NUMBER':'STRING'}])),
- // x,y are optional only for type/scroll; everywhere else they are the point.
- required:props.filter(p=>!OPTIONAL.includes(p)||(!['type','scroll','mouse_down','mouse_up'].includes(name)&&['x','y'].includes(p)))}}));
+ required:props.filter(p=>!(OPTIONAL[name]||[]).includes(p))}}));
 const PROMPT=`You are Skyglide, a voice agent controlling this Linux PC. Coordinates run 0-999 across the screen from the top left. Speak as little as possible: "Done." "Opening YouTube." Under 6 words to confirm, no explanations unless asked. Respond in the language the user speaks.
 Plan silently, then send every predictable step together in ONE batch (open app, click field, type, enter); after the batch you get the exact controls list, or one screenshot when controls are sparse. Click listed controls with click_named by exact label; call look_again for the picture before clicking icon-only buttons (like, follow, play). Verify from the controls or screenshot that it actually worked; a tool result only means the click was sent. Never repeat a failed action the same way — change target or method. An "error:" result means that step did not happen.
 Split screen IS supported: tile_windows quadrants puts an app's 4 windows top-left, top-right, bottom-left, bottom-right. "Split Chrome into 4": tile_windows layout quadrants app chrome; if more windows are needed, open them (ctrl+n; for tabs copy each tab address ctrl+l ctrl+c, ctrl+n, ctrl+v enter) and tile again. Never say you cannot split or arrange windows. Never refuse a task as impossible without trying two different methods first.
@@ -400,7 +408,7 @@ async function connectOnce(){
 }
 // Run the whole batch, then observe once: controls list when rich, else one
 // screenshot. A picture per step was most of the wait, like on Mac.
-const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','save_screenshot','key_down','key_up','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file','list_displays'];
+const NO_SHOT=['write','highlight','clear_annotations','confirm','save_routine','get_routine','list_routines','get_clipboard','set_clipboard','browser_read','browser_open','browser_click','browser_type','history','undo','save_screenshot','key_down','key_up','schedule_routine','list_schedules','cancel_schedule','demo','list_files','find_files','move_file','make_folder','trash_file','read_file','list_displays','end_call'];
 const perf=(()=>{try{return require('./shared/perf');}catch{try{return require('../shared/perf');}catch{return null;}}})();
 const audioMod=(()=>{try{return require('./shared/audio');}catch{try{return require('../shared/audio');}catch{return null;}}})();
 const SETTLE={open_app:320,navigate:320,scroll:70,wait:0}; // fallback if perf missing
@@ -412,11 +420,14 @@ function runBatch(calls){const gen=batchGen;batchRunning++;
   .catch(()=>{}).finally(()=>{batchRunning--;maybeGoAway();
    if(batchRunning===0&&typeof drainLocalQueue==='function')drainLocalQueue();});}
 async function runBatchInner(calls,gen){
- const responses=[];let failed=false,failedName=null;
+ const responses=[];let failed=false,failedName=null,hangUp=false;
  for(let i=0;i<calls.length;i++){const call=calls[i];
   if(gen!==batchGen)return;
   if(cancelledCalls.has(call.id)){cancelledCalls.delete(call.id);return;} // server cancelled it: never run, never reply
+  // end_call is the panel's own hang-up (Mac parity): reply first, then
+  // disconnect, so the model does not talk into a closed socket.
   const result=failed?'error: not done, because the step before it failed'
+   :call.name==='end_call'?(hangUp=true,'Hanging up now. If you already said goodbye, say nothing more.')
    :await ipcRenderer.invoke('tool',call.name,call.args||{});
   // Cancelled confirm / not found / ambiguous: later steps must not run.
   if(!failed&&(perf?perf.toolFailed(result):String(result).startsWith('error:'))){
@@ -442,6 +453,7 @@ async function runBatchInner(calls,gen){
  for(let i=0;i<50&&gen===batchGen&&!userStopped&&!(ws&&ws.readyState===1);i++)await new Promise(r=>setTimeout(r,100));
  if(gen!==batchGen)return;
  if(ws&&ws.readyState===1)ws.send(JSON.stringify({toolResponse:{functionResponses:responses}}));
+ if(hangUp)disconnect();
 }
 function stopMic(){stream?.getTracks().forEach(t=>t.stop());stream=null;
  micSrc?.disconnect();micProc?.disconnect();micSrc=micProc=null;audioCtx?.suspend();}
@@ -528,7 +540,7 @@ function drainLocalQueue(){if(!localBusy&&batchRunning===0&&localQueue.length)ru
 // Ollama speaks /api/chat; everything else is OpenAI-compatible. A custom
 // Ollama port works by ending the URL in /api.
 async function localChat(messages,shot){
- const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'').replace(/\/v1$/,'');
+ const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/+$/,'').replace(/\/v1$/,'');
  const model=$('localModel').value.trim()||'qwen2.5vl';
  if(isOllama(base)){
   const msgs=messages.map((m,i)=>i===messages.length-1&&shot?{...m,images:[shot]}:m);
@@ -578,9 +590,10 @@ async function runLocal(task){
    if(reply.say)speakLocal(reply.say);
    messages.push({role:'assistant',content:JSON.stringify(reply)});
    if(reply.done||!reply.tools.length){setStatus(reply.say||'Done');break;}
-   const results=[];let cancelled=false,failedName=null;
+   const results=[];let cancelled=false,failedName=null,endLocal=false;
    for(let i=0;i<reply.tools.length;i++){const t=reply.tools[i];
     if(localStop)break;
+    if(t.name==='end_call'){endLocal=true;results.push('end_call: hanging up');break;}
     const r=await ipcRenderer.invoke('tool',t.name,t.args||{});
     results.push(t.name+': '+String(r).slice(0,4000));
     if(perf&&perf.toolFailed(r)){cancelled=r==='cancelled';if(!cancelled)failedName=t.name;break;}
@@ -588,6 +601,7 @@ async function runLocal(task){
     if(gap)await new Promise(res=>setTimeout(res,gap));
    }
    if(cancelled){setStatus('Cancelled');break;}
+   if(endLocal){setStatus(reply.say||'Done');break;}
    // Last call only, like the Gemini batch; settle for that call, not
    // the max over the batch (open_app already settled between steps).
    const actingName=perf?perf.observeAfter(reply.tools.map(t=>t.name),failedName):null;
@@ -609,7 +623,7 @@ $('connect').onclick=async()=>{
   if(localBusy){stopLocal();return;} // abort the fetch too, like Esc
   setStatus('Checking local server…');
   try{
-   const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/$/,'').replace(/\/v1$/,'');
+   const base=($('localUrl').value.trim()||'http://127.0.0.1:11434').replace(/\/+$/,'').replace(/\/v1$/,'');
    const r=await fetch(isOllama(base)?base.replace(/\/api$/,'')+'/api/tags':base+'/v1/models',{signal:AbortSignal.timeout(5000)});
    if(!r.ok)return setStatus('Local server answered '+r.status);
    const j=await r.json().catch(()=>({}));
@@ -678,6 +692,9 @@ async function speakLocal(text){
 let dictating=null,dictateStarting=false,dictateGen=0;
 $('dictate').onclick=async()=>{
  if(dictating)return dictating.stop();
+ // Gemini's mic is already open while connected: dictating too meant
+ // both heard the command and it ran twice.
+ if(connected||connecting)return setStatus('Connected — just talk, or disconnect to dictate locally',connected);
  if(dictateStarting)return; // double-tap while mic opens = two live mics
  if(!speech)return setStatus('Local speech unavailable in this build');
  dictateStarting=true;const dGen=++dictateGen;
