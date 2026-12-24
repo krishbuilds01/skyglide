@@ -148,7 +148,7 @@ function paintVoices(){
  // Loading first; the play button only appears once that voice has loaded
  // (no key = nothing loading, so show play and let the click explain).
  $('voiceList').innerHTML=VOICES.map(([name,title,char])=>{
-  const cached=!!localStorage['preview_'+name],loading=!cached&&!!$('key').value.trim();
+  const cached=!!localStorage['preview_'+name],loading=!cached&&typeof previewJobs!=='undefined'&&!!previewJobs[name];
   const prev=previewing===name?'♪':loading?'<span class="spin">◌</span>':'▶';
   return `<div class="voiceRow" data-v="${name}"><span>${title}</span><span class="char">${char}</span>`+
    `<button class="prev" data-p="${name}" title="Preview ${title}">${prev}</button>`+
@@ -192,7 +192,8 @@ async function fetchPreviewOnce(name){
     speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}}})});
  if(!r.ok)throw new Error('tts '+r.status);
  const j=await r.json();
- const data=j.candidates[0].content.parts[0].inlineData.data;
+ const data=j.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+ if(!data)throw new Error('tts 400'); // blocked/empty reply: retrying only burns quota
  try{localStorage['preview_'+name]=data;}catch{}
  return data;
 }
@@ -227,10 +228,13 @@ let prefetching=false;
 async function prefetchPreviews(){
  if(prefetching||!$('key').value.trim()||!$('voice').checked)return;
  prefetching=true;
- const first=localStorage.voiceName;
- const names=[first,...['Charon','Orus','Puck','Kore','Aoede','Zephyr'].filter(n=>n!==first)];
- for(const n of names){try{await fetchPreview(n);}catch{}paintPreview();}
- prefetching=false;
+ try{
+  const first=localStorage.voiceName;
+  const names=[first,...['Charon','Orus','Puck','Kore','Aoede','Zephyr'].filter(n=>n!==first)];
+  for(const n of names){
+   if(!$('voice').checked||!$('key').value.trim())break; // toggled off: stop spending quota
+   try{await fetchPreview(n);}catch{}paintPreview();}
+ }finally{prefetching=false;paintPreview();}
 }
 // Mac shows an update banner on open; check quietly, banner tap installs.
 (async()=>{try{
@@ -242,7 +246,9 @@ async function prefetchPreviews(){
 }catch{}})();
 $('banner').onclick=()=>$('updates').click();
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
+let updating=false;
 $('updates').onclick=async()=>{
+ if(updating)return;updating=true; // double-click raced two downloads/swaps
  $('updates').textContent='Checking…';
  try{
   const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',
@@ -252,6 +258,7 @@ $('updates').onclick=async()=>{
   else if(isNewer(tag,cur))ipcRenderer.invoke('openExternal','https://github.com/krishbuilds01/skyglide/releases/latest');
   else $('updates').textContent='Up to date';
  }catch{$('updates').textContent='Check failed';}
+ updating=false;
  setTimeout(()=>{$('updates').textContent='Updates';},4000);};
 // Wake word is opt-in (it keeps the mic listening while disconnected), like Mac.
 $('voice').checked=localStorage.voice!=='0';$('screen').checked=localStorage.screen!=='0';
@@ -435,7 +442,7 @@ async function runBatchInner(calls,gen){
 function stopMic(){stream?.getTracks().forEach(t=>t.stop());stream=null;
  micSrc?.disconnect();micProc?.disconnect();micSrc=micProc=null;audioCtx?.suspend();}
 function stopPlayback(){try{playCtx?.close();}catch{}playCtx=null;nextPlay=0;}
-function disconnect(){batchGen++;userStopped=true;pendingText=null;clearTimeout(setupTimer);goAwayPending=false;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
+function disconnect(){batchGen++;speechGen++;userStopped=true;pendingText=null;clearTimeout(setupTimer);goAwayPending=false;ipcRenderer.send('release-held');resumeHandle=null;connected=false;connecting=false;ipcRenderer.send('state',false);
  stopMic();stopPlayback();ws?.close();
  setStatus($('wake').checked?'Listening for “Hey Skyglide”':'Disconnected — mic off');}
 async function startMic(){
@@ -603,6 +610,8 @@ $('connect').onclick=async()=>{
 };
 ipcRenderer.removeAllListeners('command');
 ipcRenderer.on('command',(_,text)=>{
+ if(typeof text!=='string'||!text.trim())return; // never improvise an empty task
+ text=text.trim().slice(0,20000);
  const p=$('provider').value;
  if(p==='local'||p==='hybrid')return runLocal(text);
  if(connected&&ws&&ws.readyState===1)return sendText(text);
@@ -616,7 +625,7 @@ const escKey=escMod?escMod.createEscape():null;
 function escapePressed(){
  const busy=batchRunning>0||localBusy||dictating||dictateStarting||(playCtx&&nextPlay>playCtx.currentTime);
  const act=escKey?escKey.press(Date.now()/1000,busy,connected||connecting||localBusy||!!dictating||dictateStarting):'ignore';
- if(act==='stop'){batchGen++;dictateGen++;stopPlayback();ipcRenderer.send('release-held');if(localBusy)stopLocal();if(dictating)dictating.cancel();
+ if(act==='stop'){batchGen++;dictateGen++;speechGen++;stopPlayback();ipcRenderer.send('release-held');if(localBusy)stopLocal();if(dictating)dictating.cancel();
   setStatus(connected?'Stopped — Esc again to disconnect':'Stopped',connected);}
  else if(act==='disconnect'){if(localBusy)stopLocal();disconnect();}
 }
@@ -636,9 +645,12 @@ function paintSpeech(){$('dictateRow').style.display=$('localSpeech').checked?'b
 $('localSpeech').onchange=()=>{localStorage.localSpeech=$('localSpeech').checked?'1':'0';paintSpeech();
  if($('localSpeech').checked&&!speech)setStatus('Local speech unavailable in this build');};
 paintSpeech();
+let speechGen=0;
 async function speakLocal(text){
  if(!$('localSpeech').checked||!$('voice').checked||!speech||!text)return;
- const wav=await speech.speak(text);if(!wav)return;
+ const gen=speechGen;
+ const wav=await speech.speak(text);
+ if(!wav||gen!==speechGen||!$('localSpeech').checked||!$('voice').checked)return; // Esc/toggle won
  try{playCtx=playCtx||new AudioContext({sampleRate:24000});playCtx.resume?.();
   const bin=atob(wav),bytes=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
@@ -664,10 +676,11 @@ $('dictate').onclick=async()=>{
  const chunks=[];let heardAt=0,lastSound=Date.now();const started=Date.now();
  $('dictate').textContent='Listening… tap to send';setStatus('Listening locally…',true);
  dictateStarting=false;
- dictating={cancel:()=>{dictating=null;proc.disconnect();src.disconnect();
+ const cap=setTimeout(()=>{if(dictating)dictating.stop();},16000); // mic never stays open
+ dictating={cancel:()=>{clearTimeout(cap);dictating=null;proc.disconnect();src.disconnect();
    mic.getTracks().forEach(t=>t.stop());ctx.close();$('dictate').textContent='Dictate';},
   stop:async()=>{
-  dictating=null;proc.disconnect();src.disconnect();mic.getTracks().forEach(t=>t.stop());ctx.close();
+  clearTimeout(cap);dictating=null;proc.disconnect();src.disconnect();mic.getTracks().forEach(t=>t.stop());ctx.close();
   $('dictate').textContent='Dictate';
   const n=chunks.reduce((s,c)=>s+c.length,0),all=new Float32Array(n);let o=0;
   for(const c of chunks){all.set(c,o);o+=c.length;}

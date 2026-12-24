@@ -50,24 +50,30 @@ final class VoicePreview: ObservableObject {
         // Retry: free-tier TTS rate-limits bursts; a voice that failed once
         // usually lands on the second or third try.
         for attempt in 0..<3 {
-            if let wav = await fetchOnce(voice) { return wav }
+            let (wav, retryable) = await fetchOnce(voice)
+            if let wav { return wav }
+            // A bad key or blocked reply fails the same way every time;
+            // retrying it three times only burns free-tier quota slowly.
+            if !retryable { return nil }
             if attempt < 2 { try? await Task.sleep(for: .seconds(2 * (attempt + 1))) }
         }
         return nil
     }
 
-    private func fetchOnce(_ voice: Voice) async -> Data? {
-        if let hit = cache[voice] { cached.insert(voice); return hit }
+    /// (wav, worth retrying). Permanent failures say so instead of looping.
+    private func fetchOnce(_ voice: Voice) async -> (Data?, Bool) {
+        if let hit = cache[voice] { cached.insert(voice); return (hit, true) }
         let file = folder.appendingPathComponent("\(voice.rawValue).wav")
         if let saved = try? Data(contentsOf: file) {
             cache[voice] = saved
             cached.insert(voice)
-            return saved
+            return (saved, true)
         }
-        guard let key = Settings.apiKey,
+        let keyChars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let key = Settings.apiKey?.addingPercentEncoding(withAllowedCharacters: keyChars),
               let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=\(key)")
-        else { return nil }
-        var request = URLRequest(url: url)
+        else { return (nil, false) }
+        var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
@@ -78,21 +84,23 @@ final class VoicePreview: ObservableObject {
             ],
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, _) = try? await URLSession.shared.data(for: request),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (nil, true) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { return (nil, ![400, 401, 403].contains(status)) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let candidates = json["candidates"] as? [[String: Any]],
               let content = candidates.first?["content"] as? [String: Any],
               let parts = content["parts"] as? [[String: Any]],
               let inline = parts.first?["inlineData"] as? [String: Any],
               let base64 = inline["data"] as? String,
               let pcm = Data(base64Encoded: base64)
-        else { return nil }
+        else { return (nil, false) } // blocked/empty reply: same answer on retry
         let wav = wavData(pcm: pcm)
         cache[voice] = wav
         cached.insert(voice)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? wav.write(to: file)
-        return wav
+        return (wav, true)
     }
 
     private func playWav(_ data: Data) {

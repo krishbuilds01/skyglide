@@ -237,6 +237,14 @@ async function cdpBench() {
     'one socket, cancel stops batch; goAway resumes, interrupted silences', '');
   row('mic at 48kHz labelled 16kHz', 'slow-motion gibberish to model',
     audio.resample(new Float32Array(4800), 48000, 16000).length + ' samples from 4800 (true 16kHz)', '');
+  row('wake detector restart race', 'old exit orphaned new mic listener',
+    'identity-guarded; quit stops detector (Linux too)', '');
+  row('caption timer while connected', 'overlay hid, Stop button gone',
+    'Stop stays while connected; quiet overlay hides', '');
+  row('empty typed command', 'model improvised a task',
+    'ignored at IPC + panel', '');
+  row('Mac update copy failure', 'app deleted before ditto, gone',
+    'backup kept, rolled back on failure', '');
 }
 
 function guiBenches() {

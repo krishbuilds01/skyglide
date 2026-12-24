@@ -10,9 +10,10 @@ enum Update {
     static func newer() async -> String? {
         // The releases page redirect, not the API: no rate limit to silently fail on.
         let url = URL(string: "https://github.com/krishbuilds01/skyglide/releases/latest")!
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: 8)
         request.httpMethod = "HEAD"
         guard let (_, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
               let tag = response.url?.lastPathComponent, tag.hasPrefix("v") else { return nil }
         return isNewer(tag, than: current) ? tag : nil
     }
@@ -47,14 +48,22 @@ extension Update {
         progress("Downloading… 0%")
         let delegate = DownloadProgress { pct in Task { @MainActor in progress("Downloading… \(pct)%") } }
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
         guard let (downloaded, response) = try? await session.download(from: link),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
         progress("Installing…")
+        // A fresh private folder, not predictable /tmp names another local
+        // process could pre-plant as a symlink.
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("skyglide-update-\(UUID().uuidString)", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil
+        else { return false }
+        defer { try? FileManager.default.removeItem(at: dir) }
         // hdiutil refuses files without a .dmg extension; the download temp file has none.
-        let file = URL(fileURLWithPath: "/tmp/Skyglide-update.dmg")
-        try? FileManager.default.removeItem(at: file)
+        let file = dir.appendingPathComponent("Skyglide-update.dmg")
         guard (try? FileManager.default.moveItem(at: downloaded, to: file)) != nil else { return false }
-        let mount = "/tmp/skyglide-update"
+        let mount = dir.appendingPathComponent("mnt").path
+        try? FileManager.default.createDirectory(atPath: mount, withIntermediateDirectories: true)
         func run(_ path: String, _ args: [String]) -> Bool {
             let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
             return (try? p.run()) != nil && { p.waitUntilExit(); return p.terminationStatus == 0 }()
@@ -63,13 +72,20 @@ extension Update {
         guard run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-mountpoint", mount]) else { return false }
         defer { _ = run("/usr/bin/hdiutil", ["detach", mount, "-force"]) }
         let target = Bundle.main.bundleURL
-        let staged = "/tmp/Skyglide-staged.app"
-        _ = run("/bin/rm", ["-rf", staged])
+        let staged = dir.appendingPathComponent("Skyglide-staged.app").path
         guard run("/usr/bin/ditto", ["\(mount)/Skyglide.app", staged]) else { return false }
-        let ok = run("/bin/rm", ["-rf", target.path])
-            && run("/usr/bin/ditto", [staged, target.path])
-        if ok { AppDelegate.relaunch() }
-        return ok
+        // Keep the working app until the new one is fully in place: deleting
+        // it first meant a failed copy left no Skyglide at all.
+        let backup = dir.appendingPathComponent("Skyglide-backup.app")
+        guard (try? FileManager.default.moveItem(at: target, to: backup)) != nil else { return false }
+        let ok = run("/usr/bin/ditto", [staged, target.path])
+        if !ok {
+            _ = run("/bin/rm", ["-rf", target.path]) // partial copy
+            try? FileManager.default.moveItem(at: backup, to: target)
+            return false
+        }
+        AppDelegate.relaunch()
+        return true
     }
 }
 

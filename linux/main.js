@@ -62,6 +62,17 @@ try {
 } catch {}
 
 let panel, overlay, tray, bar, overlayTimer, connected = false, speedSide = 1024;
+// Hide the overlay after a quiet spell, but never while connected: the
+// Stop button lives there, and a caption timer used to hide it mid-task.
+function armOverlayHide(ms) {
+  clearTimeout(overlayTimer);
+  overlayTimer = setTimeout(() => {
+    if (!overlay || overlay.isDestroyed()) return;
+    overlay.webContents.send('cursor-hide');
+    if (!connected) overlay.hide();
+  }, ms);
+}
+
 let controlCache = new Map(), lastThumb = null, omniFailedAt = 0;
 
 // Run a helper, never throw: an "error: ..." result is shown to the model so
@@ -99,10 +110,7 @@ function showCursor(x, y) {
   if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
   overlay.webContents.send('cursor', { x, y });
   if (!overlay.isVisible()) overlay.showInactive();
-  clearTimeout(overlayTimer);
-  overlayTimer = setTimeout(() => {
-    if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); }
-  }, 5000);
+  armOverlayHide(5000);
 }
 
 // Capture what an undo would need to put back, before the tool runs.
@@ -443,8 +451,7 @@ async function toolInner(name, a) {
     case 'write': case 'highlight': case 'clear_annotations':
       if (!overlay || overlay.isDestroyed()) return 'overlay gone';
       overlay.webContents.send(name, a); overlay.showInactive();
-      clearTimeout(overlayTimer);
-      overlayTimer = setTimeout(() => { if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); } }, 30000);
+      armOverlayHide(30000);
       return name === 'clear_annotations' ? 'cleared' : 'shown';
     case 'confirm': {
       const r = await dialog.showMessageBox(panel, { type: 'question', title: 'Skyglide review',
@@ -816,8 +823,7 @@ ipcMain.handle('counter-set', (_, on) => {
 // detector = wake-unavailable, never silent listening.
 let wakeMod = null, wakeProc = null, wakeWanted = false;
 try { wakeMod = sharedRequire('wake'); } catch {}
-let wakeStopping=false;
-function stopWake() { wakeStopping=true; if (wakeProc) { try { wakeProc.kill(); } catch {} wakeProc = null; } }
+function stopWake() { const p = wakeProc; wakeProc = null; if (p) { try { p.kill(); } catch {} } }
 function startWake() {
   if (wakeProc || connected || !wakeWanted) return;
   const bin = path.join(require('os').homedir(), '.local', 'bin', 'skyglide-wake');
@@ -826,20 +832,31 @@ function startWake() {
     if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
     return;
   }
-  wakeProc = spawn(bin, [], { stdio: ['ignore', 'pipe', 'ignore'] });
+  // Identity-guarded handlers: a stopped detector's late exit used to
+  // null the reference to its replacement, orphaning a live mic listener.
+  const proc = spawn(bin, [], { stdio: ['ignore', 'pipe', 'ignore'] });
+  wakeProc = proc;
   let buf = '';
-  wakeProc.stdout.on('data', (d) => {
+  proc.stdout.on('data', (d) => {
+    if (wakeProc !== proc || !wakeWanted || connected) return; // stale detector
     buf += d;
     if (buf.length > 4096) buf = buf.slice(-1024); // chatty detector, no newline
     const lines = buf.split('\n'); buf = lines.pop();
-    if (lines.some((l) => wakeMod.isWakeLine(l)) && panel && !panel.isDestroyed())
+    if (lines.some((l) => wakeMod.isWakeLine(l)) && panel && !panel.isDestroyed()) {
+      panel.show(); // like Windows: waking with the panel hidden looks dead
       panel.webContents.send('wake');
+    }
   });
-  wakeProc.on('exit', () => { wakeProc = null; if (!wakeStopping && wakeWanted && !connected) { wakeWanted=false; if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable'); } wakeStopping=false; });
-  wakeProc.on('error', () => {
-    wakeProc = null; wakeWanted = false;
-    if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
-  });
+  const dead = () => {
+    if (wakeProc !== proc) return; // we stopped/replaced it on purpose
+    wakeProc = null;
+    if (wakeWanted && !connected) {
+      wakeWanted = false;
+      if (panel && !panel.isDestroyed()) panel.webContents.send('wake-unavailable');
+    }
+  };
+  proc.on('exit', dead);
+  proc.on('error', dead);
 }
 ipcMain.on('wake', (_, on) => { wakeWanted = !!on; if (wakeWanted) startWake(); else stopWake(); });
 ipcMain.on('state', (_, isConnected) => {
@@ -869,7 +886,7 @@ ipcMain.on('quit', async () => { await releaseHeld(); app.quitting = true; app.q
 ipcMain.on('type-box', () => toggleBar());
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (panel && !panel.isDestroyed()) panel.show(); });
+app.on('second-instance', () => { if (panel && !panel.isDestroyed()) { panel.show(); panel.focus(); } });
 process.on('uncaughtException', (e) => {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'launch.log'), new Date().toISOString() + ' ' + e.stack + '\n'); } catch {}
   try { dialog.showErrorBox('Skyglide hit a problem', String(e.message || e)); } catch {}
@@ -901,7 +918,7 @@ app.whenReady().then(() => {
     tray = new Tray(path.join(__dirname, 'icon.png'));
     tray.setToolTip('Skyglide');
     tray.on('click', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => { if (panel && !panel.isDestroyed()) { panel.show(); panel.focus(); } } }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
   } catch {}
   try { globalShortcut.register('Alt+Shift+Space', toggleBar); } catch {}
   // Scheduled routines: check every 30 s, fire through the same command
@@ -916,7 +933,7 @@ app.whenReady().then(() => {
       } catch {}
       // Routine deleted after scheduling: running an empty instruction
       // made the model improvise a task nobody asked for.
-      if (!String(steps).trim()) continue;
+      if (typeof steps !== 'string' || !steps.trim()) continue;
       try {
         const { Notification } = require('electron');
         if (Notification.isSupported())
@@ -934,21 +951,29 @@ function toggleBar() {
   if (!bar || bar.isDestroyed()) return;
   if (bar.isVisible()) { bar.hide(); return; }
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  bar.setPosition(d.x + Math.round((d.width - 600) / 2), d.y + d.height - 150);
+  const w = Math.min(600, Math.max(280, d.width - 16));
+  bar.setSize(w, 92);
+  bar.setPosition(d.x + Math.max(0, Math.round((d.width - w) / 2)),
+    d.y + Math.max(0, d.height - 150));
   bar.show(); bar.focus();
   bar.webContents.send('focus');
 }
 ipcMain.on('hide-bar', () => { if (bar && !bar.isDestroyed()) bar.hide(); });
 ipcMain.on('command', (_, text) => {
   if (bar && !bar.isDestroyed()) bar.hide();
-  if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
+  // Empty/non-string commands made the model improvise a task nobody asked for.
+  if (typeof text !== 'string' || !text.trim()) return;
+  if (panel && !panel.isDestroyed())
+    panel.webContents.send('command', text.trim().slice(0, 20000));
 });
 ipcMain.on('panel-fit', (_, h) => {
   if (!panel || panel.isDestroyed()) return;
   const wa = screen.getDisplayMatching(panel.getBounds()).workArea;
   const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
+  const b = panel.getBounds(); // fit height only; a dragged panel stays put
   panel.setSize(360, height);
-  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 380), Math.max(wa.y, wa.y + wa.height - height - 20));
+  panel.setPosition(Math.min(Math.max(b.x, wa.x), wa.x + Math.max(0, wa.width - 360)),
+    Math.min(Math.max(b.y, wa.y), wa.y + Math.max(0, wa.height - height)));
 });
 ipcMain.on('speed', (_, mode) => {
   speedSide = mode === 'fast' ? 896 : 1024;
@@ -958,14 +983,17 @@ ipcMain.on('cursor-color', (_, name) => {
 });
 ipcMain.on('caption', (_, text) => {
   if (!overlay || overlay.isDestroyed()) return;
+  if (!String(text ?? '').trim()) { overlay.webContents.send('caption', ''); return; }
   overlay.showInactive();
   overlay.webContents.send('caption', String(text));
-  clearTimeout(overlayTimer);
-  overlayTimer = setTimeout(() => { if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); } }, 12000);
+  armOverlayHide(12000);
 });
 ipcMain.on('speaking', (_, level) => {
   if (!overlay || overlay.isDestroyed()) return;
-  if (level > 0) { overlay.showInactive(); clearTimeout(overlayTimer); }
-  overlay.webContents.send('speaking', level);
+  const lv = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
+  if (lv > 0) { overlay.showInactive(); clearTimeout(overlayTimer); }
+  else armOverlayHide(2500); // quiet: overlay must not stay up forever
+  overlay.webContents.send('speaking', lv);
 });
 app.on('window-all-closed', () => {});
+app.on('before-quit', () => stopWake()); // detector must not keep the mic after quit

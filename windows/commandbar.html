@@ -13,7 +13,7 @@ input::placeholder{color:#a1a1a6}
 <span id="hint">Enter to send · Esc to close</span>
 </div>
 <script>const {ipcRenderer}=require('electron');const q=document.getElementById('q');
-ipcRenderer.on('focus',()=>{q.value='';q.focus();});
+ipcRenderer.on('focus',()=>{q.focus();q.select();}); // keep a draft lost to an accidental blur
 q.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.isComposing&&q.value.trim()){ipcRenderer.send('command',q.value.trim());q.value='';}
  if(e.key==='Escape')ipcRenderer.send('hide-bar');

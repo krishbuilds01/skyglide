@@ -615,6 +615,53 @@ async function main() {
       escStatus + ' (' + (Date.now() - tEsc) + 'ms)');
     await ev("document.getElementById('localModel').value='qwen2.5vl'");
 
+    // Empty/non-string commands never reach the model (it improvised a task).
+    const statusBefore = await ev("document.getElementById('status').textContent");
+    await ev("require('electron').ipcRenderer.send('command','   ');" +
+      "require('electron').ipcRenderer.send('command',123)");
+    await sleep(600);
+    check('empty command ignored', await ev("document.getElementById('status').textContent") === statusBefore,
+      statusBefore);
+
+    // Wake race: stopping detector #1 (slow to die) and starting #2 at once
+    // used to let #1's late exit orphan #2 and report wake-unavailable.
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.local', 'bin', 'skyglide-wake'),
+      '#!/bin/sh\n' +
+      'n=$(cat "$HOME/wake-count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$HOME/wake-count"\n' +
+      'if [ "$n" = 1 ]; then trap "sleep 1; exit 0" TERM; while :; do sleep 0.2; done\n' +
+      'else sleep 1.5; echo WAKE; while :; do sleep 0.2; done; fi\n', { mode: 0o755 });
+    await ev("document.getElementById('wake').click()"); // on: detector 1
+    await sleep(400);
+    await ev("document.getElementById('wake').click()"); // off: kill 1 (dies in 1s)
+    await ev("document.getElementById('wake').click()"); // on: detector 2
+    let wakeStatus = '';
+    for (let i = 0; i < 25; i++) {
+      wakeStatus = await ev("document.getElementById('status').textContent");
+      if (/Local ready|Wake word unavailable/.test(wakeStatus)) break;
+      await sleep(200);
+    }
+    check('wake restart survives old detector exit',
+      /Local ready/.test(wakeStatus) && await ev("document.getElementById('wake').checked"),
+      wakeStatus);
+    await ev("if(document.getElementById('wake').checked)document.getElementById('wake').click()");
+    await sleep(300);
+
+    // Caption pill: text shows, empty caption hides it (no empty pill).
+    if (overlayTarget) {
+      const ov = await cdpClient(overlayTarget.webSocketDebuggerUrl);
+      await ev("require('electron').ipcRenderer.send('caption','hello caption')");
+      await sleep(300);
+      const shown = await ov.ev("document.getElementById('caption').style.display + ':' +" +
+        "document.getElementById('caption').textContent");
+      await ev("require('electron').ipcRenderer.send('caption','')");
+      await sleep(300);
+      const hidden = await ov.ev("document.getElementById('caption').style.display");
+      check('caption shows text, empty hides pill', shown === 'block:hello caption' && hidden === 'none',
+        shown + ' -> ' + hidden);
+      ov.ws.close();
+    }
+
     // Secure key: saved via main, survives reload, never in localStorage,
     // file mode 600.
     await ev(`['Charon','Orus','Puck','Kore','Aoede','Zephyr']
