@@ -124,7 +124,10 @@ final class WakeListener {
         // "good morning skyglide" / "shubh prabhat skyglide".
         "good", "morning", "evening", "afternoon", "shubh",
         // "sir/boss/dada skyglide" is a call too.
-        "sir", "madam", "boss", "dada", "didi"]
+        "sir", "madam", "boss", "dada", "didi",
+        // "excuse me/listen/buddy skyglide" is a call too.
+        "excuse", "listen", "buddy", "chacha", "dear",
+        "friend", "mama", "uncle"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -133,7 +136,8 @@ final class WakeListener {
         "skyglite", "skylite", "skyglyd",
         "skiglyd", "skyglayd", "skyglaide",
         "skyglight", "skiglaide",
-        "skyglaid", "skiglaid", "skyglaied"]
+        "skyglaid", "skiglaid", "skyglaied",
+        "skyglyder", "skygliders"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -144,7 +148,9 @@ final class WakeListener {
         "morning", "evening", "afternoon",
         "prabhat", "sandhya",
         // "good night/day", "shubh ratri", "bhai sahab".
-        "night", "day", "ratri", "sahab"]
+        "night", "day", "ratri", "sahab",
+        // "excuse me skyglide" / "hey buddy skyglide".
+        "me", "buddy", "friend"]
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
@@ -244,7 +250,8 @@ final class WakeListener {
                 "glider", "glyder", "lights", "glidee", "glydee",
                 "glidd", "glyd", "glayd", "glaid", "lite",
                 "glite", "glyte", "glight",
-                "glade", "glades", "glaide", "gliding"]
+                "glade", "glades", "glaide", "gliding",
+                "glyder", "glyders", "gliders"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {

@@ -107,7 +107,7 @@ enum Schedules {
         "sham": "evening", "raat": "night",
         // "har tadke 5 baje" / "sandhya 6 baje".
         "tadke": "morning", "bhor": "morning",
-        "sandhya": "evening"]
+        "sandhya": "evening", "dupahar": "afternoon"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -124,7 +124,10 @@ enum Schedules {
         "shukravaar", "shukravar", "shanivaar", "shanivar",
         // Short weekday, said Hinglish: "har som subah 9".
         "ravi", "som", "mangal", "budh", "guru",
-        "shukra", "shani"]
+        "shukra", "shani",
+        // Waar spelling: "har somwaar subah 9".
+        "raviwaar", "somwaar", "mangalwaar", "budhwaar",
+        "guruwaar", "shukrawaar", "shaniwaar"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -134,7 +137,10 @@ enum Schedules {
         "guruvaar": 5, "guruvar": 5, "shukravaar": 6, "shukravar": 6,
         "shanivaar": 7, "shanivar": 7,
         "ravi": 1, "som": 2, "mangal": 3, "budh": 4,
-        "guru": 5, "shukra": 6, "shani": 7]
+        "guru": 5, "shukra": 6, "shani": 7,
+        "raviwaar": 1, "somwaar": 2, "mangalwaar": 3,
+        "budhwaar": 4, "guruwaar": 5, "shukrawaar": 6,
+        "shaniwaar": 7]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
@@ -142,7 +148,8 @@ enum Schedules {
         "october": 10, "nov": 11, "november": 11, "dec": 12,
         "december": 12,
         // Hindi month names: "har saal 25 disambar subah 9".
-        "janvari": 1, "farvari": 2, "aprail": 4,
+        "janvari": 1, "farvari": 2, "maarch": 3,
+        "aprail": 4, "mai": 5,
         "joon": 6, "julaai": 7, "agast": 8,
         "sitambar": 9, "aktoobar": 10, "navambar": 11,
         "disambar": 12]
@@ -455,9 +462,22 @@ enum Schedules {
                 } else if part == "ke",
                           let last = mapped.last,
                           ["morning", "afternoon", "evening", "night",
-                           "monthly", "week"].contains(last) {
-                    // "subah ke 9 baje" / "mahine ke aakhri din":
-                    // ke is grammar there.
+                           "monthly", "week", "weekly", "yearly",
+                           "daily", "hour", "minute", "day"]
+                            .contains(last) {
+                    // "subah ke 9 baje" / "mahine ke aakhri din" /
+                    // "har hafte ke somvaar" / "do ghante ke
+                    // baad": ke is grammar there.
+                } else if part == "har", index + 2 < parts.count,
+                          ["pehle", "pehla", "doosre", "dusre",
+                           "doosra", "dusra", "teesre", "teesra",
+                           "tisre", "tisra", "chauthe", "chauthhe",
+                           "chautha", "aakhri", "akhri"]
+                            .contains(parts[index + 1]),
+                          Self.dayNames.contains(parts[index + 2]) {
+                    // "har pehle somvaar subah 9" is monthlyDay
+                    // without saying mahine ke.
+                    mapped.append("monthly")
                 } else if let nth = ["pehle": "first",
                                      "pehla": "first",
                                      "doosre": "second",
@@ -591,9 +611,12 @@ enum Schedules {
                 } else if ["aadha", "aadhe", "aadhi"].contains(part) {
                     mapped.append("half")
                 } else if ["tareekh", "tarikh"].contains(part) {
-                    // "1 tareekh" is the 1st of the month.
-                    if let last = mapped.last, Int(last) != nil {
-                        mapped[mapped.count - 1] = last + "st"
+                    // "1 tareekh" / "mahine ki bees tareekh"
+                    // is the 1st/20th of the month.
+                    if let last = mapped.last,
+                       let n = Int(last)
+                           ?? Self.wordNums[last].flatMap(Int.init) {
+                        mapped[mapped.count - 1] = "\(n)st"
                     }
                 } else {
                     mapped.append(Self.hinglishDayparts[part] ?? part)
@@ -614,6 +637,10 @@ enum Schedules {
                      "weekdays", "weekends"].contains(parts[0])
                 ? Array(parts.dropLast())
                 : ["in"] + Array(parts.dropLast())
+        }
+        // "30 minute ke andar" / "do din ke andar": within, last.
+        if parts.count >= 3, parts.last == "andar" {
+            parts = ["in"] + Array(parts.dropLast())
         }
         // "subah 9 baje roz" is daily said last.
         if parts.count >= 3, parts.last == "daily" {
@@ -679,7 +706,14 @@ enum Schedules {
             var joined: [String] = []
             var i = 0
             while i < parts.count {
-                if tens.contains(parts[i]), i + 1 < parts.count,
+                if i + 1 < parts.count,
+                   ["sau", "hundred"].contains(parts[i + 1]),
+                   let one = Self.wordNums[parts[i]],
+                   let n = Int(one), (1...9).contains(n) {
+                    // "ek sau minute" is 100, not 1 then 100
+                    // joined into an 1100-minute duration.
+                    joined.append(String(n * 100)); i += 2
+                } else if tens.contains(parts[i]), i + 1 < parts.count,
                    let one = Self.wordNums[parts[i + 1]],
                    let ten = Self.wordNums[parts[i]],
                    let o = Int(one), (1...9).contains(o),
@@ -1183,7 +1217,8 @@ enum Schedules {
             // "har somvaar aur budhvaar" / "somvaar se
             // shukravaar": weekly/aur grammar, se is the range.
             toks = toks.filter { $0 != "every" && $0 != "and"
-                && $0 != "weekly" && $0 != "aur" && !$0.isEmpty }
+                && $0 != "weekly" && $0 != "aur"
+                && $0 != "tak" && $0 != "dono" && !$0.isEmpty }
             var days: [Int] = []
             var ok = !toks.isEmpty
             var i = 0

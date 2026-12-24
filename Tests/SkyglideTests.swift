@@ -3854,4 +3854,88 @@ import Testing
         #expect(Schedules.parse(
             "agle hafte ke somvaar subah 9 baje") != nil)
     }
+
+    @Test func cont43ExcuseMeKeBaareHarPehle() throws {
+        // Excuse-me/listen/buddy around the command, shukriya tail.
+        #expect(Instant.parseIntents("excuse me youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("listen youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("buddy scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down shukriya")
+            .first?.args["direction"] == "down")
+        // Thodi/thoda-sa, chalu karo, reload forms.
+        #expect(Instant.parseIntents("awaz thodi badhao")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("brightness thodi kam karo")
+            .first?.args["key"] == "brightness_down")
+        #expect(Instant.parseIntents("gaana chalu karo")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("reload kar do")
+            .first?.args["keys"] == "cmd+r")
+        #expect(Instant.parseIntents("dobara load karo")
+            .first?.args["keys"] == "cmd+r")
+        #expect(Instant.parseIntents("tab dobara kholo")
+            .first?.args["keys"] == "cmd+shift+t")
+        // Kholna-hai / search-karna-hai, ke baare mein query.
+        #expect(Instant.parseIntents("kholna hai youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("youtube open karna hai")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("search karna hai cats")
+            .first?.args["url"]?.contains("q=cats") == true)
+        #expect(Instant.parseIntents(
+            "cats ke baare mein search karo")
+            .first?.args["url"]?.contains("q=cats") == true)
+        #expect(Instant.parseIntents(
+            "search karo cats ke baare mein")
+            .first?.args["url"]?.contains("q=cats") == true)
+        #expect(Instant.parseIntents(
+            "youtube pe cats ke baare mein search karo")
+            .first?.args["url"]?.contains("search_query=cats")
+            == true)
+        #expect(Instant.parseIntents("open grok")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open windsurf")
+            .first?.tool == "open_app")
+        #expect(Instant.clickCandidate("press karna hai save")
+            == "save")
+        #expect(Instant.isStop("chup ho jao"))
+        #expect(Instant.isStop("wait karo"))
+        // Wake excuse-me/listen/buddy, sky glyder split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "excuse me skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "listen skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey buddy skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glyder open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glyder is on") == nil)
+        // Schedules: har pehle, tak range, ke baad/andar,
+        // bees tareekh, ek sau, hafte ke, waar/maarch/dupahar.
+        #expect(Schedules.parse(
+            "har pehle somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har aakhri shukravaar shaam 6 baje") != nil)
+        #expect(Schedules.parse(
+            "somvaar se shukravaar tak subah 9 baje") != nil)
+        #expect(Schedules.parse("do ghante ke baad") != nil)
+        #expect(Schedules.parse("30 minute ke andar") != nil)
+        #expect(Schedules.parse("do din ke andar") != nil)
+        #expect(Schedules.parse(
+            "mahine ki bees tareekh subah 9 baje") != nil)
+        #expect(Schedules.parse("ek sau minute baad") != nil)
+        #expect(Schedules.parse(
+            "har hafte ke somvaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har somwaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har saal 15 maarch subah 9 baje") != nil)
+        #expect(Schedules.parse("har dupahar 2 baje") != nil)
+    }
 }

@@ -249,6 +249,19 @@ enum Instant {
         "applemusic": "https://music.apple.com",
         "amazonmusic": "https://music.amazon.in",
         "spotifyweb": "https://open.spotify.com",
+        // AI/daily sites, said plainly, not in the table.
+        "grok": "https://grok.com",
+        "poe": "https://poe.com",
+        "lovable": "https://lovable.dev",
+        "bolt": "https://bolt.new",
+        "genspark": "https://www.genspark.ai",
+        "manus": "https://manus.im",
+        "kimi": "https://www.kimi.com",
+        "qwen": "https://chat.qwen.ai",
+        "mistral": "https://chat.mistral.ai",
+        "copilot": "https://copilot.microsoft.com",
+        "notebooklm": "https://notebooklm.google.com",
+        "metaai": "https://www.meta.ai",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -307,6 +320,10 @@ enum Instant {
         "amazon music": "https://music.amazon.in",
         "deep seek": "https://chat.deepseek.com",
         "eleven labs": "https://elevenlabs.io",
+        "character ai": "https://character.ai",
+        "meta ai": "https://www.meta.ai",
+        "google ai studio": "https://aistudio.google.com",
+        "notebook lm": "https://notebooklm.google.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -355,6 +372,7 @@ enum Instant {
         "cleanmymac", "appcleaner", "tor", "canary",
         "mimestream", "superhuman", "amie", "morgen",
         "hidden bar", "the unarchiver", "tidal", "deezer",
+        "windsurf", "trae", "antigravity", "kiro",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -819,6 +837,30 @@ enum Instant {
         "previous page": ("go_back", [:]),
         "agla page": ("go_forward", [:]),
         "next page": ("go_forward", [:]),
+        // Thodi/thoda-sa, chalu karo and reload forms, plain.
+        "awaz thodi badhao": ("system_key", ["key": "volume_up"]),
+        "awaz thodi kam karo": ("system_key", ["key": "volume_down"]),
+        "volume thoda sa badhao": ("system_key", ["key": "volume_up"]),
+        "volume thoda sa kam karo": ("system_key", ["key": "volume_down"]),
+        "brightness thodi badhao": ("system_key", ["key": "brightness_up"]),
+        "brightness thodi kam karo": ("system_key", ["key": "brightness_down"]),
+        "roshni thodi badhao": ("system_key", ["key": "brightness_up"]),
+        "roshni thodi kam karo": ("system_key", ["key": "brightness_down"]),
+        "gaana chalu karo": ("system_key", ["key": "play_pause"]),
+        "video chalu karo": ("system_key", ["key": "play_pause"]),
+        "music chalu karo": ("system_key", ["key": "play_pause"]),
+        "song chalu karo": ("system_key", ["key": "play_pause"]),
+        "reload karo": ("hotkey", ["keys": "cmd+r"]),
+        "reload kar do": ("hotkey", ["keys": "cmd+r"]),
+        "page reload karo": ("hotkey", ["keys": "cmd+r"]),
+        "dobara load karo": ("hotkey", ["keys": "cmd+r"]),
+        "phir se load karo": ("hotkey", ["keys": "cmd+r"]),
+        "tab dobara kholo": ("hotkey", ["keys": "cmd+shift+t"]),
+        "band tab wapas kholo": ("hotkey", ["keys": "cmd+shift+t"]),
+        "copy kar do": ("hotkey", ["keys": "cmd+c"]),
+        "undo kar do": ("hotkey", ["keys": "cmd+z"]),
+        "redo kar do": ("hotkey", ["keys": "cmd+shift+z"]),
+        "sab select kar do": ("hotkey", ["keys": "cmd+a"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -877,7 +919,10 @@ enum Instant {
          "rok do", "bandh karo", "bandh kar do",
          "tham jao", "thamo", "hold on",
          "ek minute ruko", "ek second ruko",
-         "thoda ruko", "chup karo", "chup"]
+         "thoda ruko", "chup karo", "chup",
+         // Chup/shaant ho jao and wait karo, said plainly.
+         "chup ho jao", "shaant ho jao", "shant ho jao",
+         "wait karo", "ek minute rukna", "ab ruk jao"]
 
     private static let kholSuffixes = [" khol do", " kholo", " khol",
                                        // "youtube open karo" too.
@@ -886,6 +931,9 @@ enum Instant {
                                        // Kar short, start, kholna.
                                        " open kar", " launch kar",
                                        " start karo", " start kar",
+                                       " open karna hai",
+                                       " launch karna hai",
+                                       " open karna", " launch karna",
                                        " kholna hai", " kholna"]
     private static let targetSuffixes = [" app", " website", " site", " page"]
     private static let searchSites = ["youtube", "google"]
@@ -893,6 +941,7 @@ enum Instant {
                                          // "youtube pe cats dhundo".
                                          " dhundo", " dhoondo",
                                          " khojo", " khoj karo",
+                                         " search karna hai",
                                          " search kar"]
     private static let chalaoEndings = [" youtube pe chalao",
                                         " youtube par chalao", " chalao",
@@ -923,7 +972,13 @@ enum Instant {
                                     "salaam ", "adaab ",
                                     // "sir/boss youtube kholo".
                                     "sir ", "madam ", "boss ",
-                                    "dada ", "didi "]
+                                    "dada ", "didi ",
+                                    // "excuse me/listen/buddy
+                                    // youtube kholo".
+                                    "excuse me ", "listen ",
+                                    "buddy ", "chacha ",
+                                    "dear ", "friend ",
+                                    "mama ", "uncle "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1033,7 +1088,11 @@ enum Instant {
                                     // "youtube kholo jaldi".
                                     " bro", " abhi", " jaldi",
                                     " zara", " naa",
-                                    " sir", " boss", " madam"]
+                                    " sir", " boss", " madam",
+                                    // "scroll down shukriya".
+                                    " shukriya", " dhanyavaad",
+                                    " dhanyawad", " buddy",
+                                    " chacha"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
@@ -1185,8 +1244,18 @@ enum Instant {
     /// whole partial, re-cleaning every segment was repeat work on the
     /// partial hot path (bench/cont5-mac.js).
     static func segmentIntent(cleaned raw: String, complete: Bool, opened: String = "") -> Intent? {
-        let seg = stripTail(stripPrefixes(raw))
+        var seg = stripTail(stripPrefixes(raw))
         guard !seg.isEmpty, !isBlocked(seg) else { return nil }
+        // "cats ke baare mein search karo" / "search karo cats
+        // ke baare mein": the about-phrase is grammar, not query.
+        if seg.contains("search") || seg.contains("khoj")
+            || seg.contains("dhund") || seg.contains("google")
+            || seg.hasPrefix("youtube pe ")
+            || seg.hasPrefix("youtube par ") {
+            for phrase in [" ke baare mein", " ke baare me"] {
+                seg = seg.replacingOccurrences(of: phrase, with: "")
+            }
+        }
         // Exact commands first: "naya tab kholo" is a command, not an
         // open target named "naya tab".
         if let (tool, args) = commands[seg] {
@@ -1243,7 +1312,10 @@ enum Instant {
         }
         // Verb-first Hinglish: "kholo youtube", "khol do chrome"
         // is the same open with the verb up front.
-        for prefix in ["kholo na ", "khol do na ", "kholo ",
+        for prefix in ["kholna hai ", "open karna hai ",
+                       "launch karna hai ", "kholna ",
+                       "open karna ", "launch karna ",
+                       "kholo na ", "khol do na ", "kholo ",
                        "khol do ", "khol ",
                        // "open karo youtube" is the same open,
                        // "open karo na youtube" too.
@@ -1256,7 +1328,11 @@ enum Instant {
                                  complete: complete, opened: opened)
         }
         // "search karo cats" / "google karo cats": verb first.
-        for (prefix, site) in [("search kar do na ", opened),
+        for (prefix, site) in [("search karna hai ", opened),
+                               ("google karna hai ", "google"),
+                               ("khojna hai ", opened),
+                               ("dhundna hai ", opened),
+                               ("search kar do na ", opened),
                                ("search karo na ", opened),
                                ("search kar do ", opened),
                                ("search karo ", opened),
@@ -1449,7 +1525,9 @@ enum Instant {
         }
         // "mr beast search karo" / "cats google karo": verb last,
         // on whatever was just opened, else Google.
-        for (suffix, site) in [(" search kar do", opened),
+        for (suffix, site) in [(" search karna hai", opened),
+                               (" google karna hai", "google"),
+                               (" search kar do", opened),
                                (" search karo", opened),
                                (" google kar do", "google"),
                                (" google karo", "google"),
@@ -1627,6 +1705,8 @@ enum Instant {
                 || first == 107
                 || first == 110 || first == 103
                 || first == 109
+                || first == 101 || first == 108
+                || first == 102 || first == 117
                 || first == 121 else { return seg }
         var seg = seg
         var stripped = true
@@ -1693,7 +1773,11 @@ enum Instant {
                        // "press karo save" / "dabana save".
                        "press karo ", "tap karna hai ",
                        "choose karo ", "select karo ",
-                       "hit karo ", "dabana "]
+                       "hit karo ", "dabana ",
+                       // "press karna hai save".
+                       "press karna hai ", "press karna ",
+                       "choose karna ", "select karna ",
+                       "hit karna "]
         where seg.hasPrefix(prefix) {
             return cleanLabel(String(seg.dropFirst(prefix.count)))
         }
