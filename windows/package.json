@@ -7,7 +7,8 @@
       "ps.js",
       "panel.html",
       "overlay.html",
-      "icon.png"
+      "icon.png",
+      "commandbar.html"
     ],
     "productName": "Skyglide",
     "win": {
@@ -27,5 +28,5 @@
     "dist": "electron-builder --win portable --x64 --ia32",
     "start": "electron ."
   },
-  "version": "1.6.0"
+  "version": "1.6.1"
 }

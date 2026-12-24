@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { createPs } = require('./ps');
 
-let panel, overlay, tray;
+let panel, overlay, tray, bar, overlayTimer;
 // Paid once per PowerShell process, not once per click.
 const INIT = `
 Add-Type @"
@@ -37,7 +37,21 @@ const esc = (s) => String(s).replace(/'/g, "''");
 // so it retries a different way instead of believing a click that never happened.
 const done = (r, ok) => (r.startsWith('error:') ? r : ok);
 
+// The navy logo pointer on screen while Skyglide works, like Mac, with the
+// speaking bars beside it. Overlay hides itself after a few quiet seconds.
+function showCursor(x, y) {
+  if (!overlay || overlay.isDestroyed() || x == null || y == null) return;
+  overlay.webContents.send('cursor', { x, y });
+  overlay.showInactive();
+  clearTimeout(overlayTimer);
+  overlayTimer = setTimeout(() => {
+    if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); }
+  }, 5000);
+}
+
 async function tool(name, a) {
+  if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
+  if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   // The display the cursor is on, with its offset, so a second monitor works.
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   const X = (v) => d.x + Math.round(Math.min(999, Math.max(0, v || 0)) / 999 * (d.width - 1));
@@ -53,6 +67,7 @@ async function tool(name, a) {
     case 'click_named': {
       const c = controlCache.get(String(a.label || '').toLowerCase());
       if (!c || Date.now() - c.at > 600000) return 'error: no control named "' + a.label + '" — look_again first';
+      showCursor(c.x, c.y);
       return done(await clickAt(X(c.x), Y(c.y), [2, 4], 1), 'clicked ' + c.label);
     }
     case 'move':
@@ -111,7 +126,8 @@ async function tool(name, a) {
     case 'write': case 'highlight':
       if (!overlay || overlay.isDestroyed()) return 'overlay gone';
       overlay.webContents.send(name, a); overlay.showInactive();
-      setTimeout(() => { if (overlay && !overlay.isDestroyed()) overlay.hide(); }, name === 'write' ? 15000 : 6000);
+      clearTimeout(overlayTimer);
+      overlayTimer = setTimeout(() => { if (overlay && !overlay.isDestroyed()) { overlay.webContents.send('cursor-hide'); overlay.hide(); } }, name === 'write' ? 15000 : 6000);
       return 'shown';
     case 'look_again': return 'looking';
     case 'get_clipboard': return clipboard.readText() || 'Clipboard has no text';
@@ -418,6 +434,11 @@ app.whenReady().then(() => {
   overlay.setIgnoreMouseEvents(true);
   overlay.loadFile(path.join(__dirname, 'overlay.html'));
   overlay.on('close', (e) => { if (!app.quitting) { e.preventDefault(); overlay.hide(); } });
+  bar = new BrowserWindow({ width: 600, height: 92, frame: false, transparent: true, resizable: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false,
+    webPreferences: { nodeIntegration: true, contextIsolation: false } });
+  bar.loadFile(path.join(__dirname, 'commandbar.html'));
+  bar.on('close', (e) => { if (!app.quitting) { e.preventDefault(); bar.hide(); } });
   panel.show();
   panel.focus();
   try {
@@ -426,8 +447,26 @@ app.whenReady().then(() => {
     tray.on('click', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
     tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
   } catch {}
-  try { globalShortcut.register('Alt+Shift+Space', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); }); } catch {}
+  try { globalShortcut.register('Alt+Shift+Space', toggleBar); } catch {}
   ps('1').catch(() => {});
+});
+function toggleBar() {
+  if (!bar || bar.isDestroyed()) return;
+  if (bar.isVisible()) { bar.hide(); return; }
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  bar.setPosition(d.x + Math.round((d.width - 600) / 2), d.y + d.height - 150);
+  bar.show(); bar.focus();
+  bar.webContents.send('focus');
+}
+ipcMain.on('hide-bar', () => { if (bar && !bar.isDestroyed()) bar.hide(); });
+ipcMain.on('command', (_, text) => {
+  if (bar && !bar.isDestroyed()) bar.hide();
+  if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
+});
+ipcMain.on('speaking', (_, level) => {
+  if (!overlay || overlay.isDestroyed()) return;
+  if (level > 0) { overlay.showInactive(); clearTimeout(overlayTimer); }
+  overlay.webContents.send('speaking', level);
 });
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => { stopWake(); ps.close(); });
