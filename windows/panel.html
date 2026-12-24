@@ -53,26 +53,33 @@ const $=id=>document.getElementById(id);
 $('key').value=localStorage.key||'';
 $('voiceName').value=localStorage.voiceName||'Charon';
 $('voiceName').onchange=()=>{localStorage.voiceName=$('voiceName').value;};
-// Voice preview: short sample in the picked Gemini voice, cached per voice.
-const previewCache={};
+// Voice preview: fetched once per voice, saved forever, prefetched in the
+// background so previews feel prebuilt and play instantly.
+async function fetchPreview(name){
+ const saved=localStorage['preview_'+name];
+ if(saved)return saved;
+ const key=$('key').value.trim();if(!key)throw new Error('no key');
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+key,
+  {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+   contents:[{parts:[{text:"Hi, I'm Skyglide. Just talk, and I'll do it."}]}],
+   generationConfig:{responseModalities:['AUDIO'],
+    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}}})});
+ const j=await r.json();
+ const data=j.candidates[0].content.parts[0].inlineData.data;
+ try{localStorage['preview_'+name]=data;}catch{}
+ return data;
+}
 $('preview').onclick=async()=>{
- const name=$('voiceName').value,key=$('key').value.trim();
- if(!key)return setStatus('Paste your free key first');
+ if(!$('key').value.trim())return setStatus('Paste your free key first');
  $('preview').textContent='…';
- try{
-  if(!previewCache[name]){
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key='+key,
-    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-     contents:[{parts:[{text:"Hi, I'm Skyglide. Just talk, and I'll do it."}]}],
-     generationConfig:{responseModalities:['AUDIO'],
-      speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:name}}}}})});
-   const j=await r.json();
-   previewCache[name]=j.candidates[0].content.parts[0].inlineData.data;
-  }
-  play(previewCache[name]);
- }catch{setStatus('Preview failed — check key');}
+ try{play(await fetchPreview($('voiceName').value));}
+ catch{setStatus('Preview failed — check key');}
  $('preview').textContent='▶';
 };
+if($('key').value.trim())(async()=>{
+ for(const name of ['Charon','Orus','Puck','Kore','Aoede','Zephyr']){
+  try{await fetchPreview(name);}catch{break;}
+ }})();
 ipcRenderer.invoke('version').then(v=>$('ver').textContent='v'+v);
 $('aistudio').onclick=()=>ipcRenderer.invoke('openExternal','https://aistudio.google.com/apikey');
 $('updates').onclick=async()=>{const r=await fetch('https://github.com/krishbuilds01/skyglide/releases/latest',{method:'HEAD'});

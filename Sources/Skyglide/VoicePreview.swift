@@ -9,14 +9,35 @@ enum VoicePreview {
     private static var player: AVAudioPlayer?
     private static var cache: [Voice: Data] = [:]
 
+    private static var folder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Skyglide/voice-previews", isDirectory: true)
+    }
+
+    /// Fetches every voice once in the background, so previews feel prebuilt:
+    /// first panel open warms the disk cache, every click after is instant.
+    static func prefetchAll() {
+        Task {
+            for voice in Voice.allCases where cache[voice] == nil {
+                _ = await fetch(voice)
+            }
+        }
+    }
+
     static func play(_ voice: Voice) async {
-        if let cached = cache[voice] {
-            playWav(cached)
-            return
+        if let wav = await fetch(voice) { playWav(wav) }
+    }
+
+    private static func fetch(_ voice: Voice) async -> Data? {
+        if let cached = cache[voice] { return cached }
+        let file = folder.appendingPathComponent("\(voice.rawValue).wav")
+        if let saved = try? Data(contentsOf: file) {
+            cache[voice] = saved
+            return saved
         }
         guard let key = Settings.apiKey,
               let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=\(key)")
-        else { return }
+        else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -36,10 +57,12 @@ enum VoicePreview {
               let inline = parts.first?["inlineData"] as? [String: Any],
               let base64 = inline["data"] as? String,
               let pcm = Data(base64Encoded: base64)
-        else { return }
+        else { return nil }
         let wav = wavData(pcm: pcm)
         cache[voice] = wav
-        playWav(wav)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? wav.write(to: file)
+        return wav
     }
 
     private static func playWav(_ data: Data) {

@@ -207,7 +207,8 @@ struct PanelView: View {
         } message: {
             Text("Skyglide \(update ?? "") is out. Install downloads it, replaces this app and relaunches. macOS may ask for permissions again after updating.")
         }
-        .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged() }
+        .onAppear { if speaks { VoicePreview.prefetchAll() } }
+        .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged(); if speaks { VoicePreview.prefetchAll() } }
         .onChange(of: screenText) { Settings.screenText = screenText; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: wakeWord) {
