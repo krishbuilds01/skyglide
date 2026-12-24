@@ -946,3 +946,58 @@ import Testing
                                          args: ["keys": "cmd+t"]), fired: fired))
     }
 }
+
+@Suite struct MarksTests {
+    private func el(_ role: String, _ label: String, _ x: Int, _ y: Int) -> ScreenElement {
+        ScreenElement(role: role, label: label, x: x, y: y)
+    }
+
+    @Test func marksSkipTextAndDuplicatesAndCap() {
+        let marks = Marks.select([
+            el("Button", "Save", 100, 100),
+            el("StaticText", "Save", 101, 102),
+            el("MenuBarItem", "File", 50, 10),
+            el("Button", "Save caption twin", 103, 100),
+            el("Link", "Home", 500, 500),
+        ])
+        #expect(marks.map(\.number) == [1, 2])
+        #expect(marks.map(\.element.label) == ["Save", "Home"])
+        let many = (0..<100).map { el("Button", "B\($0)", ($0 * 37) % 999, ($0 * 91) % 999) }
+        #expect(Marks.select(many).count <= Marks.cap)
+        #expect(Marks.select([]).isEmpty)
+    }
+
+    @Test func snapshotDiffNamesWhatChanged() {
+        func entry(_ label: String, _ x: Int, _ y: Int, _ sig: String = "s") -> SnapshotDiff.Entry {
+            SnapshotDiff.Entry(element: el("Button", label, x, y), signature: sig)
+        }
+        let old = [entry("Save", 100, 100), entry("Delete", 200, 200), entry("Mute", 300, 300, "off")]
+        let new = [entry("Save", 100, 100), entry("Mute", 300, 300, "on"), entry("Send", 900, 900)]
+        let lines = SnapshotDiff.lines(old: old, new: new)
+        #expect(lines.contains { $0.hasPrefix("+") && $0.contains("Send") })
+        #expect(lines.contains { $0.hasPrefix("-") && $0.contains("Delete") })
+        #expect(lines.contains { $0.contains("Mute") && $0.contains("state changed") })
+        #expect(!lines.contains { $0.contains("Save") })
+        #expect(SnapshotDiff.lines(old: old, new: old).isEmpty)
+        let moved = SnapshotDiff.lines(old: old, new: [entry("Save", 400, 100)])
+        #expect(moved.contains { $0.contains("moved from @100,100") })
+    }
+
+    @Test func routineParamsFillAndUnfilledStayVisible() {
+        #expect(Routines.expand("Email {{recipient}} about {{subject}}",
+                                params: "recipient=Sam, subject=the bench")
+                == "Email Sam about the bench")
+        let partial = Routines.expand("Email {{recipient}} about {{subject}}",
+                                      params: "recipient=Sam")
+        #expect(partial.contains("{{subject}}"))
+        #expect(partial.contains("unfilled"))
+        #expect(Routines.expand("No placeholders", params: nil) == "No placeholders")
+        #expect(Routines.expand("Hi {{ name }}", params: "name=Jo") == "Hi Jo")
+    }
+
+    @Test func clickMarkIsDeclaredBlocking() {
+        #expect(Toolbox.functions.contains { $0["name"] as? String == "click_mark" })
+        #expect(Instant.behavior(for: "click_mark") == "BLOCKING")
+        #expect(!Toolbox.changesNothing.contains("click_mark"))
+    }
+}

@@ -126,7 +126,12 @@ final class AudioIO {
         // -10868 (format not supported) hits some devices with voice processing
         // or a fixed 48k mono mixer format. Try every combination, best first.
         var lastError: Error?
-        for (echo, fixed) in [(true, true), (true, false), (false, false), (false, true)] {
+        // User turned echo cancelling off (it glitches on some outputs):
+        // go straight to the plain engine, mic muted while speaking.
+        let combos = Settings.echoCancellation
+            ? [(true, true), (true, false), (false, false), (false, true)]
+            : [(false, false), (false, true)]
+        for (echo, fixed) in combos {
             do { return try launch(id: id, speaks: true, cancelsEcho: echo, fixedFormat: fixed, deliver: deliver) }
             catch { lastError = error }
         }

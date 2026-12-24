@@ -70,7 +70,7 @@ enum Settings {
     private static let defaults = UserDefaults.standard
 
     static func registerDefaults() {
-        defaults.register(defaults: ["voiceOutput": true, "screenText": true])
+        defaults.register(defaults: ["voiceOutput": true, "screenText": true, "echoCancellation": true])
     }
 
     /// On: Skyglide speaks. Off: it stays silent and its words appear under the cursor.
@@ -83,6 +83,17 @@ enum Settings {
     static var screenText: Bool {
         get { defaults.bool(forKey: "screenText") }
         set { defaults.set(newValue, forKey: "screenText") }
+    }
+
+    /// On: Apple's voice processing (echo cancelling + noise suppression
+    /// + gain) so Skyglide does not hear itself. Off is the escape hatch
+    /// for the devices it breaks on (Spatial Audio, some Bluetooth and
+    /// aggregate outputs): playback then mutes the mic instead, as it
+    /// already does when voice processing fails to start. Read when the
+    /// audio engine starts, so it applies from the next connect.
+    static var echoCancellation: Bool {
+        get { defaults.bool(forKey: "echoCancellation") }
+        set { defaults.set(newValue, forKey: "echoCancellation") }
     }
 
     static var speedMode: SpeedMode {

@@ -122,6 +122,7 @@ struct PanelView: View {
     @State private var localURL = Settings.localURL
     @State private var localModel = Settings.localModel
     @State private var wakeWord = Settings.wakeWord
+    @State private var echoCancelling = Settings.echoCancellation
     @State private var shareStats = Counter.enabled
     @State private var update: String?
     @State private var showUpdate = false
@@ -163,6 +164,10 @@ struct PanelView: View {
                 divider
                 row("waveform", "“Hey \(WakeListener.name)”", wakeDetail, tint: Brand.deep, on: wakeWord && !wakeDenied) {
                     Toggle("Wake word", isOn: $wakeWord)
+                }
+                divider
+                row("ear", "Echo cancelling", "Stops Skyglide hearing itself; off if calls glitch", tint: Brand.deep, on: echoCancelling) {
+                    Toggle("Echo cancelling", isOn: $echoCancelling)
                 }
                 divider
                 row("gauge.with.dots.needle.50percent", "Speed", speedMode.title, tint: Brand.deep, on: true) {
@@ -279,6 +284,7 @@ struct PanelView: View {
         .onChange(of: localURL) { Settings.localURL = localURL }
         .onChange(of: localModel) { Settings.localModel = localModel }
         .onChange(of: shareStats) { Counter.setEnabled(shareStats) }
+        .onChange(of: echoCancelling) { Settings.echoCancellation = echoCancelling }
         .onChange(of: wakeWord) {
             Settings.wakeWord = wakeWord
             if wakeWord, wakeDenied { Permissions.openSettings("Privacy_SpeechRecognition") }

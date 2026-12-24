@@ -17,7 +17,7 @@ enum Prompt {
 
     DOING TASKS
     - Finish it yourself. Batch predictable steps (open+navigate, click field+type+Return); steps depending on what appears go alone, then look.
-    - Results carry "user_said" (its language) and "screen": app, window, focused field, "elements" role "label" @x,y (0-999). Coordinates from elements are exact. No screenshot = act from elements; look_again only if you need the picture. "screen_changed": false = try another way.
+    - Results carry "user_said" (its language) and "screen": app, window, focused field, "elements" role "label" @x,y (0-999). Coordinates from elements are exact. No screenshot = act from elements; look_again only if you need the picture. "screen_changed": false = try another way. "changed" lists what your last action did. [n] in elements = numbered badge in picture: click_mark n, never guess its pixels.
     - SPEED: keyboard/direct tools first, cursor last. Pixel clicks/look_again are slow, last resort. Never walk menus when a shortcut/URL does it in one move.
     - Web: browser_open/read/click/type in Chrome by label, never pixel-click pages. YouTube: browser_open "https://www.youtube.com/results?search_query=QUERY" (+ spaces), click first title, click "Like", verify filled. Comment: scroll, "Add a comment", type, "Comment". Fallback keyboard: cmd+l URL Return, "/" search, Tab/arrows+Return. "l" is not like.
     - CANVAS: write = text anywhere, cursor-independent, batch to label many; highlight boxes a control; clear_annotations wipes. Seconds only if asked to stay longer.

@@ -44,17 +44,51 @@ enum Routines {
         write(all)
         return "saved: \(key(name))"
     }
-    static func get(_ name: String) -> String {
+    /// Parameterized recipes (Ghost OS style, MIT idea, own code): steps
+    /// saved with {{recipient}}-style placeholders are filled from
+    /// "recipient=Sam, subject=Hi" at load time, so one routine serves
+    /// every recipient. Unfilled placeholders stay visible and are
+    /// named, never silently dropped or guessed.
+    static func expand(_ steps: String, params: String?) -> String {
+        var values: [String: String] = [:]
+        for pair in (params ?? "").split(separator: ",") {
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            let name = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
+            if !name.isEmpty {
+                values[name] = parts[1].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        var out = steps
+        var unfilled: [String] = []
+        while let open = out.range(of: "{{"),
+              let close = out.range(of: "}}", range: open.upperBound..<out.endIndex) {
+            let name = out[open.upperBound..<close.lowerBound]
+                .trimmingCharacters(in: .whitespaces).lowercased()
+            if let value = values[name] {
+                out.replaceSubrange(open.lowerBound..<close.upperBound, with: value)
+            } else {
+                if !name.isEmpty && !unfilled.contains(name) { unfilled.append(name) }
+                // Keep the placeholder, step past it so the loop ends.
+                out.replaceSubrange(open.lowerBound..<open.upperBound, with: "{ {")
+            }
+        }
+        out = out.replacingOccurrences(of: "{ {", with: "{{")
+        return unfilled.isEmpty ? out
+            : out + "\n(unfilled: \(unfilled.map { "{{\($0)}}" }.joined(separator: ", ")) — ask the user, do not guess)"
+    }
+
+    static func get(_ name: String, params: String? = nil) -> String {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
             return "error: routine needs a name"
         }
         let all = load()
-        if let exact = all[key(name)] { return exact }
+        if let exact = all[key(name)] { return expand(exact, params: params) }
         // Smart memory: find the routine by meaning, not exact name, using
         // Apple's on-device sentence embeddings. "that morning thing I
         // taught you" finds "morning setup" without the exact words.
         if let best = nearest(name, in: all) {
-            return "Closest saved routine '\(best.key)': \(best.value)"
+            return "Closest saved routine '\(best.key)': \(expand(best.value, params: params))"
         }
         return "No routine named \(name). Saved: \(all.keys.sorted().joined(separator: ", "))"
     }

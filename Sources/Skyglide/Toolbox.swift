@@ -17,6 +17,15 @@ final class Toolbox {
     /// controls are rich, observe skips the screenshot entirely (Lane 2:
     /// AX/CDP first, pixels last).
     private var lastAXSignature: String?
+    /// Set-of-Mark badges from the last picture sent: mark number ->
+    /// control, same app/window only, cleared when an observe sends no
+    /// picture (the marks the model can see are the only ones it may
+    /// click, and they die with the screen they were drawn on).
+    private var lastMarks: [Int: Cached] = [:]
+    private var marksWindow = ""
+    /// Last AX snapshot of one app/window, for the changed-controls diff.
+    private var lastSnapshot: [SnapshotDiff.Entry] = []
+    private var snapshotKey = ""
     /// One cached control: normalized centre and size, the app and window
     /// it was seen in, and its AX handle + state signature for verifying
     /// a click by value/focus change instead of screenshot.
@@ -452,6 +461,7 @@ final class Toolbox {
     static let functions: [[String: Any]] = [
         tool("click", "Left click.", ["x": x, "y": y], required: ["x", "y"]),
         tool("click_named", "Click a control by exact label from elements. Prefer over click.", ["label": string("Exact control label")], required: ["label"]),
+        tool("click_mark", "Click the numbered badge [n] from the last picture/elements. Prefer over click coordinates.", ["mark": number("Badge number")], required: ["mark"]),
         tool("double_click", "Double click. Use to open files in Finder or select a word.", ["x": x, "y": y], required: ["x", "y"]),
         tool("triple_click", "Triple click. Use to select a line or paragraph.", ["x": x, "y": y], required: ["x", "y"]),
         tool("right_click", "Right click. Use for context menus.", ["x": x, "y": y], required: ["x", "y"]),
@@ -521,8 +531,8 @@ final class Toolbox {
         tool("browser_read", "Read current Chrome page: title, text, clickable labels."),
         tool("browser_click", "Click a Chrome control by exact label (Like, Subscribe). No pixels.", ["label": string("Visible label or aria-label")], required: ["label"]),
         tool("browser_type", "Type into a Chrome field by label or focus; dates YYYY-MM-DD.", ["text": string("Text to type"), "field": string("Field label/placeholder, optional")], required: ["text"]),
-        tool("save_routine", "Save a named routine/preference on-device.", ["name": string("Routine name"), "steps": string("What to do, in plain words")], required: ["name", "steps"]),
-        tool("get_routine", "Load a saved routine by name, then do its steps.", ["name": string("Routine name")], required: ["name"]),
+        tool("save_routine", "Save a named routine/preference on-device. Steps may hold {{param}} placeholders.", ["name": string("Routine name"), "steps": string("What to do, in plain words")], required: ["name", "steps"]),
+        tool("get_routine", "Load a saved routine by name, then do its steps.", ["name": string("Routine name"), "params": string("Fill {{param}} placeholders: name=value, name2=value2")], required: ["name"]),
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
@@ -699,6 +709,22 @@ final class Toolbox {
             try await clickAt(Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
                               cached: hit)
             return "Clicked \(label)"
+        case "click_mark":
+            let mark = Int(clamped: number(args, "mark") ?? -1)
+            let frontApp = NSWorkspace.shared.frontmostApplication
+            let front = frontApp?.localizedName ?? currentApp
+            let window = frontApp.map { frontWindowKey(pid: $0.processIdentifier) } ?? marksWindow
+            // Marks are only as fresh as the picture they were drawn on:
+            // same app, same window (not moved since), under a minute
+            // old, or no click.
+            guard let hit = lastMarks[mark], hit.app == front,
+                  hit.window == window || window.hasSuffix("|unknown"),
+                  Date().timeIntervalSince(hit.at) < 60 else {
+                return "Mark \(mark) is stale or unknown in \(front). look_again for fresh marks, or click_named."
+            }
+            try await clickAt(Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
+                              cached: hit)
+            return "Clicked mark \(mark)"
         case "double_click": try await click(args, count: 2)
         case "triple_click": try await click(args, count: 3)
         case "right_click": try await click(args, button: .right)
@@ -772,7 +798,8 @@ final class Toolbox {
         case "browser_click": return try await Browser.click(try text(args, "label"))
         case "browser_type": return try await Browser.type(try text(args, "text"), into: args["field"] as? String)
         case "save_routine": return Routines.save(try text(args, "name"), try text(args, "steps"))
-        case "get_routine": return Routines.get(try text(args, "name"))
+        case "get_routine": return Routines.get(try text(args, "name"),
+                                                 params: args["params"] as? String)
         case "list_routines": return Routines.list()
         case "history": return History.list(count: Int(clamped: number(args, "count") ?? 20))
         case "undo": return try await undoLast()
@@ -852,7 +879,7 @@ final class Toolbox {
         let (quiet, limit) = (baseQuiet * scale, baseLimit * scale)
         guard limit > 0 else { return }
         // AX first: a verified click needs no screenshot settle at all.
-        if ["click", "click_named", "double_click", "triple_click",
+        if ["click", "click_named", "click_mark", "double_click", "triple_click",
             "right_click", "middle_click"].contains(call.name),
            await verifyClickByAX(limit: limit) {
             axVerified = true
@@ -887,7 +914,7 @@ final class Toolbox {
         // Both show something early and the real thing a moment later.
         case "open_app", "navigate": return (0.15, 0.7)
         case "go_back", "go_forward": return (0.15, 0.7)
-        case "click", "click_named", "double_click", "press_key", "hotkey", "type": return (0.05, 0.25)
+        case "click", "click_named", "click_mark", "double_click", "press_key", "hotkey", "type": return (0.05, 0.25)
         default: return (0.06, 0.22)
         }
     }
@@ -904,6 +931,7 @@ final class Toolbox {
         // With every window out of the way some hidden app can still count as the front one.
         let desktop = Desktop.isClear(on: bounds)
         guard let app = desktop ? Desktop.finder : NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
+            lastMarks = []
             return (try await Screen.capture(display), [:], true)
         }
         let pid = app.processIdentifier, area = bounds
@@ -935,7 +963,7 @@ final class Toolbox {
         lastAXSignature = signature
         let sparse = elements.filter { $0.role != "MenuBarItem" }.count
         let wantsPicture = ["look_again", "save_screenshot", "highlight"].contains(call.name)
-        let acting = ["click", "click_named", "double_click", "triple_click",
+        let acting = ["click", "click_named", "click_mark", "double_click", "triple_click",
                       "right_click", "middle_click", "press_key", "hotkey",
                       "type", "scroll", "drag_and_drop"].contains(call.name)
 
@@ -974,9 +1002,49 @@ final class Toolbox {
         // Replace this app's entries with what is on screen now, unique
         // labels only, so a control that vanished or became ambiguous
         // stops resolving by name. Window identity rides along.
-        storeCache(app: currentApp, window: frontWindowKey(pid: pid), refs: refs)
+        let windowKey = frontWindowKey(pid: pid)
+        storeCache(app: currentApp, window: windowKey, refs: refs)
+        // Snapshot diff: what the last action changed, in words.
+        let snapshot = refs.map { SnapshotDiff.Entry(element: $0.element, signature: $0.signature) }
+        let snapKey = "\(currentApp)|\(windowKey)"
+        let changedLines = snapshotKey == snapKey
+            ? SnapshotDiff.lines(old: lastSnapshot, new: snapshot) : []
+        lastSnapshot = snapshot
+        snapshotKey = snapKey
+        // Set-of-Mark: badge the picture and number the elements to
+        // match, so the model can click_mark instead of guessing pixels.
+        var elementLines = elements.map(\.line)
+        var marksNote: String?
+        if needsPicture, let picture = frame {
+            let marks = Marks.select(elements)
+            if !marks.isEmpty {
+                frame = picture.marked(marks)
+                lastMarks = [:]
+                marksWindow = windowKey
+                for mark in marks {
+                    let e = mark.element
+                    let ref = refs.first { $0.element == e }
+                    lastMarks[mark.number] = Cached(
+                        x: e.x, y: e.y, width: e.width, height: e.height,
+                        role: e.role, at: Date(), app: currentApp,
+                        window: windowKey, ax: ref?.ax,
+                        signature: ref?.signature ?? "")
+                    if let index = elements.firstIndex(of: e) {
+                        elementLines[index] = "[\(mark.number)] " + elementLines[index]
+                    }
+                }
+                marksNote = "Numbered badges in the picture match [n] in elements; click_mark n clicks that control exactly."
+            } else {
+                lastMarks = [:]
+            }
+        } else {
+            // No picture went out, so no badge is on screen to click.
+            lastMarks = [:]
+        }
         var facts: [String: Any] = ["app": currentApp, "focused": focus.field ?? "nothing",
-                                    "elements": elements.map(\.line)]
+                                    "elements": elementLines]
+        if !changedLines.isEmpty { facts["changed"] = changedLines }
+        if let marksNote { facts["marks"] = marksNote }
         if !needsPicture { facts["screenshot"] = "skipped, controls above are exact; call look_again if you need the picture" }
         facts["screen_changed"] = !unchanged
         if axVerified { facts["verified_by"] = "accessibility value/focus change" }
