@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="docs/cover-v3-actual-logo.png" width="720" alt="Skyglide — free hands-free voice AI agent for Mac, Windows and Linux">
-
-# Skyglide
-
-### Talk. It clicks. For $0.
+<img src="docs/readme-banner.png" width="100%" alt="Skyglide — Talk. It clicks. For $0. — Mac, Windows, Linux">
 
 **The free, hands-free alternative to OpenAI Skydive — for Mac, Windows and Linux.**
 
@@ -294,6 +290,9 @@ alternative, not affiliated with OpenAI or Google.
 
 Issues and PRs welcome — bug reports with your OS, what you said, and
 what happened instead are gold. Keep changes small and simple.
+Setup, tests and house rules: [CONTRIBUTING.md](CONTRIBUTING.md).
+Found a security hole? [SECURITY.md](SECURITY.md) — report it privately,
+not in a public issue.
 
 ```sh
 swift test                 # Mac tests
