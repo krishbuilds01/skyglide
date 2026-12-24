@@ -85,6 +85,10 @@ final class Computer {
 
     func press(_ text: String, times: Int = 1) async throws {
         let combo = try Keys.parse(text)
+        // "cmd+shift" alone presses nothing; key_down holds modifiers.
+        guard combo.key != nil else {
+            throw ActionError("\"\(text)\" is only modifiers — add a key, or use key_down to hold them")
+        }
         for _ in 0..<max(1, min(times, 50)) {
             try Task.checkCancellation()
             await tap(combo)

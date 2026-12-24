@@ -4,7 +4,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard, dialog, safeStorage } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
-const { keyCombo, toPx, clickArgs, scrollArgs, regions, atspiControls,
+const { keyCombo, modifierOnly, toPx, clickArgs, scrollArgs, regions, atspiControls,
   isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq } = require('./tools');
 // Shared modules live in ../shared in the repo and ./shared inside
 // the packaged app (electron-builder files mapping); try both.
@@ -363,6 +363,8 @@ async function toolInner(name, a) {
       return ok(await xdo(args), 'typed');
     }
     case 'hotkey': case 'press_key': {
+      if (modifierOnly(a.keys || a.key))
+        return 'error: "' + (a.keys || a.key) + '" is only modifiers — add a key, or use key_down to hold them';
       const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));
       if (WAYLAND) {
         const args = ydKeyArgs(a.keys || a.key);

@@ -79,3 +79,13 @@ test('next run shown in local time, not UTC', () => {
   const d = new Date(2026, 11, 25, 9, 0); // local 09:00 in any zone
   assert.equal(localStamp(d.toISOString()), '2026-12-25 09:00');
 });
+
+test('full day names and every-day specs parse', () => {
+  const { parseSpec } = require('./schedule');
+  assert.deepEqual(parseSpec('weekly monday 18:00'),
+    { kind: 'weekly', day: 1, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('every day 9:05'), { kind: 'daily', h: 9, min: 5 });
+  assert.deepEqual(parseSpec('weekday 09:30'),
+    { kind: 'weekdays', h: 9, min: 30 });
+  assert.equal(parseSpec('weekly funday 9:00'), null);
+});

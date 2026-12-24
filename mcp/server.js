@@ -110,6 +110,8 @@ async function callTool(name, args) {
         throw new Error('scroll x/y must be numbers (0-999)');
       if (a.direction != null && !['up', 'down', 'left', 'right'].includes(a.direction))
         throw new Error('direction must be up, down, left or right');
+      if (a.amount != null && !Number.isFinite(a.amount))
+        throw new Error('scroll amount must be a number');
       const direction = a.direction || 'down';
       return text(await driver.scroll(
         clamp999(a.x ?? 500), clamp999(a.y ?? 500), direction, a.amount));

@@ -44,7 +44,13 @@ function find(name, dir) {
   if (!exists(root)) return 'error: no such folder ' + root;
   const hits = [];
   let seen = 0, capped = false;
+  const visited = new Set(); // symlinked folders: follow, but never loop
   const walk = (current, depth) => {
+    try {
+      const real = fs.realpathSync(current);
+      if (visited.has(real)) return;
+      visited.add(real);
+    } catch { return; }
     // A whole-home scan with no visit cap froze the app (sync walk).
     if (hits.length >= 50 || depth > 8) return;
     if (seen > 20000) { capped = true; return; }
@@ -58,7 +64,11 @@ function find(name, dir) {
       if (entry.name.startsWith('.') && !needle.startsWith('.')) continue;
       const full = path.join(current, entry.name);
       if (entry.name.toLowerCase().includes(needle)) hits.push(full);
-      if (entry.isDirectory()) walk(full, depth + 1);
+      if (entry.isDirectory() ||
+          (entry.isSymbolicLink() && (() => {
+            try { return fs.statSync(full).isDirectory(); } catch { return false; }
+          })()))
+        walk(full, depth + 1);
       if (hits.length >= 50) return;
     }
   };
@@ -80,6 +90,11 @@ function move(from, to) {
       dest = path.join(dest, path.basename(src));
   } catch {}
   if (exists(dest)) return 'error: ' + dest + ' already exists, not overwriting';
+  // Moving a folder into itself: rename gave raw EINVAL, cross-device
+  // copy would recurse into its own destination.
+  const srcAbs = path.resolve(src), destAbs = path.resolve(dest);
+  if (destAbs === srcAbs || destAbs.startsWith(srcAbs + path.sep))
+    return 'error: cannot move ' + src + ' into itself';
   try {
     fs.renameSync(src, dest);
   } catch (e) {
@@ -147,7 +162,7 @@ function read(file) {
     finally { fs.closeSync(fd); }
     const head = buf.subarray(0, n);
     if (head.includes(0)) return 'error: ' + target + ' looks binary, not text';
-    return head.toString('utf8').slice(0, 8000);
+    return head.toString('utf8').slice(0, 8000) || '(empty file)';
   } catch (e) { return 'error: cannot read ' + target + ' (' + (e.code || e.message) + ')'; }
 }
 

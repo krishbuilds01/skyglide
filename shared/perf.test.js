@@ -232,3 +232,38 @@ test('observeAfter: only last call or a failure earns the picture', () => {
   assert.equal(p.cleanControls([{ label: 'Save', x: 1, y: 2, role: 'button' }])[0].role, 'button');
   assert.match(p.browserClickJs('Save'), /h\.closest\('\[aria-busy/);
 });
+
+test('browser JS: checkbox/radio/select reachable, read lists clickables', () => {
+  const click = p.browserClickJs('Remember me');
+  assert.match(click, /input\[type=checkbox\]/);
+  assert.match(click, /role=switch/);
+  assert.match(click, /e\.labels/);
+  assert.match(click, /checked=/);
+  assert.match(click, /textContent/);
+  assert.doesNotMatch(click, /e\.innerText/);
+  const type = p.browserTypeJs('Country', 'Japan');
+  assert.match(type, /tagName==='SELECT'/);
+  assert.match(type, /selected: /);
+  assert.match(type, /no option/);
+  assert.match(p.browserReadJs(3000), /Clickable: /);
+  assert.doesNotMatch(p.browserReadJs(800), /Clickable: /);
+});
+
+test('coord-less controls never win; small caps honoured; ctrl+enter settles', () => {
+  assert.match(p.matchControl([{ label: 'Save' }], 'Save').error, /no control/);
+  assert.equal(p.matchControl(
+    [{ label: 'Save', x: NaN, y: NaN }, { label: 'Save', x: 5, y: 6 }], 'Save')
+    .control.x, 5);
+  const many = Array.from({ length: 30 }, (_, i) =>
+    ({ label: 'c' + i, x: (i * 30) % 999, y: i * 30 }));
+  assert.equal(p.cleanControls(many, 10).length, 10);
+  assert.equal(p.stepSettleMs('hotkey', { keys: 'ctrl+enter' }), 150);
+  assert.equal(p.normalizeIcons(
+    [{ label: 'a', x: 10, y: 10, confidence: 'high' }]).length, 0);
+});
+
+test('generated browser JS parses (template escapes intact)', () => {
+  for (const js of [p.browserClickJs('x'), p.browserTypeJs('f', 't'),
+      p.browserReadJs(3000), p.browserReadJs(800)])
+    assert.doesNotThrow(() => new Function('return ' + js));
+});

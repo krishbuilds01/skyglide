@@ -32,7 +32,9 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
   up: 'Up', down: 'Down', left: 'Left', right: 'Right', home: 'Home',
   end: 'End', pageup: 'Prior', pagedown: 'Next', insert: 'Insert', ctrl: 'ctrl',
   control: 'ctrl', alt: 'alt', shift: 'shift', win: 'super', cmd: 'super',
-  super: 'super', minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
+  super: 'super', meta: 'super', command: 'super', option: 'alt', opt: 'alt',
+  page_down: 'Next', page_up: 'Prior', arrow_up: 'Up', arrow_down: 'Down',
+  arrow_left: 'Left', arrow_right: 'Right', minus: 'minus', equal: 'equal', equals: 'equal', plus: 'plus',
   comma: 'comma', period: 'period', slash: 'slash', semicolon: 'semicolon',
   apostrophe: 'apostrophe', grave: 'grave', backslash: 'backslash',
   bracketleft: 'bracketleft', bracketright: 'bracketright',
@@ -140,7 +142,11 @@ function linuxDriver() {
     },
     async hotkey(keys) {
       const combo = keyCombo(keys);
-      if (!combo) throw new Error('unknown key in "' + keys + '"');
+      const names = String(keys || '').toLowerCase().split('+')
+        .map((k) => k.trim()).filter(Boolean);
+      if (!combo || names.every((k) => ['ctrl','control','alt','shift','win',
+          'cmd','super','meta','command','option','opt'].includes(k)))
+        throw new Error('unknown key in "' + keys + '"');
       if (await run('xdotool', ['key', combo]) === null)
         throw new Error('xdotool failed — install xdotool (X11/XWayland only)');
       return 'pressed ' + keys;
@@ -224,11 +230,15 @@ function macDriver() {
       const names = String(keys || '').toLowerCase().split('+')
         .map((k) => k.trim()).filter(Boolean);
       const mods = { cmd: 'command down', command: 'command down',
+        meta: 'command down', super: 'command down', win: 'command down',
         ctrl: 'control down', control: 'control down',
-        alt: 'option down', option: 'option down', shift: 'shift down' };
+        alt: 'option down', option: 'option down', opt: 'option down',
+        shift: 'shift down' };
       const codes = { enter: 36, return: 36, tab: 48, escape: 53, esc: 53,
         backspace: 51, delete: 117, space: 49, up: 126, down: 125,
-        left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121 };
+        left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121,
+        page_up: 116, page_down: 121, arrow_up: 126, arrow_down: 125,
+        arrow_left: 123, arrow_right: 124 };
       const using = names.filter((n) => mods[n]).map((n) => mods[n]);
       const plain = names.filter((n) => !mods[n]);
       if (plain.length !== 1) throw new Error('unknown key in "' + keys + '"');
@@ -318,16 +328,19 @@ function windowsDriver() {
       // are validated against a fixed map, never interpolated raw.
       const names = String(keys || '').toLowerCase().split('+')
         .map((k) => k.trim()).filter(Boolean);
-      const mods = { ctrl: '^', control: '^', alt: '%', shift: '+' };
+      const mods = { ctrl: '^', control: '^', alt: '%', option: '%',
+        opt: '%', shift: '+' };
       const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}',
         escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}',
         delete: '{DELETE}', space: ' ', up: '{UP}', down: '{DOWN}',
         left: '{LEFT}', right: '{RIGHT}', home: '{HOME}', end: '{END}',
-        pageup: '{PGUP}', pagedown: '{PGDN}' };
+        pageup: '{PGUP}', pagedown: '{PGDN}', page_up: '{PGUP}',
+        page_down: '{PGDN}', arrow_up: '{UP}', arrow_down: '{DOWN}',
+        arrow_left: '{LEFT}', arrow_right: '{RIGHT}' };
       let prefix = '', key = null;
       for (const n of names) {
         if (mods[n]) prefix += mods[n];
-        else if (n === 'cmd' || n === 'win' || n === 'super')
+        else if (['cmd','win','super','meta','command'].includes(n))
           throw new Error('win key not supported via MCP hotkey on Windows');
         else if (key) throw new Error('unknown key in "' + keys + '"');
         else key = special[n] || (/^[a-z0-9]$/.test(n) ? n : null);

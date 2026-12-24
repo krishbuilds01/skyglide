@@ -55,14 +55,20 @@ enum Schedules {
             return (hour, minute)
         }
         switch parts.count {
-        case 2 where parts[0] == "daily" || parts[0] == "weekdays":
+        case 2 where parts[0] == "daily" || parts[0] == "weekdays" || parts[0] == "weekday":
             guard let (hour, minute) = time(parts[1]) else { return nil }
             return parts[0] == "daily"
                 ? .daily(hour: hour, minute: minute)
                 : .weekdays(hour: hour, minute: minute)
+        case 3 where parts[0] == "every" && parts[1] == "day":
+            guard let (hour, minute) = time(parts[2]) else { return nil }
+            return .daily(hour: hour, minute: minute)
         case 3 where parts[0] == "weekly":
-            let days = ["sun": 1, "mon": 2, "tue": 3, "wed": 4,
-                        "thu": 5, "fri": 6, "sat": 7]
+            let days = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
+                        "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
+                        "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
+                        "thursday": 5, "fri": 6, "friday": 6,
+                        "sat": 7, "saturday": 7]
             guard let day = days[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .weekly(day: day, hour: hour, minute: minute)

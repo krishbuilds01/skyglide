@@ -175,6 +175,17 @@ async function cdpBench() {
     perf.stepSettleMs('open_app', {}) + 'ms before click', '');
   row('navigate localhost:3000', 'rejected as a scheme',
     perf.webUrl('localhost:3000') ? 'opens' : 'rejected', '');
+  row('browser_click checkbox/radio/select', 'not found (not in selector)',
+    /input\[type=checkbox\]/.test(perf.browserClickJs('x')) &&
+    /e\.labels/.test(perf.browserClickJs('x')) ? 'label-matched, checked verified' : 'missing', '');
+  row('browser_type a <select>', 'not found: field',
+    /selected: /.test(perf.browserTypeJs('Country', 'Japan')) ? 'option set + verified' : 'missing', '');
+  row('browser_read clickable labels (Win/Linux)', 'page text only, labels guessed',
+    /Clickable: /.test(perf.browserReadJs(3000)) ? 'exact labels listed (Mac parity)' : 'missing', '');
+  row('click scoring on rich pages', 'innerText per control (layout each)',
+    !/e\.innerText/.test(perf.browserClickJs('x')) ? 'textContent, ~25ms on 2001 buttons' : 'innerText', '');
+  row('toggle click wait', '400ms no-mutation wait',
+    /state0!==state1/.test(perf.browserClickJs('x')) ? 'returns on checked flip' : 'waits', '');
 }
 
 function guiBenches() {

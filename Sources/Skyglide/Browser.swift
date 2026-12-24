@@ -158,18 +158,24 @@ enum Browser {
     }
 
     static func read() async throws -> String {
-        try await eval("""
-        (() => {
-          const els = [...document.querySelectorAll('a,button,input,textarea,select,[role=button]')]
-            .filter(e => e.offsetParent !== null && e.type !== 'password')
-            .map(e => (e.innerText || e.getAttribute('aria-label') || e.placeholder ||
-              (e.type === 'submit' || e.type === 'button' ? e.value : '') || '').trim().slice(0,60))
-            .filter(Boolean).slice(0, 80);
-          return document.title + ' | ' + location.href + '\\n' +
-            (document.body ? document.body.innerText.slice(0, 3000) : '') +
-            '\\nClickable: ' + [...new Set(els)].join(' | ');
-        })()
-        """)
+        // Same page text + Clickable labels JS as shared/perf.js.
+        try await eval(#"""
+        (()=>{const head=document.title+' | '+location.href+'\n'+
+    (document.body?document.body.innerText.slice(0,3000):'');
+  const els=[...document.querySelectorAll('a,button,[role=button],[role=checkbox],[role=radio],[role=switch],input,textarea,select,summary')]
+    .filter(e=>{if(e.type==='password'||e.type==='hidden'||e.disabled)return false;
+      const r=e.getBoundingClientRect();return r.width>1&&r.height>1;})
+    .map(e=>{const lab=(()=>{const l=e.labels&&e.labels[0];if(!l)return '';
+        const c=l.cloneNode(true);
+        c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());
+        return c.textContent;})();
+      return (e.getAttribute('aria-label')||lab||
+        (e.tagName==='SELECT'?'':(e.textContent||'').slice(0,80))||
+        e.placeholder||(/^(submit|button)$/.test(e.type||'')?e.value:'')||'')
+        .trim().replace(/\s+/g,' ').slice(0,60);})
+    .filter(Boolean);
+  return head+'\nClickable: '+[...new Set(els)].slice(0,60).join(' | ');})()
+"""#)
     }
 
     static func click(_ label: String) async throws -> String {
@@ -194,36 +200,70 @@ enum Browser {
     if(c.startsWith(w))return 84-p;
     if((' '+c).includes(' '+w))return 72-p;
     const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
-  const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary')]
-    .map(e=>{const names=[e.getAttribute('aria-label'),e.innerText,e.value,e.title]
-        .filter(Boolean).map(norm);
-      const best=names.map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
+  // Names: aria-label, aria-labelledby, associated <label> (checkbox/radio/
+  // select have no text of their own), visible text, value, title. textContent
+  // not innerText: innerText forces layout per element (~150ms on rich pages).
+  // A select's textContent is every option, so it names itself by label only.
+  const labText=e=>{const l=e.labels&&e.labels[0];if(!l)return '';
+    const c=l.cloneNode(true);
+    c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());
+    return c.textContent;};
+  const names=e=>{const lab=labText(e);
+    const by=(e.getAttribute('aria-labelledby')||'').split(/\s+/)
+      .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
+      .filter(Boolean).join(' ');
+    return [e.getAttribute('aria-label'),by,lab,
+      e.tagName==='SELECT'?'':(e.textContent||'').slice(0,200),
+      /^(submit|button)$/.test(e.type||'')?e.value:'',e.title]
+      .filter(Boolean).map(norm);};
+  const els=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=checkbox],input[type=radio],select,summary')]
+    .map(e=>{const best=names(e).map(n=>[score(n),n]).sort((a,b)=>b[0]-a[0])[0]||[0,''];
       return{e,n:best[1],s:best[0]};})
-    .filter(o=>o.s>=42&&vis(o.e))
-    .map(o=>{const r=o.e.getBoundingClientRect();
+    .filter(o=>o.s>=42)
+    // Custom checkboxes hide the input and show the label: click the label,
+    // it toggles the same control. Disabled still refuses (vis checks it).
+    .map(o=>{const lab=o.e.labels&&o.e.labels[0];
+      o.t=vis(o.e)?o.e:(lab&&!o.e.disabled&&vis(lab)?lab:null);return o;})
+    .filter(o=>o.t)
+    .map(o=>{const r=o.t.getBoundingClientRect();
       return{...o,v:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth?0:1,
         cx:r.left+r.width/2,cy:r.top+r.height/2,a:r.width*r.height};})
     .sort((a,b)=>b.s-a.s||a.v-b.v||a.a-b.a);
   if(!els.length)return 'not found: '+\#(quoted(label));
+  // Two equally good, both on screen, far apart: guessing clicks the wrong
+  // one half the time (header Save vs footer Save). Say so, like click_named.
   if(els[1]&&els[1].s>=els[0].s-2&&!els[0].v&&!els[1].v&&
       Math.hypot(els[1].cx-els[0].cx,els[1].cy-els[0].cy)>80)
     return 'ambiguous: two "'+els[0].n+'" controls on screen — browser_read, then click by coordinates or a more specific label';
   const h=els[0].e,href=h.href||'';
-  h.scrollIntoView({block:'center'});
+  els[0].t.scrollIntoView({block:'center'});
   const before=location.href;
   let mutated=false,lastMut=0;
   const obs=new MutationObserver(()=>{mutated=true;lastMut=Date.now();});
   if(document.body)obs.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
-  h.focus&&h.focus();h.click();
+  const state0=typeof h.checked==='boolean'?h.checked
+    :h.getAttribute('aria-checked')??h.getAttribute('aria-pressed');
+  h.focus&&h.focus();els[0].t.click();
+  // A toggle that flipped is verified already: waiting 400ms for a DOM
+  // mutation that may never come was the whole click latency.
+  const state1=typeof h.checked==='boolean'?h.checked
+    :h.getAttribute('aria-checked')??h.getAttribute('aria-pressed');
+  if(state0!==state1&&state1!=null){obs.disconnect();
+    return 'clicked '+els[0].n+(typeof h.checked==='boolean'
+      ?' (checked='+h.checked+')':' (pressed='+state1+')')+
+      '\n'+document.title+' | '+location.href+
+      '\n'+(document.body?document.body.innerText.slice(0,600):'');}
+  if(h.tagName==='SELECT'){obs.disconnect();
+    return 'clicked '+els[0].n+' (dropdown — browser_type this field with the option name to choose)';}
   if(h.hasAttribute('download')||h.target==='_blank'||
       /\.(pdf|zip|txt|csv|docx?|xlsx?|png|jpe?g|mp[34]|exe|dmg|deb)(\?|$)/i.test(href)){
-    obs.disconnect();
+    obs.disconnect(); // early return used to leak an observer per click
     return 'clicked '+els[0].n+(h.target==='_blank'?' (new tab)':' (download)');}
   if(href&&href.split('#')[0]!==before.split('#')[0]&&!href.startsWith('javascript:')){
     obs.disconnect();
     return 'clicked '+els[0].n+' (navigating)';}
-  // Wait for change + 35ms quiet; while the button is disabled / page is
-  // aria-busy (async post in flight) keep waiting so the verify text below
+  // Wait for change + 35ms quiet; while the button is disabled / its form
+  // is aria-busy (async post in flight) keep waiting so the verify text below
   // shows the result, not the spinner. Caps keep a hung page from hanging us.
   const changed=await new Promise(res=>{const t0=Date.now();
     const tick=()=>{const busy=h.disabled||h.closest('[aria-busy="true"]');
@@ -236,8 +276,10 @@ enum Browser {
   obs.disconnect();
   const did=changed;
   const pressed=h.getAttribute('aria-pressed')??h.getAttribute('aria-checked');
-  return 'clicked '+els[0].n+(pressed!=null?' (pressed='+pressed+')':'')+
-    (did?'':' (no page change seen)')+'\n'+document.title+' | '+location.href+
+  const checked=typeof h.checked==='boolean'?' (checked='+h.checked+')'
+    :pressed!=null?' (pressed='+pressed+')':'';
+  return 'clicked '+els[0].n+checked+
+    (did||checked?'':' (no page change seen)')+'\n'+document.title+' | '+location.href+
     '\n'+(document.body?document.body.innerText.slice(0,600):'');})()
 """#)
         if result.hasPrefix("not found") || result.hasPrefix("ambiguous") {
@@ -267,12 +309,22 @@ enum Browser {
   const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);
     return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden';};
   let f=null;
-  if(w){const lab=e=>{const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]');
-      return norm([e.getAttribute('aria-label'),l&&l.innerText,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
-    const scored=[...document.querySelectorAll('input,textarea,[contenteditable]')]
-      .filter(e=>editable(e)||e.type==='password').map(e=>{const n=lab(e);
+  if(w){const lab=e=>{const l=(()=>{const el=e.labels&&e.labels[0];
+        if(!el)return '';const c=el.cloneNode(true);
+        c.querySelectorAll('input,select,textarea,button').forEach(x=>x.remove());
+        return c.textContent;})();
+      const by=(e.getAttribute('aria-labelledby')||'').split(/\s+/)
+        .map(id=>{const t=id&&document.getElementById(id);return t&&t.textContent;})
+        .filter(Boolean).join(' ');
+      return norm([e.getAttribute('aria-label'),by,l,e.placeholder,e.name,e.id].filter(Boolean).join(' '));};
+    // Word bands only: mid-word contains typed into "username" for "name".
+    const scored=[...document.querySelectorAll('input,textarea,select,[contenteditable]')]
+      .filter(e=>editable(e)||e.type==='password'||(e.tagName==='SELECT'&&!e.disabled))
+      .map(e=>{const n=lab(e);
         const s=n===w?100:n.startsWith(w)?84:(' '+n).includes(' '+w)?72:0;
         return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
+    // Two equally-good fields (billing vs shipping Email): typing into a
+    // guessed one is worse than saying so, like ambiguous browser_click.
     if(scored[1]&&scored[1].s>=scored[0].s-2){
       const r1=scored[0].e.getBoundingClientRect(),r2=scored[1].e.getBoundingClientRect();
       if(Math.hypot(r1.left-r2.left,r1.top-r2.top)>80)
@@ -283,11 +335,31 @@ enum Browser {
     if(!f)return 'not found: field '+\#(quoted(label ?? ""));}
   else f=document.activeElement&&document.activeElement.type==='password'
     ?document.activeElement
-    :editable(document.activeElement)?document.activeElement:null;
+    :editable(document.activeElement)||document.activeElement?.tagName==='SELECT'
+    ?document.activeElement:null;
   if(f&&f.type==='password')
     return 'error: that is a password field — ask the user to type it themselves';
   if(!f)return 'no field found — click the field first';
   f.focus();f.scrollIntoView({block:'center'});
+  if(f.tagName==='SELECT'){
+    const opts=[...f.options].filter(o=>!o.disabled);
+    const t=norm(text);
+    const scored=opts.map(o=>{const n=norm(o.text),v=norm(o.value);
+      const s=n===t||v===t?100:n.startsWith(t)&&t?84:(' '+n).includes(' '+t)&&t?72:0;
+      return{o,s};}).filter(x=>x.s>=72).sort((a,b)=>b.s-a.s);
+    if(!scored.length)
+      return 'error: no option "'+text+'" — options: '+
+        opts.slice(0,20).map(o=>o.text.trim()).join(' | ');
+    if(scored[1]&&scored[1].s>=scored[0].s-2)
+      return 'ambiguous: options "'+scored[0].o.text.trim()+'" and "'+
+        scored[1].o.text.trim()+'" both match — use the exact option name';
+    f.value=scored[0].o.value;
+    f.dispatchEvent(new Event('input',{bubbles:true}));
+    f.dispatchEvent(new Event('change',{bubbles:true}));
+    const got=f.options[f.selectedIndex];
+    return got&&got.value===scored[0].o.value
+      ?'selected: '+got.text.trim()
+      :'error: dropdown did not take "'+text+'"';}
   if(f.isContentEditable){document.execCommand('selectAll');
     document.execCommand('insertText',false,text);}
   else{const proto=f.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;

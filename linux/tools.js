@@ -6,7 +6,10 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   backspace: 'BackSpace', delete: 'Delete', space: 'space', up: 'Up', down: 'Down',
   left: 'Left', right: 'Right', home: 'Home', end: 'End', pageup: 'Prior', pagedown: 'Next',
   insert: 'Insert', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift',
-  win: 'super', cmd: 'super', super: 'super',
+  win: 'super', cmd: 'super', super: 'super', meta: 'super',
+  command: 'super', option: 'alt', opt: 'alt',
+  page_down: 'Next', page_up: 'Prior',
+  arrow_up: 'Up', arrow_down: 'Down', arrow_left: 'Left', arrow_right: 'Right',
   volume_up: 'XF86AudioRaiseVolume', volume_down: 'XF86AudioLowerVolume',
   mute: 'XF86AudioMute', play_pause: 'XF86AudioPlay', next_track: 'XF86AudioNext',
   previous_track: 'XF86AudioPrev', brightness_up: 'XF86MonBrightnessUp',
@@ -126,7 +129,9 @@ function ydClickSeq(x, y, button, clicks) {
 const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   control: 29, shift: 42, alt: 56, space: 57, backspace: 14, delete: 111,
   up: 103, down: 108, left: 105, right: 106, home: 102, end: 107,
-  pageup: 104, pagedown: 109, insert: 110, super: 125, win: 125, cmd: 125,
+  pageup: 104, pagedown: 109, page_up: 104, page_down: 109, insert: 110,
+  super: 125, win: 125, cmd: 125, meta: 125, command: 125, option: 56, opt: 56,
+  arrow_up: 103, arrow_down: 108, arrow_left: 105, arrow_right: 106,
   minus: 12, equal: 13, plus: 13, comma: 51, period: 52, slash: 53,
   semicolon: 39, apostrophe: 40, grave: 41, backslash: 43,
   bracketleft: 26, bracketright: 27, '-': 12, '=': 13, ',': 51, '.': 52,
@@ -174,5 +179,15 @@ function isOllama(base) {
   } catch { return String(base || '').endsWith('/api'); }
 }
 
-module.exports = { KEY, keyCombo, isOllama, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
+// "ctrl+shift" as a hotkey presses nothing and reported "pressed";
+// key_down may hold modifiers alone, hotkey/press_key may not.
+const MODIFIERS = new Set(['ctrl', 'control', 'alt', 'shift', 'win', 'cmd',
+  'super', 'meta', 'command', 'option', 'opt', 'fn']);
+function modifierOnly(keys) {
+  const names = String(keys || '').toLowerCase().split('+')
+    .map((k) => k.trim()).filter(Boolean);
+  return names.length > 0 && names.every((k) => MODIFIERS.has(k));
+}
+
+module.exports = { KEY, keyCombo, modifierOnly, isOllama, toPx, clickArgs, scrollArgs, regions, parseLocalReply,
   atspiControls, isWayland, ydMove, ydClickSeq, ydKeyArgs, ydHoldArgs, ydScrollSeq };

@@ -9,18 +9,24 @@
 const fs = require('fs');
 const path = require('path');
 
-const DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+const DAYS = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2,
+  tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4,
+  fri: 5, friday: 5, sat: 6, saturday: 6 };
 
 // Parse a spec into {kind, ...} or null. Honest null beats a wrong guess.
 function parseSpec(spec) {
   const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ');
   let m;
-  if ((m = s.match(/^(daily|weekdays) (\d{1,2}):(\d{2})$/))) {
+  if ((m = s.match(/^(?:daily|every day) (\d{1,2}):(\d{1,2})$/)))
+    m = [m[0], 'daily', m[1], m[2]];
+  else if ((m = s.match(/^weekdays? (\d{1,2}):(\d{1,2})$/)))
+    m = [m[0], 'weekdays', m[1], m[2]];
+  if (m) {
     const [h, min] = [+m[2], +m[3]];
     if (h > 23 || min > 59) return null;
     return { kind: m[1], h, min };
   }
-  if ((m = s.match(/^weekly (sun|mon|tue|wed|thu|fri|sat) (\d{1,2}):(\d{2})$/))) {
+  if ((m = s.match(/^weekly ([a-z]+) (\d{1,2}):(\d{1,2})$/)) && DAYS[m[1]] != null) {
     const [h, min] = [+m[2], +m[3]];
     if (h > 23 || min > 59) return null;
     return { kind: 'weekly', day: DAYS[m[1]], h, min };

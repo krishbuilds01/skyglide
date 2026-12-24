@@ -109,3 +109,14 @@ test('isOllama parses port/path; local batch capped at 20', () => {
   assert.equal(r.tools.length, 20);
   assert.deepEqual(r.tools[0].args, {});
 });
+
+test('key aliases and modifier-only detection', () => {
+  const { modifierOnly } = require('./tools');
+  assert.equal(keyCombo('page_down'), 'Next');
+  assert.equal(keyCombo('meta+l'), 'super+l');
+  assert.equal(keyCombo('option+c'), 'alt+c');
+  assert.equal(keyCombo('arrow_left'), 'Left');
+  assert.ok(modifierOnly('ctrl+shift'));
+  assert.ok(!modifierOnly('ctrl+c'));
+  assert.ok(!modifierOnly('enter'));
+});

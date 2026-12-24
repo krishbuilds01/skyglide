@@ -87,8 +87,11 @@ $ErrorActionPreference = 'Stop'
 `;
 const ps = createPs(INIT);
 const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32, up: 38, down: 40, left: 37, right: 39,
-  home: 36, end: 35, pageup: 33, pagedown: 34, insert: 45, ctrl: 17, alt: 18, shift: 16, win: 91, cmd: 91,
-  super: 91, esc: 27, return: 13, control: 17,
+  home: 36, end: 35, pageup: 33, pagedown: 34, page_up: 33, page_down: 34,
+  arrow_up: 38, arrow_down: 40, arrow_left: 37, arrow_right: 39,
+  insert: 45, ctrl: 17, alt: 18, shift: 16, win: 91, cmd: 91,
+  super: 91, meta: 91, command: 91, option: 18, opt: 18,
+  esc: 27, return: 13, control: 17,
   minus: 189, equal: 187, equals: 187, comma: 188, period: 190, slash: 191,
   semicolon: 186, apostrophe: 222, grave: 192, backslash: 220,
   bracketleft: 219, bracketright: 221,
@@ -330,6 +333,11 @@ async function toolInner(name, a) {
       return done(r, 'typed');
     }
     case 'hotkey': case 'press_key': {
+      const names = String(a.keys || a.key || '').toLowerCase().split('+')
+        .map((k) => k.trim()).filter(Boolean);
+      if (names.length && names.every((k) =>
+          ['ctrl','control','alt','shift','win','cmd','super','meta','command','option','opt'].includes(k)))
+        return 'error: "' + (a.keys || a.key) + '" is only modifiers — add a key, or use key_down to hold them';
       const keys = vkKeys(a.keys || a.key);
       if (!keys) return 'error: unknown key in "' + (a.keys || a.key) + '"';
       const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));

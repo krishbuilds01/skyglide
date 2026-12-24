@@ -100,3 +100,19 @@ test('relative paths mean home; broken symlink dest never overwritten', () => {
   assert.match(files.list(dir), /\(\+\d+ more/);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('move into itself refused; empty read honest; find follows symlink dirs', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'a/b'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a/deep.txt'), 'x');
+  assert.match(files.move(path.join(dir, 'a'), path.join(dir, 'a/b/a')),
+    /into itself/);
+  fs.writeFileSync(path.join(dir, 'empty.txt'), '');
+  assert.equal(files.read(path.join(dir, 'empty.txt')), '(empty file)');
+  const other = tmp();
+  fs.symlinkSync(path.join(dir, 'a'), path.join(other, 'link'));
+  fs.symlinkSync(other, path.join(other, 'loop')); // cycle must not hang
+  assert.match(files.find('deep.txt', other), /deep\.txt/);
+  fs.rmSync(dir, { recursive: true });
+  fs.rmSync(other, { recursive: true });
+});
