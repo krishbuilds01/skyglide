@@ -2966,4 +2966,97 @@ import Testing
             ["text": flood(9000, "hello")]),
             frontApp: "WhatsApp") == .reversible)
     }
+
+    @Test func cont30ArgShapes() {
+        // Numeric/list text, aliases, fraction/percent coords and
+        // dy scroll canonicalise at the door; exact keys win.
+        func norm(_ name: String, _ args: [String: Any])
+            -> [String: Any] {
+            Toolbox.normalizedArgs(name, args)
+        }
+        #expect(norm("type", ["text": 123456])["text"] as? String
+            == "123456")
+        #expect(norm("type", ["content": "hi"])["text"] as? String
+            == "hi")
+        #expect(norm("type", ["text": "real", "content": "alias"])
+            ["text"] as? String == "real")
+        #expect(norm("type", ["text": ["a", "b"]])["text"] as? String
+            == "a\nb")
+        #expect(norm("press_key", ["keys": "enter"])["key"] as? String
+            == "enter")
+        #expect(norm("open_app", ["app": "Chrome"])["name"] as? String
+            == "Chrome")
+        #expect(norm("tile_windows", ["app": "Chrome"])["app"]
+            as? String == "Chrome")
+        #expect(norm("navigate", ["address": "x.com"])["url"]
+            as? String == "x.com")
+        #expect(norm("click", ["X": 500])["x"] as? Int == 500)
+        let placed = norm("click", ["position": [500, 250]])
+        #expect(placed["x"] as? Int == 500)
+        #expect(placed["y"] as? Int == 250)
+        #expect(norm("click", ["x": "50%"])["x"] as? Double == 499.5)
+        #expect(norm("click", ["x": 0.5])["x"] as? Double == 499.5)
+        #expect(norm("click", ["x": 500])["x"] as? Int == 500)
+        #expect(norm("click", ["x": 0])["x"] as? Int == 0)
+        #expect(norm("click", ["x": 1])["x"] as? Int == 1)
+        let scrolled = norm("scroll", ["dy": -500])
+        #expect(scrolled["direction"] as? String == "up")
+        #expect(scrolled["amount"] as? Double == 500)
+        #expect(norm("wait", ["time": 2])["seconds"] as? Int == 2)
+        // The gate sees the canonical text: an alias newline in a
+        // chat app still confirms, never sends ungated.
+        let gated = ToolCall(id: "t", name: "type",
+            args: norm("type", ["content": "hi\nthere"]))
+        #expect(Tiers.classify(gated, frontApp: "WhatsApp")
+            == .confirm)
+        // Flag and number spellings from small models.
+        for flag in ["yep", "ok", "1.0", "true.", "enabled"] {
+            #expect(Toolbox.flagValue(flag), "\(flag)")
+        }
+        for flag in ["off", "no", "2", "false"] {
+            #expect(!Toolbox.flagValue(flag), "\(flag)")
+        }
+        #expect(Toolbox.parseNumber("\u{FF15}\u{FF10}\u{FF10}")
+            == 500)
+        #expect(Toolbox.parseNumber("\u{2212}500") == -500)
+        #expect(Toolbox.parseNumber("500px") == 500)
+        #expect(Toolbox.parseNumber("0,5") == 0.5)
+        #expect(Toolbox.parseNumber("1 000") == 1000)
+        #expect(Toolbox.parseNumber("1,00,000") == 100000)
+        #expect(Toolbox.parseNumber(
+            String(repeating: "9", count: 100000)) == nil)
+    }
+
+    @Test func cont30LocalShapesAndWake() {
+        // tool_calls, name->args map, inline args, OpenAI function
+        // dict and a bare tool all parse to the same call.
+        let shapes = [
+            "{\"tool_calls\":[{\"name\":\"click\",\"x\":500}]}",
+            "{\"tools\":{\"click\":{\"x\":500}}}",
+            "{\"action\":\"click\",\"x\":500}",
+            "{\"name\":\"click\",\"args\":{\"x\":500}}",
+            "{\"tool_calls\":[{\"type\":\"function\",\"function\":"
+                + "{\"name\":\"click\",\"arguments\":"
+                + "\"{\\\"x\\\":500}\"}}]}",
+        ]
+        for shape in shapes {
+            let reply = LocalBrain.parse(shape)
+            #expect(reply?.tools.first?.name == "click", "\(shape)")
+            #expect(Toolbox.parseNumber(
+                reply?.tools.first?.args["x"]) == 500, "\(shape)")
+        }
+        #expect(LocalBrain.parse(
+            "{\"say\":\"done\",\"done\":\"yep\"}")?.done == true)
+        // One filler word between greeting and name still calls;
+        // talking about the app does not.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey there skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "ok so skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide app is open") == nil)
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey there friend skyglide") == nil)
+    }
 }

@@ -769,8 +769,13 @@ final class Toolbox {
         // Longest flag word is 4 chars; a book-length string was
         // trimmed+lowercased whole to learn it is not one.
         guard text.utf8.count <= 16 else { return false }
-        return ["true", "yes", "1", "on", "y"].contains(
-            text.trimmingCharacters(in: .whitespaces).lowercased())
+        // "yep" / "ok" / "1.0" / "true." are the same flag from a
+        // small model; missing press_enter meant the gated send
+        // was typed and never sent.
+        var word = text.trimmingCharacters(in: .whitespaces).lowercased()
+        while let last = word.last, ".!".contains(last) { word.removeLast() }
+        return ["true", "yes", "yep", "yeah", "ok", "okay", "1", "1.0",
+                "on", "y", "t", "enabled"].contains(word)
     }
 
     static func pressesEnter(_ call: ToolCall) -> Bool {
@@ -786,7 +791,14 @@ final class Toolbox {
         return pressesEnter(call)
     }
 
-    func run(_ call: ToolCall, settleAfter: Bool = true) async throws -> [String: Any] {
+    func run(_ rawCall: ToolCall, settleAfter: Bool = true) async throws -> [String: Any] {
+        // Canonical args once, before the confirm gate, history and
+        // the executor: an alias the executor accepted but the gate
+        // could not see (type{content:"hi\n"} in a chat app) would
+        // send ungated.
+        let call = ToolCall(id: rawCall.id, name: rawCall.name,
+                            args: Self.normalizedArgs(rawCall.name,
+                                                      rawCall.args))
         self.settleAfter = settleAfter
         guard AXIsProcessTrusted() else {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
@@ -1504,13 +1516,26 @@ final class Toolbox {
     }
 
     private func scroll(_ args: [String: Any]) async throws {
-        let amount = Int(clamped: min(max(number(args, "amount") ?? 500, 20), 5000))
+        // A negative amount with "down" meant up; clamping it to
+        // 20 scrolled the wrong way a little instead.
+        let rawAmount = number(args, "amount") ?? 500
+        let amount = Int(clamped: min(max(abs(rawAmount), 20), 5000))
+        var word = try text(args, "direction")
+            .lowercased().trimmingCharacters(in: .whitespaces)
+        if rawAmount < 0 {
+            word = ["down": "up", "downwards": "up", "south": "up",
+                    "up": "down", "upwards": "down", "north": "down",
+                    "left": "right", "west": "right",
+                    "right": "left", "east": "left"][word] ?? word
+        }
         let (dx, dy): (Int, Int)
-        switch try text(args, "direction").lowercased().trimmingCharacters(in: .whitespaces) { // "Down" like JS
-        case "up": (dx, dy) = (0, -amount)
-        case "down": (dx, dy) = (0, amount)
-        case "left": (dx, dy) = (-amount, 0)
-        case "right": (dx, dy) = (amount, 0)
+        switch word { // "Down" like JS, plus the words models use
+        case "up", "upwards", "upward", "north", "\u{2191}",
+             "page_up", "pageup", "page up": (dx, dy) = (0, -amount)
+        case "down", "downwards", "downward", "south", "\u{2193}",
+             "page_down", "pagedown", "page down": (dx, dy) = (0, amount)
+        case "left", "west", "\u{2190}": (dx, dy) = (-amount, 0)
+        case "right", "east", "\u{2192}": (dx, dy) = (amount, 0)
         case let other: throw ActionError("Unknown direction \(other)")
         }
         _ = try await reach(args)
@@ -1721,11 +1746,179 @@ final class Toolbox {
             parsed = CFGetTypeID(number) == CFBooleanGetTypeID()
                 ? nil : number.doubleValue
         } else if let text = value as? String {
-            parsed = Double(text.trimmingCharacters(in: .whitespaces)
-                .replacingOccurrences(of: ",", with: "")
-                .replacingOccurrences(of: "_", with: ""))
+            // A book-length string was trimmed and rewritten whole
+            // to learn it is not a number.
+            guard text.utf8.count <= 64 else { return nil }
+            var cleaned = ""
+            cleaned.reserveCapacity(text.count)
+            for scalar in text.unicodeScalars {
+                switch scalar.value {
+                // Fullwidth and Arabic-Indic digits, unicode minus:
+                // a Hindi/IME keyboard's "500" is still 500.
+                case 0xFF10...0xFF19:
+                    cleaned.unicodeScalars.append(
+                        UnicodeScalar(scalar.value - 0xFF10 + 48)!)
+                case 0x660...0x669:
+                    cleaned.unicodeScalars.append(
+                        UnicodeScalar(scalar.value - 0x660 + 48)!)
+                case 0x2212: cleaned.append("-")
+                case 0x2C, 0x5F, 0x20, 0xA0, 0x2009, 0x202F:
+                    cleaned.append("\u{1}") // grouping, decided below
+                default: cleaned.unicodeScalars.append(scalar)
+                }
+            }
+            cleaned = cleaned.trimmingCharacters(in: .whitespaces)
+            for suffix in ["px", "pt"] where cleaned.hasSuffix(suffix) {
+                cleaned = String(cleaned.dropLast(2))
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            // "0,5" is a decimal comma; "1,000" / "1 000" group.
+            // One separator with 1-2 digits after it and no dot is
+            // the decimal; anything else groups and drops.
+            let marks = cleaned.filter { $0 == "\u{1}" }.count
+            if marks == 1, !cleaned.contains("."),
+               let cut = cleaned.firstIndex(of: "\u{1}"),
+               (1...2).contains(cleaned.distance(
+                   from: cleaned.index(after: cut),
+                   to: cleaned.endIndex)) {
+                cleaned = cleaned.replacingOccurrences(
+                    of: "\u{1}", with: ".")
+            } else {
+                cleaned = cleaned.replacingOccurrences(
+                    of: "\u{1}", with: "")
+            }
+            parsed = Double(cleaned)
         } else { parsed = nil }
         return parsed?.isFinite == true ? parsed : nil
+    }
+
+    /// Small models name the same argument six ways and send text
+    /// as a number (an OTP), coords as fractions or percents, and
+    /// scroll as dy. Canonicalise once at the door so the confirm
+    /// gate, history and executor all read the same call; an exact
+    /// canonical key always wins over an alias.
+    nonisolated static func normalizedArgs(
+        _ name: String, _ args: [String: Any]) -> [String: Any] {
+        var out = args
+        func stripped(_ key: String) -> String {
+            String(key.lowercased().filter { $0.isLetter || $0.isNumber })
+        }
+        let aliases: [String: String] = [
+            "content": "text", "value": "text", "inputtext": "text",
+            "app": "name", "application": "name", "routine": "name",
+            "query": "name", "pattern": "name",
+            "address": "url", "link": "url", "href": "url",
+            "source": "from", "src": "from",
+            "destination": "to", "dest": "to", "target": "to",
+            "when": "spec", "time": "spec",
+            "dir": "direction", "pixels": "amount",
+            "distance": "amount",
+            "pressenter": "press_enter", "enter": "press_enter",
+            "submit": "press_enter",
+            "clearfirst": "clear_first", "clear": "clear_first",
+            "replace": "clear_first",
+            "coordx": "x", "posx": "x", "cx": "x",
+            "coordy": "y", "posy": "y", "cy": "y",
+        ]
+        let canonical = ["x", "y", "w", "h", "width", "height", "left",
+            "top", "right", "bottom", "destination_x", "destination_y",
+            "text", "label", "name", "url", "path", "from", "to",
+            "key", "keys", "message", "steps", "spec", "script",
+            "layout", "direction", "amount", "field", "color", "size",
+            "seconds", "times", "count", "mark", "index", "display",
+            "params", "app", "press_enter", "clear_first", "dy", "dx"]
+        var byStripped: [String: String] = [:]
+        for key in canonical { byStripped[stripped(key)] = key }
+        for (key, value) in args {
+            let flat = stripped(key)
+            // Both: "app" is tile_windows' own arg AND open_app's
+            // alias for name; filling only the canonical starved it.
+            for want in [byStripped[flat], aliases[flat]]
+                .compactMap({ $0 }) where out[want] == nil {
+                out[want] = value
+            }
+        }
+        if name == "wait", out["seconds"] == nil {
+            out["seconds"] = out["time"] ?? out["duration"]
+                ?? out["delay"]
+        }
+        // key/keys are one argument with two spellings (the gate
+        // read both, press_key only "key" and threw).
+        if out["key"] == nil { out["key"] = out["keys"] }
+        if out["keys"] == nil { out["keys"] = out["key"] }
+        if name == "confirm", out["message"] == nil {
+            out["message"] = out["text"]
+        }
+        // position/coordinate/point as [x, y] (or {x,y}).
+        for key in ["position", "coordinate", "coordinates", "point",
+                    "coords", "center", "centre"] {
+            guard out["x"] == nil || out["y"] == nil,
+                  let raw = args[key] else { continue }
+            if let pair = raw as? [Any], pair.count >= 2 {
+                if out["x"] == nil { out["x"] = pair[0] }
+                if out["y"] == nil { out["y"] = pair[1] }
+            } else if let dict = raw as? [String: Any] {
+                if out["x"] == nil { out["x"] = dict["x"] }
+                if out["y"] == nil { out["y"] = dict["y"] }
+            }
+        }
+        for key in ["destination", "target", "end"] {
+            guard out["destination_x"] == nil,
+                  let pair = args[key] as? [Any], pair.count >= 2
+            else { continue }
+            out["destination_x"] = pair[0]
+            if out["destination_y"] == nil {
+                out["destination_y"] = pair[1]
+            }
+        }
+        // Text that arrived as a number or a list of lines.
+        let textKeys = ["text", "label", "name", "url", "path", "from",
+            "to", "key", "keys", "message", "steps", "spec", "script",
+            "layout", "direction", "field", "color", "size", "params",
+            "app"]
+        for key in textKeys {
+            if let number = out[key] as? NSNumber,
+               CFGetTypeID(number) != CFBooleanGetTypeID() {
+                let value = number.doubleValue
+                out[key] = value == value.rounded()
+                    && abs(value) < 1e15
+                    ? String(Int64(value)) : "\(value)"
+            } else if let lines = out[key] as? [String] {
+                out[key] = lines.prefix(200).joined(separator:
+                    ["text", "steps", "message"].contains(key)
+                        ? "\n" : " ")
+            }
+        }
+        // Fraction (0.5) and percent ("50%") coords are centre,
+        // not the top-left corner; marks/elements are ints 0-999,
+        // so a bare fraction is never a 0-999 answer.
+        for key in ["x", "y", "w", "h", "width", "height", "left",
+                    "top", "right", "bottom", "destination_x",
+                    "destination_y"] {
+            guard let raw = out[key] else { continue }
+            if let text = raw as? String,
+               text.trimmingCharacters(in: .whitespaces)
+                   .hasSuffix("%"),
+               let percent = parseNumber(
+                   String(text.trimmingCharacters(in: .whitespaces)
+                       .dropLast())) {
+                out[key] = percent * 999 / 100
+            } else if let value = parseNumber(raw),
+                      value > 0, value < 1 {
+                out[key] = value * 999
+            }
+        }
+        // scroll{dy:-500} / {dx:300}: direction and amount in one.
+        if name == "scroll", out["direction"] == nil {
+            if let dy = parseNumber(out["dy"]), dy != 0 {
+                out["direction"] = dy > 0 ? "down" : "up"
+                if out["amount"] == nil { out["amount"] = abs(dy) }
+            } else if let dx = parseNumber(out["dx"]), dx != 0 {
+                out["direction"] = dx > 0 ? "right" : "left"
+                if out["amount"] == nil { out["amount"] = abs(dx) }
+            }
+        }
+        return out
     }
 
     private func text(_ args: [String: Any], _ name: String) throws -> String {

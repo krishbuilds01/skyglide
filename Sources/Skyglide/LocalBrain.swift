@@ -126,7 +126,10 @@ enum LocalBrain {
             guard end >= 0,
                   let cand = try? JSONSerialization.jsonObject(
                     with: Data(bytes[start...end])) as? [String: Any],
-                  cand["tools"] != nil || cand["say"] != nil || cand["done"] != nil
+                  cand["tools"] != nil || cand["tool_calls"] != nil
+                    || cand["actions"] != nil || cand["say"] != nil
+                    || cand["done"] != nil || cand["name"] != nil
+                    || cand["action"] != nil
             else { continue }
             object = cand
         }
@@ -138,26 +141,59 @@ enum LocalBrain {
         // model shape; prefix before compactMap so a 5000-tool reply
         // is not normalised whole to keep 20.
         // tools:["wait"] is a shape small models emit too.
-        let rawTools = (object["tools"] as? [[String: Any]])
-            ?? (object["tools"] as? [String: Any]).map { [$0] }
-            ?? (object["tools"] as? [String]).map { $0.map { ["name": $0] } }
-            ?? []
+        // tool_calls/actions are the same list with another name;
+        // tools as a name->args map and a bare single tool object
+        // are shapes small models emit instead of the list.
+        let listed = object["tools"] ?? object["tool_calls"]
+            ?? object["actions"]
+        let rawTools = (listed as? [[String: Any]])
+            ?? (listed as? [String: Any]).map { dict in
+                // {"click": {"x": 1}} vs one tool {"name": "click"}.
+                if dict["name"] != nil || dict["action"] != nil
+                    || dict["tool"] != nil || dict["function"] != nil {
+                    return [dict]
+                }
+                return dict.keys.sorted().map { key in
+                    ["name": key,
+                     "args": dict[key] as? [String: Any] ?? [:]]
+                        as [String: Any]
+                }
+            }
+            ?? (listed as? [String]).map { $0.map { ["name": $0] } }
+            ?? ((object["name"] != nil || object["action"] != nil)
+                ? [object] : [])
         let tools = Array(rawTools.prefix(64)
             .compactMap { tool -> ToolCall? in
+            // OpenAI tool_calls nest the call: function:{name,
+            // arguments}; reading function as a name string
+            // dropped every such call.
+            let nested = tool["function"] as? [String: Any]
             let rawName = (tool["name"] as? String)
                 ?? (tool["tool"] as? String)
-                ?? (tool["function"] as? String) ?? ""
+                ?? (tool["action"] as? String)
+                ?? (tool["function"] as? String)
+                ?? (nested?["name"] as? String) ?? ""
             let name = Self.toolName(rawName)
             guard !name.isEmpty else { return nil }
             // OpenAI-shaped replies say arguments/parameters/input;
             // dropping them ran the tool with empty args.
             let rawArgs = tool["args"] ?? tool["arguments"]
                 ?? tool["parameters"] ?? tool["input"]
+                ?? nested?["arguments"] ?? nested?["args"]
             var args = rawArgs as? [String: Any] ?? [:]
             if args.isEmpty, let raw = rawArgs as? String,
                raw.count <= 20000,
                let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
                 args = parsed
+            }
+            // Args inline at tool level ({"name":"click","x":500})
+            // were dropped and the click threw Missing x; explicit
+            // args win over inline ones.
+            for (key, value) in tool
+            where !["name", "tool", "action", "function", "args",
+                    "arguments", "parameters", "input", "id",
+                    "type"].contains(key) && args[key] == nil {
+                args[key] = value
             }
             return ToolCall(id: UUID().uuidString, name: name, args: args)
         }.prefix(20))
@@ -169,11 +205,15 @@ enum LocalBrain {
             ?? sayNumber.map { "\($0)" }
             ?? (object["say"] == nil ? "" : contentText(object["say"]))
         let say = Settings.trimmed(sayRaw, cap: 2000)
-        let doneText = (object["done"] as? String)?
+        var doneText = (object["done"] as? String)?
             .trimmingCharacters(in: .whitespaces).lowercased()
+        while let last = doneText?.last, ".!".contains(last) {
+            doneText?.removeLast()
+        }
         return Reply(say: String(say.prefix(1000)), tools: tools,
                      done: (object["done"] as? Bool ?? false)
-                        || ["true", "yes", "1", "done", "finished",
+                        || ["true", "yes", "yep", "yeah", "ok",
+                            "okay", "1", "done", "finished",
                             "complete", "completed"].contains(doneText ?? "")
                         || ((object["done"] as? NSNumber)?.intValue ?? 0) > 0)
     }

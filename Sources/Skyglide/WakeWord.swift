@@ -218,9 +218,16 @@ final class WakeListener {
         guard let call = words.indices.first(where: {
             // A variant at a sentence start ("Skylide, open…")
             // is the call; mid-sentence it still needs a greeting.
+            // One filler word may sit between ("hey there
+            // skyglide", "ok so skyglide"): the greeting had to
+            // touch the name and those calls were never heard.
             soundsLike.contains(words[$0])
                 && (wordStarts.contains($0)
-                    || ($0 > 0 && greetings.contains(words[$0 - 1])))
+                    || ($0 > 0 && greetings.contains(words[$0 - 1]))
+                    || ($0 > 1
+                        && ["there", "so", "then", "now"]
+                            .contains(words[$0 - 1])
+                        && greetings.contains(words[$0 - 2])))
         }) else { return nil }
         // Calling twice is still only calling: skip greetings, the name
         // again and a possessive "s" right after the call, but keep
