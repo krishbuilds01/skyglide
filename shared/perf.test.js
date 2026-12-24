@@ -490,7 +490,7 @@ test('tel: is not a host; thirds tile; failed:/canceled stop batches', () => {
 test('icon glyph labels match their words; center and row thirds tile', () => {
   assert.equal(p.norm('✕'), 'close');
   assert.equal(p.norm('☰'), 'menu');
-  assert.equal(p.norm('⚙️'), 'settings');
+  assert.equal(p.norm('⚙️'), 'setting'); // plural-folded, like the text label
   assert.equal(p.norm('2 × 3'), '2 3'); // glyph map is whole-label only
   assert.equal(p.scoreLabel('✕', 'close'), 100);
   assert.equal(p.matchControl(
@@ -516,7 +516,7 @@ test('more glyphs, compass tiling, week/url typing JS', () => {
   assert.equal(p.norm('🔎'), 'search');
   assert.equal(p.norm('❌'), 'close');
   assert.equal(p.norm('🛒'), 'cart');
-  assert.equal(p.norm('🔔'), 'notifications');
+  assert.equal(p.norm('🔔'), 'notification');
   assert.equal(p.norm('✉️'), 'email');
   assert.equal(p.scoreLabel('🛒', 'cart'), 100);
   const wa = { x: 0, y: 0, width: 900, height: 600 };
@@ -544,7 +544,7 @@ test('warning glyphs, synonyms, compass words, fraction tiling, :80 and bare IPv
   assert.equal(p.scoreLabel('Star', 'favorite'), 90);
   assert.equal(p.scoreLabel('♥', 'heart'), 90);
   assert.equal(p.scoreLabel('🎤', 'mic'), 90);
-  assert.equal(p.scoreLabel('🔔', 'notification'), 90);
+  assert.equal(p.scoreLabel('🔔', 'notification'), 100); // folded exact
   assert.equal(p.scoreLabel('like', 'Unlike'), 0); // synonyms never loosen bounds
   assert.equal(p.matchControl(
     [{ label: '★', x: 10, y: 10 }, { label: 'Star', x: 900, y: 10 }],
@@ -574,7 +574,7 @@ test('more glyphs, synonyms, percent tiling, dev ports', () => {
   assert.equal(p.norm('✅'), 'check');
   assert.equal(p.norm('❓'), 'help');
   assert.equal(p.norm('📝'), 'edit');
-  assert.equal(p.norm('🔧'), 'settings');
+  assert.equal(p.norm('🔧'), 'setting');
   assert.equal(p.norm('📩'), 'email');
   assert.equal(p.scoreLabel('Delete', 'trash'), 90);
   assert.equal(p.scoreLabel('Settings', 'gear'), 90);
@@ -689,13 +689,13 @@ test('dashboard glyphs, erase synonyms, rows tiling, wrapped urls', () => {
 
 test('subscribe synonyms, number words, pip tiling, spoken urls', () => {
   assert.equal(p.norm('🛡️'), 'security');
-  assert.equal(p.norm('🧩'), 'extensions');
+  assert.equal(p.norm('🧩'), 'extension');
   assert.equal(p.norm('🅿️'), 'parking');
   assert.equal(p.norm('🚀'), 'launch');
   assert.equal(p.norm('📡'), 'wifi');
   assert.equal(p.norm('🏧'), 'atm');
   assert.equal(p.norm('♿'), 'accessibility');
-  assert.equal(p.norm('🟰'), 'equals');
+  assert.equal(p.norm('🟰'), 'equal');
   assert.equal(p.norm('🔟'), 'ten');
   assert.equal(p.scoreLabel('Subscribe', 'follow'), 90);
   assert.equal(p.scoreLabel('Follow', 'subscribe'), 90);
@@ -739,4 +739,45 @@ test('subscribe synonyms, number words, pip tiling, spoken urls', () => {
   assert.ok(p.browserClickJs('follow').includes("follow: 'subscribe'"));
   assert.ok(p.browserClickJs('security').includes("'🛡':'security'"));
   assert.ok(p.browserTypeJs('option', 'two').includes('next week'));
+});
+test('synonym-in-label, plural fold, watch glyph, mergeIcons grid', () => {
+  // Whole-label synonyms only: these scored 0 before.
+  assert.ok(p.scoreLabel('Log in to continue', 'sign in') > 60);
+  assert.ok(p.scoreLabel('Sign in with Google', 'log in') > 60);
+  assert.ok(p.scoreLabel('Wi-Fi settings', 'wifi') > 60);
+  assert.ok(p.scoreLabel('Wifi settings', 'wi-fi') > 60);
+  assert.ok(p.scoreLabel('Settings page', 'gear') > 60);
+  assert.ok(p.scoreLabel('Gear icon', 'settings') > 60);
+  assert.ok(p.scoreLabel('Bell icon', 'notifications') > 60);
+  assert.ok(p.scoreLabel('Cart (2)', 'shopping cart') > 60);
+  // Exact/word hits still beat the synonym band.
+  assert.ok(p.scoreLabel('Sign in', 'sign in') >
+    p.scoreLabel('Log in to continue', 'sign in'));
+  assert.equal(p.scoreLabel('Unlike', 'like'), 0);
+  assert.equal(p.scoreLabel('Likes', 'like'), 0); // status, not action
+  assert.equal(p.scoreLabel('Add likes', 'like'), 0);
+  // Plurals fold both sides; collisions stay apart.
+  assert.equal(p.scoreLabel('Tabs', 'tab'), 100);
+  assert.equal(p.scoreLabel('Downloads', 'download'), 100);
+  assert.equal(p.scoreLabel('Extensions', 'extension'), 100);
+  assert.equal(p.scoreLabel('Classes', 'class'), 100);
+  assert.equal(p.scoreLabel('News', 'new'), 0);
+  assert.equal(p.scoreLabel('Canvas', 'canva'), 0);
+  assert.equal(p.scoreLabel('Dock', 'taskbar'), 90);
+  assert.equal(p.scoreLabel('Wallpaper', 'background'), 90);
+  assert.equal(p.norm('⌚'), 'watch');
+  assert.equal(p.norm('👟'), 'shoes');
+  assert.ok(p.browserClickJs('wifi').includes("'⌚':'watch'"));
+  assert.ok(p.browserClickJs('wifi').includes('wRev'));
+  // mergeIcons grid path (300+ icons) equals the linear result.
+  const ctrls = Array.from({ length: 80 }, (_, i) =>
+    ({ label: 'c' + i, x: (i * 37) % 999, y: (i * 53) % 999 }));
+  const icons = Array.from({ length: 1000 }, (_, i) =>
+    ({ label: 'i' + i, x: (i * 29) % 999, y: (i * 41) % 999 }));
+  const merged = p.mergeIcons(ctrls, icons);
+  assert.ok(merged.length > 80 && merged.length < 1080);
+  for (let i = 0; i < merged.length; i++)
+    for (let j = i + 1; j < merged.length; j++)
+      assert.ok((merged[i].x - merged[j].x) ** 2 +
+        (merged[i].y - merged[j].y) ** 2 >= 144 || i < 80 && j < 80);
 });

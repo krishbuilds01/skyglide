@@ -13,7 +13,7 @@ const normCache = new Map();
 // Icon-only controls are labelled with a glyph ("✕", "☰", "▶"): normed
 // away to "" they could never match click_named "close"/"menu"/"play".
 // Whole-label glyphs only — "2 × 3" must not become "2 close 3".
-const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket','🛡':'security','🧩':'extensions','🎯':'target','🆓':'free','🔝':'top','🔜':'soon','🆙':'up','🆒':'cool','🆔':'id','🅿':'parking','🆘':'sos','🆚':'versus','🏢':'office','🏫':'school','🏥':'hospital','🏨':'hotel','🏪':'store','🚗':'car','🚕':'taxi','🚌':'bus','🚆':'train','🚀':'launch','🚲':'bike','🏃':'run','🍔':'food','☕':'coffee','🎂':'birthday','🎉':'celebrate','🎮':'games','🎲':'random','🔦':'flashlight','🪙':'coin','💵':'cash','📬':'mailbox','🗳':'vote','🖌':'paint','📇':'contacts','🖇':'attach','🗃':'archive','🗄':'archive','🔨':'tools','⚖':'balance','⛓':'link','🧰':'tools','🧲':'magnet','🔬':'science','🔭':'telescope','📡':'wifi','💉':'medical','💊':'medicine','🩺':'doctor','🛗':'elevator','🪞':'mirror','🛏':'sleep','🪑':'chair','🚽':'toilet','🚿':'shower','🛁':'bath','🧹':'clean','🧼':'soap','🏧':'atm','♿':'accessibility','🚻':'restroom','🛂':'passport','🛄':'baggage','🚸':'children','🚳':'no bikes','🚭':'no smoking','📵':'no phone','🔞':'adult','↕':'up down','↔':'left right','🔃':'refresh','🔚':'end','🔛':'on','🎦':'cinema','📳':'vibrate','🟰':'equals','♾':'infinity','💱':'currency','💲':'money','⚕':'medical','🔱':'trident','📛':'badge','🔰':'beginner','⭕':'circle','©':'copyright','®':'registered','™':'trademark','🔟':'ten','🔠':'uppercase','🔡':'lowercase','🔣':'symbols','🔤':'letters','🅰':'a','🆎':'ab','🅱':'b','🆑':'clear','🆖':'ng','🅾':'o','🟠':'orange','🟡':'yellow','🔵':'blue','🟣':'purple','🟤':'brown','⚫':'black','⬛':'black','⬜':'white','🔶':'diamond','🔷':'diamond','🔺':'up','🔻':'down','💠':'diamond','🔘':'radio','⚽':'football','🏀':'basketball','🎸':'music','🧯':'extinguisher','📏':'ruler','🧪':'test','🧬':'dna','🛋':'sofa','🧴':'lotion','🪧':'sign','🚮':'trash','🚰':'water','🚹':'men','🚺':'women','🚼':'baby','🚾':'toilet','🛃':'customs','🛅':'luggage'};
+const GLYPH = {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket','🛡':'security','🧩':'extensions','🎯':'target','🆓':'free','🔝':'top','🔜':'soon','🆙':'up','🆒':'cool','🆔':'id','🅿':'parking','🆘':'sos','🆚':'versus','🏢':'office','🏫':'school','🏥':'hospital','🏨':'hotel','🏪':'store','🚗':'car','🚕':'taxi','🚌':'bus','🚆':'train','🚀':'launch','🚲':'bike','🏃':'run','🍔':'food','☕':'coffee','🎂':'birthday','🎉':'celebrate','🎮':'games','🎲':'random','🔦':'flashlight','🪙':'coin','💵':'cash','📬':'mailbox','🗳':'vote','🖌':'paint','📇':'contacts','🖇':'attach','🗃':'archive','🗄':'archive','🔨':'tools','⚖':'balance','⛓':'link','🧰':'tools','🧲':'magnet','🔬':'science','🔭':'telescope','📡':'wifi','💉':'medical','💊':'medicine','🩺':'doctor','🛗':'elevator','🪞':'mirror','🛏':'sleep','🪑':'chair','🚽':'toilet','🚿':'shower','🛁':'bath','🧹':'clean','🧼':'soap','🏧':'atm','♿':'accessibility','🚻':'restroom','🛂':'passport','🛄':'baggage','🚸':'children','🚳':'no bikes','🚭':'no smoking','📵':'no phone','🔞':'adult','↕':'up down','↔':'left right','🔃':'refresh','🔚':'end','🔛':'on','🎦':'cinema','📳':'vibrate','🟰':'equals','♾':'infinity','💱':'currency','💲':'money','⚕':'medical','🔱':'trident','📛':'badge','🔰':'beginner','⭕':'circle','©':'copyright','®':'registered','™':'trademark','🔟':'ten','🔠':'uppercase','🔡':'lowercase','🔣':'symbols','🔤':'letters','🅰':'a','🆎':'ab','🅱':'b','🆑':'clear','🆖':'ng','🅾':'o','🟠':'orange','🟡':'yellow','🔵':'blue','🟣':'purple','🟤':'brown','⚫':'black','⬛':'black','⬜':'white','🔶':'diamond','🔷':'diamond','🔺':'up','🔻':'down','💠':'diamond','🔘':'radio','⚽':'football','🏀':'basketball','🎸':'music','🧯':'extinguisher','📏':'ruler','🧪':'test','🧬':'dna','🛋':'sofa','🧴':'lotion','🪧':'sign','🚮':'trash','🚰':'water','🚹':'men','🚺':'women','🚼':'baby','🚾':'toilet','🛃':'customs','🛅':'luggage','⌚':'watch','⏱':'timer','🕰':'clock','🌡':'temperature','☂':'umbrella','🧳':'luggage','🎒':'backpack','👓':'glasses','🕶':'sunglasses','🧢':'cap','👕':'shirt','👟':'shoes','👜':'bag','🎓':'education','🏋':'gym','🧘':'yoga','🚴':'cycling','🏊':'swimming','🎾':'tennis','🏸':'badminton','🏏':'cricket','🥊':'boxing','♟':'chess','🃏':'cards','🎭':'theatre','🎼':'music','🎹':'piano','🥁':'drums','🎺':'trumpet','🎻':'violin','📽':'projector','🎞':'film','📟':'pager','📠':'fax','🕯':'candle','🪔':'lamp','💴':'money','💶':'money','💷':'money','🧻':'tissue','🪥':'toothbrush','🪒':'razor','🧽':'sponge','🧸':'teddy','🎈':'balloon','🎊':'celebrate','🥇':'gold','🏅':'medal','🎖':'medal','🎗':'ribbon','🎪':'circus','🤹':'juggle','🩰':'ballet','🧦':'socks','🧤':'gloves','🧣':'scarf','👗':'dress','👔':'tie','👠':'heels','🥾':'boots','🩴':'sandals','🎩':'hat','👑':'crown','💍':'ring','💎':'diamond','🧵':'thread','🪡':'needle','🧶':'yarn','🪢':'knot','🪜':'ladder','🧱':'brick','🪨':'rock','🪵':'wood','🛖':'hut','🏕':'camp','🏖':'beach','🏝':'island','🏜':'desert','🏔':'mountain','🌋':'volcano','🏞':'park','🌅':'sunrise','🌇':'sunset','🌃':'night','🌌':'galaxy','🌠':'star','☄':'comet','🌈':'rainbow','⛈':'storm','🌧':'rain','🌨':'snow','❄':'snow','☃':'snowman','⛄':'snowman','🌊':'wave','💧':'water',};
 const NUMWORD = { zero: '0', one: '1', two: '2', three: '3', four: '4',
   five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
   eleven: '11', twelve: '12', thirteen: '13', fourteen: '14',
@@ -27,13 +27,37 @@ const NUMWORD = { zero: '0', one: '1', two: '2', three: '3', four: '4',
   nineteenth: '19', twentieth: '20' };
 const DROPWORD = new Set(['percent', 'rupee', 'rupees', 'dollar', 'dollars',
   'rs', 'inr', 'usd', 'euro', 'euros', 'pound', 'pounds', 'yen', 'yuan']);
+// Plural fold: "Tabs" is the tab strip, "Downloads" the download
+// folder — scored 0 against tab/download before. Both sides fold, so
+// a linguistically wrong fold still matches itself; the exceptions
+// are collisions with a different real word (news/new, canvas/canva,
+// plus/plu) or -us/-is/-ss stems that are not plurals.
+const PLURAL_KEEP = new Set(['news', 'plus', 'yes', 'this', 'gas', 'bus',
+  'lens', 'atlas', 'canvas', 'alias', 'bias', 'chaos', 'iris', 'shoes',
+  'does', 'goes', 'toes', 'series', 'species', 'status', 'virus', 'focus',
+  'bonus', 'campus', 'octopus', 'walrus', 'citrus', 'corpus', 'genus',
+  'opus', 'lotus', 'sinus', 'radius', 'cactus', 'fungus', 'nucleus',
+  'syllabus', 'stimulus', 'apparatus', 'consensus', 'census', 'diagnosis',
+  'crisis', 'thesis', 'analysis', 'emphasis', 'hypothesis', 'synopsis',
+  'oasis', 'ellipsis', 'metropolis', 'acropolis', 'parenthesis',
+  // Verb+status plurals: "Likes" is a count, not the Like action
+  // (word-boundary guard); folding it clicked the likers list.
+  'likes', 'loves', 'hates', 'follows', 'subscribes', 'unsubscribes',
+  'shares', 'saves', 'deletes', 'removes', 'blocks', 'reports', 'mutes',
+  'unmutes', 'favorites', 'favourites', 'bookmarks', 'followers',
+  'subscribers']);
+const foldPlural = (t) => t.length <= 3 || PLURAL_KEEP.has(t) ||
+    /(?:ss|us|is)$/.test(t) ? t
+  : /(?:sses|xes|zes|ches|shes)$/.test(t) ? t.slice(0, -2)
+  : t.endsWith('s') ? t.slice(0, -1) : t;
+const foldPhrase = (v) => v.split(' ').map(foldPlural).join(' ');
 function normWords(v) {
   // Guard first: most labels have none of these, split/map per label
   // would tax the hot path norm's cache exists to avoid.
-  if (!/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?|yen|yuan)\b|\d+(?:st|nd|rd|th)\b/.test(v))
+  if (!/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?|yen|yuan)\b|\d+(?:st|nd|rd|th)\b|[a-z]{3,}s\b/.test(v))
     return v;
   const toks = v.split(' ').map((t) => NUMWORD[t] ||
-    t.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1'));
+    foldPlural(t.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1')));
   const kept = toks.filter((t) => !DROPWORD.has(t));
   return (kept.length ? kept : toks).join(' ');
 }
@@ -46,7 +70,8 @@ const norm = (s) => {
     if (normCache.size > 4096)
       for (const k of normCache.keys()) { normCache.delete(k);
         if (normCache.size <= 2048) break; }
-    v = GLYPH[key.trim().replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')] ||
+    const glyph = GLYPH[key.trim().replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')];
+    v = (glyph ? foldPhrase(glyph) : null) ||
       normWords(key.toLowerCase().normalize('NFKC').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
@@ -118,8 +143,36 @@ const SYN = { star: 'favorite', stars: 'favorite', favourite: 'favorite',
   shouldnt: 'should not', wouldnt: 'would not', gonna: 'going to',
   wanna: 'want to', gotta: 'have to', kinda: 'kind of',
   sorta: 'sort of', dunno: 'do not know', gimme: 'give me',
-  lemme: 'let me', outta: 'out of' };
-function scoreNormed(c, q, words, qFlat, qSyn) {
+  lemme: 'let me', outta: 'out of', dock: 'taskbar', launcher: 'dock', 'app drawer': 'apps',
+  'show applications': 'apps', activities: 'overview',
+  workspace: 'desktop', reopen: 'restore', incognito: 'private',
+  'private window': 'incognito', 'private browsing': 'incognito',
+  'add ons': 'extensions', plugins: 'extensions',
+  wallpaper: 'background', 'log off': 'sign out', restart: 'reboot',
+  'airplane mode': 'flight mode', 'do not disturb': 'dnd',
+  'dark mode': 'dark theme', 'light mode': 'light theme',
+  'font size': 'text size', subtitle: 'captions', subtitles: 'captions',
+  cc: 'captions', 'night light': 'night mode', 'lock screen': 'lock',
+  'shut down': 'shutdown', screensaver: 'screen saver',
+  'screen saver': 'screensaver', 'actual size': '100',
+  'volume up': 'louder', 'volume down': 'quieter', unmute: 'sound on',
+  'fast forward': 'forward', lyrics: 'words', artist: 'singer',
+  song: 'track', episode: 'chapter', rotate: 'turn', flip: 'mirror',
+  crop: 'trim', resize: 'scale', opacity: 'transparency',
+  quality: 'resolution', randomize: 'shuffle', 'address bar': 'url',
+  'search box': 'search', 'new tab': 'tab' };
+// SYN keys/values fold like labels ("notifications" canonical is
+// "notification" after the plural fold, or the glyph never matches).
+for (const k of Object.keys(SYN)) {
+  const fk = foldPhrase(k), fv = foldPhrase(SYN[k]);
+  if (fk !== k) delete SYN[k];
+  SYN[fk] = fv;
+}
+// Reverse aliases: "sign in" is said as log in/login, so a label
+// containing "log in" must score for "sign in" (synonym-in-label).
+const SYN_REV = {};
+for (const k in SYN) (SYN_REV[SYN[k]] ||= []).push(k);
+function scoreNormed(c, q, words, qFlat, qSyn, qRev, qMin) {
   if (!c || !q) return 0;
   if (c === q) return 100;
   // Whole-label synonyms: the \u2605 button is "favorite", people say
@@ -128,11 +181,21 @@ function scoreNormed(c, q, words, qFlat, qSyn) {
   if (qSyn === undefined) qSyn = SYN[q];
   if (SYN[c] === q || qSyn === c ||
       (SYN[c] && SYN[c] === qSyn)) return 90;
+  if (qRev === undefined)
+    qRev = [...(SYN_REV[q] || []), ...(qSyn ? SYN_REV[qSyn] || [] : [])];
+  // Shortest form that can score: a synonym alias ("bell" for
+  // "notifications", "cart" for "shopping cart") is shorter than the
+  // query, so the length prune must not kill it first.
+  if (qMin === undefined) {
+    qMin = qFlat === undefined ? q.replace(/ /g, '').length : qFlat.length;
+    if (qSyn) qMin = Math.min(qMin, qSyn.replace(/ /g, '').length);
+    for (const a of qRev) qMin = Math.min(qMin, a.replace(/ /g, '').length);
+  }
   if (qFlat === undefined) qFlat = q.replace(/ /g, '');
   // Shorter than the spaceless query, no band can hit (prefix/word/all-
   // words need every query char, spaceless needs qFlat): most controls
   // on a rich page die here instead of scanning wordHit per word.
-  if (c.length < qFlat.length) return 0;
+  if (c.length < qMin) return 0;
   // Spaceless compare only when a space exists: two replaces per control
   // on every match was the hot path for single-word labels.
   if ((c.includes(' ') || q.includes(' ')) &&
@@ -140,6 +203,12 @@ function scoreNormed(c, q, words, qFlat, qSyn) {
   const pen = Math.min(9, (c.length - q.length) / 12);
   if (c.startsWith(q) && bound(c, q.length)) return 84 - pen;
   if (wordHit(c, q)) return 72 - pen;
+  // Synonym inside the label: "Log in to continue" for "sign in",
+  // "Wi-Fi settings" for "wifi", "Settings page" for "gear" scored 0
+  // (whole-label synonyms only). Under a real word hit, over the
+  // all-words band; word boundaries keep Unlike-style opposites out.
+  if ((qSyn && qSyn !== q && wordHit(c, qSyn)) ||
+      qRev.some((a) => a !== q && wordHit(c, a))) return 64 - pen;
   // Longest word first: it fails fastest, so most controls die on one
   // wordHit instead of scanning for "button" then "settings" in order.
   words = words || (q.includes(' ')
@@ -155,6 +224,10 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
   const qWords = q.includes(' ')
     ? q.split(' ').sort((a, b) => b.length - a.length) : null;
   const qFlat = q.replace(/ /g, ''), qSyn = SYN[q];
+  const qRev = [...(SYN_REV[q] || []), ...(qSyn ? SYN_REV[qSyn] || [] : [])];
+  let qMin = qFlat.length;
+  if (qSyn) qMin = Math.min(qMin, qSyn.replace(/ /g, '').length);
+  for (const a of qRev) qMin = Math.min(qMin, a.replace(/ /g, '').length);
   const raw = String(label).trim().toLowerCase();
   // Single pass, no filter/map/sort arrays: this runs on every
   // click_named over the whole controls list. Stable order kept by
@@ -165,7 +238,7 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
     // click a corner or error downstream instead of saying not found.
     if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y) ||
         !(c.at == null || (now - c.at <= maxAge && c.at - now <= 5000))) continue;
-    const s = scoreNormed(norm(c.label), q, qWords, qFlat, qSyn);
+    const s = scoreNormed(norm(c.label), q, qWords, qFlat, qSyn, qRev, qMin);
     if (s < 42) continue;
     const x = { c, s };
     // "Settings" vs "Settings…" both norm to the query; raw exact wins.
@@ -203,17 +276,26 @@ function cleanControls(list, cap = 80) {
       : String(rawLabel ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const x = Math.round(c?.x), y = Math.round(c?.y);
     if (!label || !(x >= 0 && x <= 999 && y >= 0 && y <= 999)) continue;
-    const key = norm(label), bucket = byLabel.get(key) || [];
-    if (bucket.some((o) => (o.x - x) ** 2 + (o.y - y) ** 2 < 196)) continue; // squared: no sqrt per pair
+    const key = norm(label);
+    let bucket = byLabel.get(key);
+    if (!bucket) { bucket = []; byLabel.set(key, bucket); }
+    let dup = false;
+    for (const o of bucket)
+      if ((o.x - x) ** 2 + (o.y - y) ** 2 < 196) { dup = true; break; }
+    if (dup) continue; // squared: no sqrt per pair
     const entry = { label, x, y, ...(c.role ? { role: String(c.role).replace(/\s+/g, ' ').trim().slice(0, 30) } : {}),
       ...(c.at ? { at: c.at } : {}) };
-    bucket.push(entry); byLabel.set(key, bucket); out.push(entry);
+    bucket.push(entry); out.push(entry);
   }
-  // Decorate with the row once: Math.round(y/24) per comparison was
-  // recomputed ~n log n times.
-  const dec = out.map((e) => [Math.round(e.y / 24), e]);
-  dec.sort((a, b) => a[0] - b[0] || a[1].x - b[1].x);
-  for (let i = 0; i < dec.length; i++) out[i] = dec[i][1];
+  // Reading order by row bucket (y 0-999 = 42 rows): sorting 4000
+  // decorated pairs cost more than bucketing + sorting each row.
+  const rows = Array.from({ length: 43 }, () => []);
+  for (const e of out) rows[Math.round(e.y / 24)].push(e);
+  let i = 0;
+  for (const r of rows) {
+    r.sort((a, b) => a.x - b.x);
+    for (const e of r) out[i++] = e;
+  }
   // Over cap, keep the top and the bottom: a plain slice(0, cap) drops the
   // comment box / footer actions on rich pages, which are often the target.
   if (out.length > cap) {
@@ -229,10 +311,39 @@ function cleanControls(list, cap = 80) {
 // control (or another icon) is a duplicate click target, drop it.
 function mergeIcons(controls, icons) {
   const out = [...(controls || [])];
-  for (const icon of icons || []) {
+  const list = icons || [];
+  if (list.length < 300) {
+    for (const icon of list) {
+      if (!icon?.label || !(icon.x >= 0 && icon.x <= 999 && icon.y >= 0 && icon.y <= 999)) continue;
+      if (out.some((o) => (o.x - icon.x) ** 2 + (o.y - icon.y) ** 2 < 144)) continue;
+      out.push(icon);
+    }
+    return out;
+  }
+  // OmniParser on a rich screen returns 1000+ icons: the linear scan
+  // was O(icons x kept). 12-unit grid cells, check the 3x3 around.
+  const grid = new Map();
+  const put = (o) => {
+    const k = ((o.x / 12) | 0) * 128 + ((o.y / 12) | 0);
+    let a = grid.get(k);
+    if (!a) { a = []; grid.set(k, a); }
+    a.push(o);
+  };
+  for (const o of out)
+    if (o && Number.isFinite(o.x) && Number.isFinite(o.y)) put(o);
+  for (const icon of list) {
     if (!icon?.label || !(icon.x >= 0 && icon.x <= 999 && icon.y >= 0 && icon.y <= 999)) continue;
-    if (out.some((o) => (o.x - icon.x) ** 2 + (o.y - icon.y) ** 2 < 144)) continue;
-    out.push(icon);
+    let dup = false;
+    const gx = (icon.x / 12) | 0, gy = (icon.y / 12) | 0;
+    outer: for (let dx = -1; dx <= 1 && !dup; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        const a = grid.get((gx + dx) * 128 + gy + dy);
+        if (!a) continue;
+        for (const o of a)
+          if ((o.x - icon.x) ** 2 + (o.y - icon.y) ** 2 < 144) { dup = true; break outer; }
+      }
+    if (dup) continue;
+    out.push(icon); put(icon);
   }
   return out;
 }
@@ -776,7 +887,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]/gu,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket','🛡':'security','🧩':'extensions','🎯':'target','🆓':'free','🔝':'top','🔜':'soon','🆙':'up','🆒':'cool','🆔':'id','🅿':'parking','🆘':'sos','🆚':'versus','🏢':'office','🏫':'school','🏥':'hospital','🏨':'hotel','🏪':'store','🚗':'car','🚕':'taxi','🚌':'bus','🚆':'train','🚀':'launch','🚲':'bike','🏃':'run','🍔':'food','☕':'coffee','🎂':'birthday','🎉':'celebrate','🎮':'games','🎲':'random','🔦':'flashlight','🪙':'coin','💵':'cash','📬':'mailbox','🗳':'vote','🖌':'paint','📇':'contacts','🖇':'attach','🗃':'archive','🗄':'archive','🔨':'tools','⚖':'balance','⛓':'link','🧰':'tools','🧲':'magnet','🔬':'science','🔭':'telescope','📡':'wifi','💉':'medical','💊':'medicine','🩺':'doctor','🛗':'elevator','🪞':'mirror','🛏':'sleep','🪑':'chair','🚽':'toilet','🚿':'shower','🛁':'bath','🧹':'clean','🧼':'soap','🏧':'atm','♿':'accessibility','🚻':'restroom','🛂':'passport','🛄':'baggage','🚸':'children','🚳':'no bikes','🚭':'no smoking','📵':'no phone','🔞':'adult','↕':'up down','↔':'left right','🔃':'refresh','🔚':'end','🔛':'on','🎦':'cinema','📳':'vibrate','🟰':'equals','♾':'infinity','💱':'currency','💲':'money','⚕':'medical','🔱':'trident','📛':'badge','🔰':'beginner','⭕':'circle','©':'copyright','®':'registered','™':'trademark','🔟':'ten','🔠':'uppercase','🔡':'lowercase','🔣':'symbols','🔤':'letters','🅰':'a','🆎':'ab','🅱':'b','🆑':'clear','🆖':'ng','🅾':'o','🟠':'orange','🟡':'yellow','🔵':'blue','🟣':'purple','🟤':'brown','⚫':'black','⬛':'black','⬜':'white','🔶':'diamond','🔷':'diamond','🔺':'up','🔻':'down','💠':'diamond','🔘':'radio','⚽':'football','🏀':'basketball','🎸':'music','🧯':'extinguisher','📏':'ruler','🧪':'test','🧬':'dna','🛋':'sofa','🧴':'lotion','🪧':'sign','🚮':'trash','🚰':'water','🚹':'men','🚺':'women','🚼':'baby','🚾':'toilet','🛃':'customs','🛅':'luggage'}[k]||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/(\\p{L})['’](\\p{L})/gu,'$1$2').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim().split(' ').map(t=>({zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',seventeen:'17',eighteen:'18',nineteen:'19',twenty:'20',thirty:'30',forty:'40',fifty:'50',sixty:'60',seventy:'70',eighty:'80',ninety:'90',first:'1',second:'2',third:'3',fourth:'4',fifth:'5',sixth:'6',seventh:'7',eighth:'8',ninth:'9',tenth:'10',eleventh:'11',twelfth:'12',thirteenth:'13',fourteenth:'14',fifteenth:'15',sixteenth:'16',seventeenth:'17',eighteenth:'18',nineteenth:'19',twentieth:'20'})[t]||t.replace(/^(\\d+)(?:st|nd|rd|th)$/,'$1')).filter((t,i,a)=>a.length<2||!/^(percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?|yen|yuan)$/.test(t)).join(' ')};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
+const NORM_JS = `const norm=s=>{const k=String(s??'').trim().replace(/[\\uFE0F\\u{1F3FB}-\\u{1F3FF}]/gu,'');return {'✕':'close','✖':'close','×':'close','✗':'close','✘':'close','☰':'menu','▶':'play','⏵':'play','⏸':'pause','⏹':'stop','⏭':'next','⏮':'previous','🔍':'search','⚙':'settings','🏠':'home','⌂':'home','⬇':'download','⬆':'upload','🗑':'delete','✏':'edit','✎':'edit','⋯':'more','…':'more','⋮':'more','♥':'like','❤':'like','★':'favorite','☆':'favorite','🔒':'lock','🔓':'unlock','👁':'show','🙈':'hide','🎤':'microphone','🔊':'volume','🔇':'mute','⛶':'fullscreen','⎙':'print','↻':'refresh','⟳':'refresh','🔗':'link','📷':'camera','➕':'add','+':'add','➖':'remove','−':'remove','✓':'check','✔':'check','←':'back','→':'next','↑':'up','↓':'down','💾':'save','📋':'paste','✂':'cut','↩':'undo','↪':'redo','⌫':'backspace','⌦':'delete','⎋':'escape','↵':'enter','⭐':'favorite','🔎':'search','❌':'close','🛒':'cart','🔔':'notifications','✉':'email','📧':'email','📞':'call','📅':'calendar','⏰':'clock','💬':'messages','👤':'profile','📍':'location','🎵':'music','🔙':'back','🖨':'print','📤':'share','⏩':'forward','⏪':'rewind','🔁':'repeat','🔀':'shuffle','📁':'folder','📂':'folder','📄':'file','⚠':'warning','ℹ':'info','ⓘ':'info','👍':'like','👎':'dislike','🛑':'stop','⛔':'stop','✚':'add','＋':'add','－':'remove','🔕':'mute','📸':'camera','🎥':'video','📌':'pin','📎':'attach','🔖':'bookmark','🏡':'home','🔑':'password','🗝':'password','📥':'inbox','⏏':'eject','🔄':'refresh','♻':'recycle','✅':'check','☑':'check','➡':'next','⬅':'back','🔼':'up','🔽':'down','◀':'previous','⏯':'play','❓':'help','❗':'warning','📝':'edit','🖊':'edit','🌐':'web','🛠':'settings','🔧':'settings','👥':'people','📢':'notifications','🎧':'audio','⌨':'keyboard','🖱':'mouse','📩':'email','📨':'email','📦':'orders','🛍':'shop','💳':'payment','🏷':'tag','🎁':'rewards','💡':'tip','⏺':'record','🔴':'record','🌙':'night','🔆':'brightness','🔅':'dim','✈':'flight','🚫':'block','👆':'up','👇':'down','👈':'left','👉':'right','✋':'stop','🎙':'microphone','🖥':'display','💻':'computer','📱':'phone','☎':'call','🧭':'navigate','🛎':'notifications','⏲':'timer','🟢':'online','📊':'dashboard','📈':'chart','📉':'chart','🎬':'video','🔋':'battery','📶':'signal','🧾':'receipt','🗓':'calendar','📆':'calendar','🔌':'power','🔥':'trending','✨':'sparkles','🆕':'new','↖':'top left','↗':'top right','↘':'bottom right','↙':'bottom left','🗺':'map','🌍':'web','☀':'brightness','🔉':'volume','🔈':'volume','📹':'video','📺':'tv','🖼':'photo','🎨':'theme','📰':'news','💼':'work','💰':'money','🧮':'calculator','⏳':'wait','⌛':'wait','❎':'close','⚪':'offline','▲':'up','▼':'down','🔂':'repeat','📴':'off','🚪':'exit','🛟':'help','🏆':'rewards','🪟':'window','🎶':'music','📻':'radio','🔐':'lock','💌':'email','🗞':'news','🏦':'bank','💸':'payment','🔢':'numbers','🆗':'ok','➗':'divide','❔':'help','❕':'warning','🧺':'basket','🕒':'clock','🗂':'folder','🎫':'ticket','🎟':'ticket','🛡':'security','🧩':'extensions','🎯':'target','🆓':'free','🔝':'top','🔜':'soon','🆙':'up','🆒':'cool','🆔':'id','🅿':'parking','🆘':'sos','🆚':'versus','🏢':'office','🏫':'school','🏥':'hospital','🏨':'hotel','🏪':'store','🚗':'car','🚕':'taxi','🚌':'bus','🚆':'train','🚀':'launch','🚲':'bike','🏃':'run','🍔':'food','☕':'coffee','🎂':'birthday','🎉':'celebrate','🎮':'games','🎲':'random','🔦':'flashlight','🪙':'coin','💵':'cash','📬':'mailbox','🗳':'vote','🖌':'paint','📇':'contacts','🖇':'attach','🗃':'archive','🗄':'archive','🔨':'tools','⚖':'balance','⛓':'link','🧰':'tools','🧲':'magnet','🔬':'science','🔭':'telescope','📡':'wifi','💉':'medical','💊':'medicine','🩺':'doctor','🛗':'elevator','🪞':'mirror','🛏':'sleep','🪑':'chair','🚽':'toilet','🚿':'shower','🛁':'bath','🧹':'clean','🧼':'soap','🏧':'atm','♿':'accessibility','🚻':'restroom','🛂':'passport','🛄':'baggage','🚸':'children','🚳':'no bikes','🚭':'no smoking','📵':'no phone','🔞':'adult','↕':'up down','↔':'left right','🔃':'refresh','🔚':'end','🔛':'on','🎦':'cinema','📳':'vibrate','🟰':'equals','♾':'infinity','💱':'currency','💲':'money','⚕':'medical','🔱':'trident','📛':'badge','🔰':'beginner','⭕':'circle','©':'copyright','®':'registered','™':'trademark','🔟':'ten','🔠':'uppercase','🔡':'lowercase','🔣':'symbols','🔤':'letters','🅰':'a','🆎':'ab','🅱':'b','🆑':'clear','🆖':'ng','🅾':'o','🟠':'orange','🟡':'yellow','🔵':'blue','🟣':'purple','🟤':'brown','⚫':'black','⬛':'black','⬜':'white','🔶':'diamond','🔷':'diamond','🔺':'up','🔻':'down','💠':'diamond','🔘':'radio','⚽':'football','🏀':'basketball','🎸':'music','🧯':'extinguisher','📏':'ruler','🧪':'test','🧬':'dna','🛋':'sofa','🧴':'lotion','🪧':'sign','🚮':'trash','🚰':'water','🚹':'men','🚺':'women','🚼':'baby','🚾':'toilet','🛃':'customs','🛅':'luggage','⌚':'watch','⏱':'timer','🕰':'clock','🌡':'temperature','☂':'umbrella','🧳':'luggage','🎒':'backpack','👓':'glasses','🕶':'sunglasses','🧢':'cap','👕':'shirt','👟':'shoes','👜':'bag','🎓':'education','🏋':'gym','🧘':'yoga','🚴':'cycling','🏊':'swimming','🎾':'tennis','🏸':'badminton','🏏':'cricket','🥊':'boxing','♟':'chess','🃏':'cards','🎭':'theatre','🎼':'music','🎹':'piano','🥁':'drums','🎺':'trumpet','🎻':'violin','📽':'projector','🎞':'film','📟':'pager','📠':'fax','🕯':'candle','🪔':'lamp','💴':'money','💶':'money','💷':'money','🧻':'tissue','🪥':'toothbrush','🪒':'razor','🧽':'sponge','🧸':'teddy','🎈':'balloon','🎊':'celebrate','🥇':'gold','🏅':'medal','🎖':'medal','🎗':'ribbon','🎪':'circus','🤹':'juggle','🩰':'ballet','🧦':'socks','🧤':'gloves','🧣':'scarf','👗':'dress','👔':'tie','👠':'heels','🥾':'boots','🩴':'sandals','🎩':'hat','👑':'crown','💍':'ring','💎':'diamond','🧵':'thread','🪡':'needle','🧶':'yarn','🪢':'knot','🪜':'ladder','🧱':'brick','🪨':'rock','🪵':'wood','🛖':'hut','🏕':'camp','🏖':'beach','🏝':'island','🏜':'desert','🏔':'mountain','🌋':'volcano','🏞':'park','🌅':'sunrise','🌇':'sunset','🌃':'night','🌌':'galaxy','🌠':'star','☄':'comet','🌈':'rainbow','⛈':'storm','🌧':'rain','🌨':'snow','❄':'snow','☃':'snowman','⛄':'snowman','🌊':'wave','💧':'water',}[k]?.split(' ').map(t=>t.length<=3||/^(news|plus|yes|this|gas|bus|lens|atlas|canvas|alias|bias|chaos|iris|shoes|does|goes|toes|series|species|status|likes|loves|hates|follows|subscribes|unsubscribes|shares|saves|deletes|removes|blocks|reports|mutes|unmutes|favorites|favourites|bookmarks|followers|subscribers)$/.test(t)||/(?:ss|us|is)$/.test(t)?t:/(?:sses|xes|zes|ches|shes)$/.test(t)?t.slice(0,-2):t.endsWith('s')?t.slice(0,-1):t).join(' ')||k.toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/(\\p{L})['’](\\p{L})/gu,'$1$2').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim().split(' ').map(t=>({zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',seventeen:'17',eighteen:'18',nineteen:'19',twenty:'20',thirty:'30',forty:'40',fifty:'50',sixty:'60',seventy:'70',eighty:'80',ninety:'90',first:'1',second:'2',third:'3',fourth:'4',fifth:'5',sixth:'6',seventh:'7',eighth:'8',ninth:'9',tenth:'10',eleventh:'11',twelfth:'12',thirteenth:'13',fourteenth:'14',fifteenth:'15',sixteenth:'16',seventeenth:'17',eighteenth:'18',nineteenth:'19',twentieth:'20'})[t]||t.replace(/^(\\d+)(?:st|nd|rd|th)$/,'$1')).filter((t,i,a)=>a.length<2||!/^(percent|rupees?|dollars?|rs|inr|usd|euros?|pounds?|yen|yuan)$/.test(t)).map(t=>t.length<=3||/^(news|plus|yes|this|gas|bus|lens|atlas|canvas|alias|bias|chaos|iris|shoes|does|goes|toes|series|species|status|virus|focus|bonus|campus|octopus|walrus|citrus|corpus|genus|opus|lotus|sinus|radius|cactus|fungus|nucleus|syllabus|stimulus|apparatus|consensus|census|diagnosis|crisis|thesis|analysis|emphasis|hypothesis|synopsis|oasis|ellipsis|metropolis|acropolis|parenthesis|likes|loves|hates|follows|subscribes|unsubscribes|shares|saves|deletes|removes|blocks|reports|mutes|unmutes|favorites|favourites|bookmarks|followers|subscribers)$/.test(t)||/(?:ss|us|is)$/.test(t)?t:/(?:sses|xes|zes|ches|shes)$/.test(t)?t.slice(0,-2):t.endsWith('s')?t.slice(0,-1):t).join(' ')};const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}
@@ -789,14 +900,19 @@ function browserClickJs(label) {
     return s.display!=='none'&&s.visibility!=='hidden'&&+s.opacity>0.05;};
   const ws=w.includes(' ')?w.split(' ').sort((a,b)=>b.length-a.length):null;
   const wFlat=w.replace(/ /g,'');
-  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'favorite',mic:'microphone',notification:'notifications',message:'messages',setting:'settings',trash:'delete',bin:'delete',gear:'settings',preferences:'settings',house:'home',plus:'add',basket:'cart',bell:'notifications',mail:'email',prev:'previous',reload:'refresh',hamburger:'menu',chat:'messages',account:'profile',user:'profile',find:'search',pencil:'edit',cross:'close',photo:'camera',directory:'folder',document:'file',printer:'print',eye:'show',options:'more',forward:'next','log in':'sign in',login:'sign in','log out':'sign out',logout:'sign out',register:'sign up','create account':'sign up',okay:'ok',confirm:'ok',done:'check',cancel:'close',remove:'delete',modify:'edit',create:'add',new:'add',purchase:'checkout',buy:'checkout',pay:'checkout',reserve:'book',continue:'next',back:'previous','try again':'retry',expand:'show more',collapse:'show less',accept:'agree',reject:'decline',allow:'yes',submit:'send',copy:'paste',homepage:'home',phone:'call',like:'favorite',erase:'delete',lookup:'search',exit:'close',launch:'open',start:'play',hold:'pause',halt:'stop',alerts:'notifications',alert:'notifications',support:'help',sound:'volume',silence:'mute',magnify:'zoom in',duplicate:'copy',revert:'undo','place order':'checkout','shopping cart':'cart','my account':'profile','main page':'home',insert:'add',change:'edit',return:'back',follow: 'subscribe',unfollow: 'unsubscribe',bag: 'cart',recent: 'history',overview: 'dashboard',compose: 'write',respond: 'reply',attachment: 'attach',import: 'upload',export: 'download',faq: 'help',about: 'info',information: 'info',config: 'settings',prefs: 'settings',app: 'application',pic: 'picture',image: 'photo',vid: 'video',doc: 'document',msg: 'messages',notif: 'notifications',fav: 'favorite','wi fi': 'wifi','e mail': 'email',directions: 'map',maps: 'map',forecast: 'weather',alarm: 'timer',gps: 'location',wireless: 'wifi',speaker: 'audio',voice: 'microphone',drafts: 'draft',junk: 'spam',starred: 'favorite',tags: 'labels',category: 'categories',playlist: 'playlists','up next': 'queue',random: 'shuffle',loop: 'repeat',resume: 'play',skip: 'next',offer: 'discount',promo: 'coupon',cost: 'price',reviews: 'rating',comments: 'comment',flag: 'report',ban: 'block',dismiss: 'close',permit: 'allow',deny: 'decline','turn on': 'enable','turn off': 'disable',yeah: 'yes',nope: 'no','look up': 'search',locate: 'search',explore: 'browse',collection: 'library',main: 'home',me: 'profile',billing: 'payment',delivery: 'shipping',purchases: 'orders',voucher: 'gift card',proceed: 'continue',finish: 'check',complete: 'check',apply: 'save',choose: 'select',pick: 'select','see all': 'show all','view all': 'show all','load more': 'show more','read more': 'show more',less: 'show less',shrink: 'zoom out',get: 'install',upgrade: 'update',store: 'shop',stick: 'pin',bookmarks: 'saved',bookmark: 'saved',wishlist: 'saved',sent: 'outbox',cant: 'cannot',wont: 'will not',dont: 'do not',isnt: 'is not',arent: 'are not',didnt: 'did not',doesnt: 'does not',havent: 'have not',hasnt: 'has not',couldnt: 'could not',shouldnt: 'should not',wouldnt: 'would not',gonna: 'going to',wanna: 'want to',gotta: 'have to',kinda: 'kind of',sorta: 'sort of',dunno: 'do not know',gimme: 'give me',lemme: 'let me',outta: 'out of'};
+  const SYN={star:'favorite',stars:'favorite',favourite:'favorite',favourites:'favorite',favorites:'favorite',heart:'favorite',mic:'microphone',notification:'notifications',message:'messages',setting:'settings',trash:'delete',bin:'delete',gear:'settings',preferences:'settings',house:'home',plus:'add',basket:'cart',bell:'notifications',mail:'email',prev:'previous',reload:'refresh',hamburger:'menu',chat:'messages',account:'profile',user:'profile',find:'search',pencil:'edit',cross:'close',photo:'camera',directory:'folder',document:'file',printer:'print',eye:'show',options:'more',forward:'next','log in':'sign in',login:'sign in','log out':'sign out',logout:'sign out',register:'sign up','create account':'sign up',okay:'ok',confirm:'ok',done:'check',cancel:'close',remove:'delete',modify:'edit',create:'add',new:'add',purchase:'checkout',buy:'checkout',pay:'checkout',reserve:'book',continue:'next',back:'previous','try again':'retry',expand:'show more',collapse:'show less',accept:'agree',reject:'decline',allow:'yes',submit:'send',copy:'paste',homepage:'home',phone:'call',like:'favorite',erase:'delete',lookup:'search',exit:'close',launch:'open',start:'play',hold:'pause',halt:'stop',alerts:'notifications',alert:'notifications',support:'help',sound:'volume',silence:'mute',magnify:'zoom in',duplicate:'copy',revert:'undo','place order':'checkout','shopping cart':'cart','my account':'profile','main page':'home',insert:'add',change:'edit',return:'back',follow: 'subscribe',unfollow: 'unsubscribe',bag: 'cart',recent: 'history',overview: 'dashboard',compose: 'write',respond: 'reply',attachment: 'attach',import: 'upload',export: 'download',faq: 'help',about: 'info',information: 'info',config: 'settings',prefs: 'settings',app: 'application',pic: 'picture',image: 'photo',vid: 'video',doc: 'document',msg: 'messages',notif: 'notifications',fav: 'favorite','wi fi': 'wifi','e mail': 'email',directions: 'map',maps: 'map',forecast: 'weather',alarm: 'timer',gps: 'location',wireless: 'wifi',speaker: 'audio',voice: 'microphone',drafts: 'draft',junk: 'spam',starred: 'favorite',tags: 'labels',category: 'categories',playlist: 'playlists','up next': 'queue',random: 'shuffle',loop: 'repeat',resume: 'play',skip: 'next',offer: 'discount',promo: 'coupon',cost: 'price',reviews: 'rating',comments: 'comment',flag: 'report',ban: 'block',dismiss: 'close',permit: 'allow',deny: 'decline','turn on': 'enable','turn off': 'disable',yeah: 'yes',nope: 'no','look up': 'search',locate: 'search',explore: 'browse',collection: 'library',main: 'home',me: 'profile',billing: 'payment',delivery: 'shipping',purchases: 'orders',voucher: 'gift card',proceed: 'continue',finish: 'check',complete: 'check',apply: 'save',choose: 'select',pick: 'select','see all': 'show all','view all': 'show all','load more': 'show more','read more': 'show more',less: 'show less',shrink: 'zoom out',get: 'install',upgrade: 'update',store: 'shop',stick: 'pin',bookmarks: 'saved',bookmark: 'saved',wishlist: 'saved',sent: 'outbox',cant: 'cannot',wont: 'will not',dont: 'do not',isnt: 'is not',arent: 'are not',didnt: 'did not',doesnt: 'does not',havent: 'have not',hasnt: 'has not',couldnt: 'could not',shouldnt: 'should not',wouldnt: 'would not',gonna: 'going to',wanna: 'want to',gotta: 'have to',kinda: 'kind of',sorta: 'sort of',dunno: 'do not know',gimme: 'give me',lemme: 'let me',outta: 'out of',dock:'taskbar',launcher:'dock','app drawer':'apps','show applications':'apps',activities:'overview',workspace:'desktop',reopen:'restore',incognito:'private','private window':'incognito','private browsing':'incognito','add ons':'extensions',plugins:'extensions',wallpaper:'background','log off':'sign out',restart:'reboot','airplane mode':'flight mode','do not disturb':'dnd','dark mode':'dark theme','light mode':'light theme','font size':'text size',subtitle:'captions',subtitles:'captions',cc:'captions','night light':'night mode','lock screen':'lock','shut down':'shutdown',screensaver:'screen saver','screen saver':'screensaver','actual size':'100','volume up':'louder','volume down':'quieter',unmute:'sound on','fast forward':'forward',lyrics:'words',artist:'singer',song:'track',episode:'chapter',rotate:'turn',flip:'mirror',crop:'trim',resize:'scale',opacity:'transparency',quality:'resolution',randomize:'shuffle','address bar':'url','search box':'search','new tab':'tab'};
+  for(const k of Object.keys(SYN)){const fp=v=>v.split(' ').map(t=>t.length<=3||/^(news|plus|yes|this|gas|bus|lens|atlas|canvas|alias|bias|chaos|iris|shoes|does|goes|toes|series|species|status|likes|loves|hates|follows|subscribes|unsubscribes|shares|saves|deletes|removes|blocks|reports|mutes|unmutes|favorites|favourites|bookmarks|followers|subscribers)$/.test(t)||/(?:ss|us|is)$/.test(t)?t:/(?:sses|xes|zes|ches|shes)$/.test(t)?t.slice(0,-2):t.endsWith('s')?t.slice(0,-1):t).join(' ');const fk=fp(k),fv=fp(SYN[k]);if(fk!==k)delete SYN[k];SYN[fk]=fv;}
+  const REV={};for(const k in SYN)(REV[SYN[k]]||=[]).push(k);
+  const wSyn=SYN[w],wRev=[...(REV[w]||[]),...(wSyn?REV[wSyn]||[]:[])];
+  let wMin=wFlat.length;if(wSyn)wMin=Math.min(wMin,wSyn.replace(/ /g,'').length);for(const a of wRev)wMin=Math.min(wMin,a.replace(/ /g,'').length);
   const score=c=>{if(!c)return 0;if(c===w)return 100;
-    if(SYN[c]===w||SYN[w]===c||(SYN[c]&&SYN[c]===SYN[w]))return 90;
-    if(c.length<wFlat.length)return 0;
-    if(c.includes(' ')&&c.replace(/ /g,'')===wFlat)return 98;
+    if(SYN[c]===w||wSyn===c||(SYN[c]&&SYN[c]===wSyn))return 90;
+    if(c.length<wMin)return 0;
+    if((c.includes(' ')||w.includes(' '))&&c.replace(/ /g,'')===wFlat)return 98;
     const p=Math.min(9,(c.length-w.length)/12);
     if(c.startsWith(w)&&bd(c,w.length))return 84-p;
     if(wh(c,w))return 72-p;
+    if((wSyn&&wSyn!==w&&wh(c,wSyn))||wRev.some(a=>a!==w&&wh(c,a)))return 64-p;
     return ws&&ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
   // Names: aria-label, aria-labelledby, associated <label> (checkbox/radio/
   // select have no text of their own), visible text, value, title. textContent
@@ -835,7 +951,7 @@ function browserClickJs(label) {
   // the prefilter drops the very control scoring would pick.
   const probes=[probe];
   for(const k in SYN)if(k===w||SYN[k]===w)
-    probes.push(k.slice(0,3),SYN[k].slice(0,3));
+    probes.push(k.slice(0,3),SYN[k].slice(0,3),k.replace(/ /g,'-').slice(0,3),SYN[k].replace(/ /g,'-').slice(0,3)); // "wi fi" label is "Wi-Fi" raw
   const maybe=e=>{if(e.getAttribute('aria-labelledby'))return true;
     let hay=((e.getAttribute('aria-label')||'')+' '+
       (e.labels&&e.labels[0]?e.labels[0].textContent:'')+' '+

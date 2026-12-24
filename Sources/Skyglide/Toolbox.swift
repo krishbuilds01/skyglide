@@ -53,13 +53,51 @@ final class Toolbox {
             "✅": "check", "☑": "check", "➡": "next", "⬅": "back",
             "❓": "help", "📝": "edit", "🌐": "web", "🔧": "settings",
             "👥": "people", "📢": "notifications", "📩": "email",
-            "📦": "orders", "🛍": "shop", "💳": "payment", "⏺": "record", "🔴": "record", "🌙": "night", "🔆": "brightness", "🔅": "dim", "✈": "flight", "🚫": "block", "👆": "up", "👇": "down", "👈": "left", "👉": "right", "✋": "stop", "🎙": "microphone", "🖥": "display", "💻": "computer", "📱": "phone", "☎": "call", "🧭": "navigate", "🛎": "notifications", "⏲": "timer", "🟢": "online", "📊": "dashboard", "📈": "chart", "📉": "chart", "🎬": "video", "🔋": "battery", "📶": "signal", "🧾": "receipt", "🗓": "calendar", "📆": "calendar", "🔌": "power", "🔥": "trending", "✨": "sparkles", "🆕": "new", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left", "🗺": "map", "🌍": "web", "☀": "brightness", "🔉": "volume", "🔈": "volume", "📹": "video", "📺": "tv", "🖼": "photo", "🎨": "theme", "📰": "news", "💼": "work", "💰": "money", "🧮": "calculator", "⏳": "wait", "⌛": "wait", "❎": "close", "⚪": "offline", "▲": "up", "▼": "down", "🔂": "repeat", "📴": "off", "🚪": "exit", "🛟": "help", "🏆": "rewards", "🪟": "window", "🎶": "music", "📻": "radio", "🔐": "lock", "💌": "email", "🗞": "news", "🏦": "bank", "💸": "payment", "🔢": "numbers", "🆗": "ok", "➗": "divide", "❔": "help", "❕": "warning", "🧺": "basket", "🕒": "clock", "🗂": "folder", "🎫": "ticket", "🎟": "ticket"]
+            "📦": "orders", "🛍": "shop", "💳": "payment", "⏺": "record", "🔴": "record", "🌙": "night", "🔆": "brightness", "🔅": "dim", "✈": "flight", "🚫": "block", "👆": "up", "👇": "down", "👈": "left", "👉": "right", "✋": "stop", "🎙": "microphone", "🖥": "display", "💻": "computer", "📱": "phone", "☎": "call", "🧭": "navigate", "🛎": "notifications", "⏲": "timer", "🟢": "online", "📊": "dashboard", "📈": "chart", "📉": "chart", "🎬": "video", "🔋": "battery", "📶": "signal", "🧾": "receipt", "🗓": "calendar", "📆": "calendar", "🔌": "power", "🔥": "trending", "✨": "sparkles", "🆕": "new", "↖": "top left", "↗": "top right", "↘": "bottom right", "↙": "bottom left", "🗺": "map", "🌍": "web", "☀": "brightness", "🔉": "volume", "🔈": "volume", "📹": "video", "📺": "tv", "🖼": "photo", "🎨": "theme", "📰": "news", "💼": "work", "💰": "money", "🧮": "calculator", "⏳": "wait", "⌛": "wait", "❎": "close", "⚪": "offline", "▲": "up", "▼": "down", "🔂": "repeat", "📴": "off", "🚪": "exit", "🛟": "help", "🏆": "rewards", "🪟": "window", "🎶": "music", "📻": "radio", "🔐": "lock", "💌": "email", "🗞": "news", "🏦": "bank", "💸": "payment", "🔢": "numbers", "🆗": "ok", "➗": "divide", "❔": "help", "❕": "warning", "🧺": "basket", "🕒": "clock", "🗂": "folder", "🎫": "ticket", "🎟": "ticket",
+            "⌚": "watch", "⏱": "timer", "🕰": "clock", "🌡": "temperature",
+            "☂": "umbrella", "🧳": "luggage", "🎒": "backpack",
+            "👓": "glasses", "🕶": "sunglasses", "🧢": "cap", "👕": "shirt",
+            "👟": "shoes", "👜": "bag", "🎓": "education", "🏋": "gym",
+            "🧘": "yoga", "🚴": "cycling", "🏊": "swimming", "🎾": "tennis",
+            "🏸": "badminton", "🏏": "cricket", "🥊": "boxing",
+            "♟": "chess", "🃏": "cards", "🎭": "theatre", "🎼": "music",
+            "🎹": "piano", "🥁": "drums", "🎺": "trumpet", "🎻": "violin",
+            "📽": "projector", "🎞": "film", "📟": "pager", "📠": "fax",
+            "🕯": "candle", "🪔": "lamp", "💴": "money", "💶": "money",
+            "💷": "money", "🧻": "tissue", "🪥": "toothbrush",
+            "🪒": "razor", "🧽": "sponge", "🧸": "teddy", "🎈": "balloon",
+            "🎊": "celebrate", "🥇": "gold", "🏅": "medal", "🎖": "medal",
+            "🎗": "ribbon", "🎪": "circus", "🤹": "juggle", "🩰": "ballet",
+            "🧦": "socks", "🧤": "gloves", "🧣": "scarf", "👗": "dress",
+            "👔": "tie", "👠": "heels", "🥾": "boots", "🩴": "sandals",
+            "🎩": "hat", "👑": "crown", "💍": "ring", "💎": "diamond"]
         var key = label.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\u{FE0F}", with: "")
         // Skin-tone modifiers: 👍🏽 is the 👍 button (JS norm parity).
         key = String(key.unicodeScalars.filter {
             !(0x1F3FB...0x1F3FF).contains($0.value) })
-        if let word = glyphs[key] { return word }
+        // Plural fold (JS norm parity): "Tabs" is "tab", "Downloads"
+        // is "download"; status verbs stay ("Likes" is a count).
+        func fold(_ phrase: String) -> String {
+            let keep: Set<String> = ["news", "plus", "yes", "this", "gas",
+                "bus", "lens", "atlas", "canvas", "alias", "bias", "chaos",
+                "iris", "shoes", "does", "goes", "toes", "series", "species",
+                "status", "virus", "focus", "bonus", "campus", "likes",
+                "loves", "hates", "follows", "subscribes", "shares", "saves",
+                "deletes", "removes", "favorites", "bookmarks", "followers"]
+            return phrase.split(separator: " ").map { raw -> String in
+                let t = String(raw)
+                if t.count <= 3 || keep.contains(t)
+                    || t.hasSuffix("ss") || t.hasSuffix("us")
+                    || t.hasSuffix("is") { return t }
+                if ["sses", "xes", "zes", "ches", "shes"]
+                    .contains(where: { t.hasSuffix($0) }) {
+                    return String(t.dropLast(2))
+                }
+                return t.hasSuffix("s") ? String(t.dropLast()) : t
+            }.joined(separator: " ")
+        }
+        if let word = glyphs[key] { return fold(word) }
         // Whole-label synonyms (shared/perf.js SYN parity): the ★ button
         // is "favorite", people say "star"; 🔔 is "notifications".
         let synonyms = ["star": "favorite", "stars": "favorite",
@@ -76,15 +114,24 @@ final class Toolbox {
             "pencil": "edit", "cross": "close", "photo": "camera",
             "directory": "folder", "document": "file",
             "printer": "print", "eye": "show", "options": "more",
-            "forward": "next", "log in": "sign in", "login": "sign in", "log out": "sign out", "logout": "sign out", "register": "sign up", "create account": "sign up", "okay": "ok", "confirm": "ok", "done": "check", "cancel": "close", "remove": "delete", "modify": "edit", "create": "add", "new": "add", "purchase": "checkout", "buy": "checkout", "pay": "checkout", "reserve": "book", "continue": "next", "back": "previous", "try again": "retry", "expand": "show more", "collapse": "show less", "accept": "agree", "reject": "decline", "allow": "yes", "submit": "send", "copy": "paste", "homepage": "home", "phone": "call", "like": "favorite", "erase": "delete", "lookup": "search", "exit": "close", "launch": "open", "start": "play", "hold": "pause", "halt": "stop", "alerts": "notifications", "alert": "notifications", "support": "help", "sound": "volume", "silence": "mute", "magnify": "zoom in", "duplicate": "copy", "revert": "undo", "place order": "checkout", "shopping cart": "cart", "my account": "profile", "main page": "home", "insert": "add", "change": "edit", "return": "back"]
-        if let word = synonyms[key.lowercased()] { return word }
+            "forward": "next", "log in": "sign in", "login": "sign in", "log out": "sign out", "logout": "sign out", "register": "sign up", "create account": "sign up", "okay": "ok", "confirm": "ok", "done": "check", "cancel": "close", "remove": "delete", "modify": "edit", "create": "add", "new": "add", "purchase": "checkout", "buy": "checkout", "pay": "checkout", "reserve": "book", "continue": "next", "back": "previous", "try again": "retry", "expand": "show more", "collapse": "show less", "accept": "agree", "reject": "decline", "allow": "yes", "submit": "send", "copy": "paste", "homepage": "home", "phone": "call", "like": "favorite", "erase": "delete", "lookup": "search", "exit": "close", "launch": "open", "start": "play", "hold": "pause", "halt": "stop", "alerts": "notifications", "alert": "notifications", "support": "help", "sound": "volume", "silence": "mute", "magnify": "zoom in", "duplicate": "copy", "revert": "undo", "place order": "checkout", "shopping cart": "cart", "my account": "profile", "main page": "home", "insert": "add", "change": "edit", "return": "back",
+            "dock": "taskbar", "launcher": "dock", "app drawer": "apps",
+            "activities": "overview", "workspace": "desktop",
+            "reopen": "restore", "incognito": "private",
+            "wallpaper": "background", "log off": "sign out",
+            "restart": "reboot", "airplane mode": "flight mode",
+            "do not disturb": "dnd", "dark mode": "dark theme",
+            "light mode": "light theme", "font size": "text size",
+            "subtitle": "captions", "subtitles": "captions",
+            "lock screen": "lock", "shut down": "shutdown"]
+        if let word = synonyms[key.lowercased()] { return fold(word) }
         key = key.lowercased()
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         while key.hasSuffix("…") || key.hasSuffix(".") {
             key = String(key.dropLast())
                 .trimmingCharacters(in: .whitespaces)
         }
-        return key
+        return fold(key)
     }
 
     /// Labels safe to click by name alone: exactly one control carries each.
@@ -210,7 +257,7 @@ final class Toolbox {
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
-        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, every 2 days 9am, monthly on the 1st 9am, last day of month 9am, first monday of month 9am, jan 1 9am, next week 9am, every friday evening, in 30m, in two hours, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
+        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, every 2 days 9am, monthly on the 1st 9am, last day of month 9am, first monday of month 9am, jan 1 9am, next week 9am, every friday evening, daily half past nine am, fortnightly 9am, quarterly 9am, daily 2100, in 30m, in two hours, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
         tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),

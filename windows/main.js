@@ -148,6 +148,26 @@ VK.context_menu = 93; VK.apps = 93;
 VK.calculator = 183; VK.mail = 180; VK.browser = 172;
 VK.search_key = 170; VK.favorites = 171; VK.sleep = 95;
 VK.numpad_period = 110; VK.kp_period = 110;
+// "prtsc" / "caps" / "lshift" / "shift_left" / "alt_gr" spellings.
+for (const [a, b] of [['prtsc', 'printscreen'], ['prt_sc', 'printscreen'],
+  ['print_scr', 'printscreen'], ['caps', 'caps_lock'],
+  ['shift_left', 'left_shift'], ['shift_right', 'right_shift'],
+  ['ctrl_left', 'left_ctrl'], ['ctrl_right', 'right_ctrl'],
+  ['alt_left', 'left_alt'], ['alt_right', 'right_alt'],
+  ['super_left', 'left_super'], ['super_right', 'right_super'],
+  ['win_left', 'left_win'], ['win_right', 'right_win'],
+  ['meta_left', 'left_meta'], ['meta_right', 'right_meta'],
+  ['command_left', 'left_command'], ['command_right', 'right_command'],
+  ['option_left', 'left_option'], ['option_right', 'right_option'],
+  ['control_left', 'left_control'], ['control_right', 'right_control'],
+  ['lshift', 'left_shift'], ['rshift', 'right_shift'],
+  ['lctrl', 'left_ctrl'], ['rctrl', 'right_ctrl'],
+  ['lalt', 'left_alt'], ['ralt', 'right_alt'],
+  ['lsuper', 'left_super'], ['rsuper', 'right_super'],
+  ['lwin', 'left_win'], ['rwin', 'right_win'],
+  ['alt_gr', 'altgr'], ['iso_level3_shift', 'altgr']])
+  VK[a] = VK[b];
+
 // Real VK codes only (VK_ZOOM/HELP/PRINT/BROWSER_*/LAUNCH_*):
 // keys with no VK stay unknown here, like brightness already did.
 VK.zoom_in = 251;
@@ -459,7 +479,9 @@ async function toolInner(name, a) {
            'left_alt','right_alt','left_ctrl','right_ctrl','left_shift','right_shift',
            'left_super','right_super','altgr','left_option','right_option',
            'left_command','right_command','left_win','right_win','left_meta',
-           'right_meta','left_control','right_control'].includes(k)))
+           'right_meta','left_control','right_control','lshift','rshift','lctrl','rctrl',
+           'lalt','ralt','lsuper','rsuper','lwin','rwin','alt_gr','shift_left','shift_right',
+           'ctrl_left','ctrl_right','alt_left','alt_right','super_left','super_right'].includes(k)))
         return 'error: "' + (a.keys || a.key) + '" is only modifiers — add a key, or use key_down to hold them';
       const keys = vkKeys(a.keys || a.key);
       if (!keys) return 'error: unknown key in "' + (a.keys || a.key) + '"';

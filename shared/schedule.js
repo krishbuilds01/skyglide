@@ -77,6 +77,41 @@ function parseSpec(spec) {
     // "weekday mornings 8am": daypart named, time given anyway.
     .replace(/^(weekdays?|weekends?) (?:morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?\s*(?:am|pm))$/,
       (m, k, t) => (k.endsWith('s') ? k : k + 's') + ' ' + t)
+    // "daily half past nine am" / "quarter to ten pm": spoken clock.
+    .replace(/\bhalf past (\d{1,2})\s*(am|pm)\b/g, '$1:30$2')
+    .replace(/\bquarter past (\d{1,2})\s*(am|pm)\b/g, '$1:15$2')
+    .replace(/\bquarter to (\d{1,2})\s*(am|pm)\b/g,
+      (m, h, ap) => ((+h + 11) % 12 || 12) + ':45' +
+        (+h === 12 ? (ap === 'am' ? 'pm' : 'am') : ap))
+    // "monday morning 8am" / "every monday morning 8": daypart + time.
+    .replace(/^(?:every )?([a-z]+) (?:morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?\s*(?:am|pm))$/,
+      (m, d, t) => DAYS[d] != null ? 'weekly ' + d + ' ' + t : m)
+    .replace(/^(?:every )?([a-z]+) (morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?)$/,
+      (m, d, w, t) => DAYS[d] != null ? 'weekly ' + d + ' ' + t +
+        (w === 'morning' ? 'am' : 'pm') : m)
+    // "next monday morning": one-shot that weekday, daypart time.
+    .replace(/^(?:next|this|on) ([a-z]+) (morning|afternoon|evening|night)s?$/,
+      (m, d, w) => DAYS[d] != null && !d.endsWith('s') ? 'once-day ' + d + ' ' +
+        { morning: '9:00am', afternoon: '2:00pm',
+          evening: '6:00pm', night: '9:00pm' }[w] : m)
+    // "on mondays 6pm": plural day is weekly, not a one-shot.
+    .replace(/^on ([a-z]+s) (?=\d|noon|midnight)/,
+      (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
+    // "this evening" is tonight at the evening hour.
+    .replace(/^this (morning|afternoon|evening|night)$/,
+      (m, w) => 'tonight ' + { morning: '9:00am', afternoon: '2:00pm',
+        evening: '6:00pm', night: '9:00pm' }[w])
+    // "fortnightly 9am" / "every 2 weeks 9am": 14-day cadence at a time.
+    .replace(/^fortnightly (?=\d|noon|midnight)/, 'every 14 days ')
+    .replace(/^fortnightly$/, 'every 14d')
+    .replace(/^every (\d{1,2}) weeks? (?=\d|noon|midnight)/,
+      (m, n) => 'every ' + (+n * 7) + ' days ')
+    // "quarterly 9am" / "every 3 months 9am": month cadence at a time.
+    .replace(/^quarterly (?=\d|noon|midnight)/, 'every 3 months ')
+    .replace(/^quarterly$/, 'every 3 months 9:00am')
+    // "annually dec 25 9am" / "yearly on dec 25 9am" is yearly.
+    .replace(/^(?:annually|annual|yearly) on /, 'yearly ')
+    .replace(/^(?:annually|annual) /, 'yearly ')
     .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:every hour|hourly)$/, 'every 1h')
     // "at 9pm tomorrow" / "9pm tonight" word order, "every other day".
@@ -204,7 +239,7 @@ function parseSpec(spec) {
   // drifting from whenever it was created.
   if ((m = s.match(/^every (\d{1,2}) days? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
     const n = +m[1], t = parseTime(m[2], m[3], m[4]);
-    if (!t || n < 1 || n > 31) return null;
+    if (!t || n < 1 || n > 62) return null;
     return n === 1 ? { kind: 'daily', h: t[0], min: t[1] }
       : { kind: 'everyDays', n, h: t[0], min: t[1] };
   }
@@ -265,6 +300,36 @@ function parseSpec(spec) {
       ? { kind: 'onceIn', days: 7, months: 0, h: t[0], min: t[1] }
       : { kind: 'onceIn', days: 0, months: 1, h: t[0], min: t[1] };
   }
+  // "daily 2100" / "weekdays 0930": military HHMM, unambiguous 24h.
+  if ((m = s.match(/^(daily|every day|weekdays?|weekends?|tomorrow|tonight) ([01]\d|2[0-3])([0-5]\d)(?: (?:hrs?|hours))?$/))) {
+    const kind = m[1].startsWith('weekday') ? 'weekdays'
+      : m[1].startsWith('weekend') ? 'weekends'
+      : m[1] === 'every day' ? 'daily' : m[1];
+    return { kind, h: +m[2], min: +m[3] };
+  }
+  if ((m = s.match(/^(?:weekly )?([a-z]+) ([01]\d|2[0-3])([0-5]\d)$/)) &&
+      DAYS[m[1]] != null)
+    return { kind: 'weekly', day: DAYS[m[1]], h: +m[2], min: +m[3] };
+  // "every 3 months 9am" / "every month 9am" cadence (monthly kind
+  // above is day-of-month; this drifts by calendar months from now).
+  if ((m = s.match(/^every (\d{1,2}) months? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const n = +m[1], t = parseTime(m[2], m[3], m[4]);
+    if (!t || n < 1 || n > 12) return null;
+    return { kind: 'everyMonths', n, h: t[0], min: t[1] };
+  }
+  // "25/12/2026 9am" / "12/25/2026 9am" / "2026/12/25 9am": dated
+  // one-shot; ambiguous 05/06/2026 refuses (d/m or m/d is a guess).
+  if ((m = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
+      (m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    let y, month, dom;
+    if (m[1].length === 4) { y = +m[1]; month = +m[2]; dom = +m[3]; }
+    else if (+m[1] > 12) { dom = +m[1]; month = +m[2]; y = +m[3]; }
+    else if (+m[2] > 12) { month = +m[1]; dom = +m[2]; y = +m[3]; }
+    else return null;
+    const t = parseTime(m[4], m[5], m[6]);
+    if (!t || month < 1 || month > 12 || dom < 1 || dom > 31) return null;
+    return { kind: 'onceDate', y, month, dom, h: t[0], min: t[1] };
+  }
   // Compound durations: "in 1h30m" / "every 2 hours 30 minutes" is how
   // people say it; rejecting it burned a turn teaching single units.
   if ((m = s.match(/^(every|in) (.+)$/))) {
@@ -287,7 +352,9 @@ function parseSpec(spec) {
     }
     // 31d cap: "in 2 weeks" / "every 2 weeks" is a real ask, the old
     // 7d cap rejected it; a year still reads as a typo, not a routine.
-    if (ms >= 60000 && ms <= 31 * 24 * 3600000)
+    // "in 45 seconds" is a real one-shot; "every 30 seconds" would
+    // fire inside the 30s check timer, so recurring keeps the 1m floor.
+    if (ms >= (m[1] === 'in' ? 1000 : 60000) && ms <= 31 * 24 * 3600000)
       return { kind: m[1] === 'in' ? 'once' : 'every', ms };
   }
   return null;
@@ -302,6 +369,12 @@ function nextRun(spec, from) {
     const d = new Date(from);
     d.setHours(p.h, p.min, 0, 0);
     if (d <= from) d.setDate(d.getDate() + p.n);
+    return d;
+  }
+  if (p.kind === 'everyMonths') {
+    const d = new Date(from);
+    d.setHours(p.h, p.min, 0, 0);
+    if (d <= from) d.setMonth(d.getMonth() + p.n);
     return d;
   }
   if (p.kind === 'monthly') {

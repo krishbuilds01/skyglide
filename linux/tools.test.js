@@ -12,6 +12,13 @@ test('keyCombo maps names to xdotool syntax', () => {
   assert.equal(keyCombo('a+b'), null); // two plain keys is a typo
   assert.equal(keyCombo('ctrl+ctrl+c'), null);
   assert.equal(keyCombo('ctrl+plus'), 'ctrl+plus');
+  assert.equal(keyCombo('prtsc'), 'Print');
+  assert.equal(keyCombo('caps'), 'Caps_Lock');
+  assert.equal(keyCombo('lshift'), 'Shift_L');
+  assert.equal(keyCombo('shift_left'), 'Shift_L');
+  assert.equal(keyCombo('alt_gr'), 'Alt_R');
+  assert.equal(keyCombo('compose'), 'Multi_key');
+  assert.equal(keyCombo('lctrl+c'), 'Control_L+c');
   assert.equal(keyCombo('shift+5'), 'shift+5');
   assert.equal(keyCombo(''), null);
 });

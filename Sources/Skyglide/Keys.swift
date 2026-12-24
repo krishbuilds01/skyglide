@@ -62,6 +62,15 @@ enum Keys {
         "leftmeta": "cmd", "rightmeta": "cmd",
         "leftcontrol": "ctrl", "rightcontrol": "ctrl",
         "numpadperiod": "numpaddecimal", "kpperiod": "numpaddecimal",
+        // "prtsc" / "caps" / "lshift" / "shiftleft" spellings (JS parity).
+        "prtsc": "f13", "caps": "capslock",
+        "shiftleft": "shift", "shiftright": "shift",
+        "ctrlleft": "ctrl", "ctrlright": "ctrl",
+        "altleft": "option", "altright": "option",
+        "superleft": "cmd", "superright": "cmd",
+        "lshift": "shift", "rshift": "shift", "lctrl": "ctrl",
+        "rctrl": "ctrl", "lalt": "option", "ralt": "option",
+        "lsuper": "cmd", "rsuper": "cmd", "lwin": "cmd", "rwin": "cmd",
     ]
 
     /// What a real keyboard sends along with arrows, F-keys and the like. Apps don't care, but

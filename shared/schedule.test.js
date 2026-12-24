@@ -369,3 +369,39 @@ test('first monday, yearly, dated and next-week schedules', () => {
   assert.deepEqual(parseSpec('start of month 9am'),
     parseSpec('monthly on 1st 9am'));
 });
+test('spoken clock, fortnightly, quarterly, military, slash dates', () => {
+  const from = new Date(2026, 11, 24, 8, 0); // Thu 24 Dec 2026
+  assert.deepEqual(parseSpec('daily half past nine am'),
+    { kind: 'daily', h: 9, min: 30 });
+  assert.deepEqual(parseSpec('daily quarter to 10pm'),
+    { kind: 'daily', h: 21, min: 45 });
+  assert.deepEqual(parseSpec('daily quarter to 12am'),
+    { kind: 'daily', h: 23, min: 45 });
+  assert.deepEqual(parseSpec('monday morning 8am'),
+    { kind: 'weekly', day: 1, h: 8, min: 0 });
+  assert.deepEqual(parseSpec('next monday morning'),
+    { kind: 'onceDay', day: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('on mondays 6pm'),
+    { kind: 'weekly', day: 1, h: 18, min: 0 }); // plural = weekly
+  assert.deepEqual(parseSpec('fortnightly 9am'),
+    { kind: 'everyDays', n: 14, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every 2 weeks 9am'),
+    parseSpec('fortnightly 9am'));
+  assert.deepEqual(parseSpec('quarterly 9am'),
+    { kind: 'everyMonths', n: 3, h: 9, min: 0 });
+  assert.equal(nextRun('quarterly 9am', new Date(2026, 11, 24, 10, 0)).getMonth(), 2); // March
+  assert.deepEqual(parseSpec('annually dec 25 9am'),
+    { kind: 'yearly', month: 12, dom: 25, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('daily 2100'), { kind: 'daily', h: 21, min: 0 });
+  assert.deepEqual(parseSpec('weekdays 0930'),
+    { kind: 'weekdays', h: 9, min: 30 });
+  assert.equal(parseSpec('daily 2460'), null);
+  assert.deepEqual(parseSpec('25/12/2026 9am'),
+    { kind: 'onceDate', y: 2026, month: 12, dom: 25, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('12/25/2026 9am'),
+    parseSpec('25/12/2026 9am'));
+  assert.equal(parseSpec('05/06/2026 9am'), null); // ambiguous d/m vs m/d
+  assert.deepEqual(parseSpec('in 45 seconds'), { kind: 'once', ms: 45000 });
+  assert.equal(parseSpec('every 30 seconds'), null); // under the 1m floor
+  assert.equal(parseSpec('daily 9'), null); // bare hour stays ambiguous
+});

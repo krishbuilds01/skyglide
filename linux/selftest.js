@@ -79,6 +79,10 @@ const mock = http.createServer((req, res) => {
         '<button onclick="document.title=\'dash\'">📊</button>' +
         '<button onclick="document.title=\'sub\'">Subscribe</button>' +
         '<button onclick="document.title=\'sec\'">🛡️</button>' +
+        '<button onclick="document.title=\'wifi\'">Wi-Fi settings</button>' +
+        '<button onclick="document.title=\'dl\'">Downloads</button>' +
+        '<button onclick="document.title=\'fs\'">Fullscreen</button>' +
+        '<button onclick="document.title=\'watch\'">⌚</button>' +
         '<label for="when">When</label><input id="when" type="datetime-local">' +
         '<label for="amt">Amount</label><input id="amt" type="number">' +
         '<label for="col">Colour</label><input id="col" type="color">' +
@@ -893,6 +897,14 @@ async function main() {
       check('browser_click subscribe by follow synonym', String(fol).startsWith('clicked'), String(fol).slice(0, 60));
       const sec = await inv('browser_click', { label: 'security' });
       check('browser_click security glyph', String(sec).startsWith('clicked'), String(sec).slice(0, 60));
+      const wifiB = await inv('browser_click', { label: 'wifi' });
+      check('browser_click wifi in Wi-Fi settings', String(wifiB).startsWith('clicked'), String(wifiB).slice(0, 60));
+      const dlB = await inv('browser_click', { label: 'download' });
+      check('browser_click Downloads by download', String(dlB).startsWith('clicked'), String(dlB).slice(0, 60));
+      const fsB = await inv('browser_click', { label: 'full screen' });
+      check('browser_click Fullscreen by full screen', String(fsB).startsWith('clicked'), String(fsB).slice(0, 60));
+      const watchB = await inv('browser_click', { label: 'watch' });
+      check('browser_click watch glyph', String(watchB).startsWith('clicked'), String(watchB).slice(0, 60));
       const hund = await inv('browser_type', { field: 'Amount', text: 'a hundred' });
       check('browser_type a hundred amount', String(hund).includes('100'), String(hund).slice(0, 60));
       const pctW = await inv('browser_type', { field: 'Amount', text: 'fifty percent' });

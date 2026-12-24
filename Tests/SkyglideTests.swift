@@ -372,6 +372,11 @@ import Testing
         #expect(Toolbox.cacheKey("Save…") == "save")
         #expect(Toolbox.cacheKey("✕") == "close")
         #expect(Toolbox.cacheKey("  Save   As ") == "save as")
+        #expect(Toolbox.cacheKey("Tabs") == "tab")
+        #expect(Toolbox.cacheKey("Downloads") == "download")
+        #expect(Toolbox.cacheKey("Likes") == "likes")
+        #expect(Toolbox.cacheKey("⌚") == "watch")
+        #expect(Toolbox.cacheKey("⚙") == Toolbox.cacheKey("Settings"))
     }
 
     @Test func captionKeepsTheLatestWords() {
@@ -578,6 +583,19 @@ import Testing
         #expect(Schedules.parse("whenever") == nil)
         #expect(Schedules.parse("every 0m") == nil)
         #expect(Schedules.parse("weekly monday 18:00") != nil)
+        #expect(Schedules.parse("daily half past nine am") != nil)
+        #expect(Schedules.parse("daily quarter to 10pm") != nil)
+        #expect(Schedules.parse("fortnightly 9am") != nil)
+        #expect(Schedules.parse("every 2 weeks 9am") != nil)
+        #expect(Schedules.parse("quarterly 9am") != nil)
+        #expect(Schedules.parse("annually dec 25 9am") != nil)
+        #expect(Schedules.parse("daily 2100") != nil)
+        #expect(Schedules.parse("25/12/2026 9am") != nil)
+        #expect(Schedules.parse("05/06/2026 9am") == nil)
+        #expect(Schedules.parse("in 45 seconds") != nil)
+        #expect(Schedules.parse("every 30 seconds") == nil)
+        #expect(Schedules.parse("next monday morning") != nil)
+        #expect(Schedules.parse("monday morning 8am") != nil)
         #expect(Schedules.parse("every day 09:00") != nil)
         #expect(Schedules.parse("weekly funday 09:00") == nil)
         #expect(Schedules.parse("every 999999999h") == nil) // overflow guard

@@ -70,6 +70,26 @@ KEY.calculator = 'XF86Calculator'; KEY.mail = 'XF86Mail';
 KEY.browser = 'XF86WWW'; KEY.search_key = 'XF86Search';
 KEY.favorites = 'XF86Favorites'; KEY.sleep = 'XF86Sleep';
 KEY.numpad_period = 'KP_Decimal'; KEY.kp_period = 'KP_Decimal';
+// "prtsc" / "caps" / "lshift" / "shift_left" / "alt_gr" spellings.
+for (const [a, b] of [['prtsc', 'printscreen'], ['prt_sc', 'printscreen'],
+  ['print_scr', 'printscreen'], ['caps', 'caps_lock'],
+  ['shift_left', 'left_shift'], ['shift_right', 'right_shift'],
+  ['ctrl_left', 'left_ctrl'], ['ctrl_right', 'right_ctrl'],
+  ['alt_left', 'left_alt'], ['alt_right', 'right_alt'],
+  ['super_left', 'left_super'], ['super_right', 'right_super'],
+  ['win_left', 'left_win'], ['win_right', 'right_win'],
+  ['meta_left', 'left_meta'], ['meta_right', 'right_meta'],
+  ['command_left', 'left_command'], ['command_right', 'right_command'],
+  ['option_left', 'left_option'], ['option_right', 'right_option'],
+  ['control_left', 'left_control'], ['control_right', 'right_control'],
+  ['lshift', 'left_shift'], ['rshift', 'right_shift'],
+  ['lctrl', 'left_ctrl'], ['rctrl', 'right_ctrl'],
+  ['lalt', 'left_alt'], ['ralt', 'right_alt'],
+  ['lsuper', 'left_super'], ['rsuper', 'right_super'],
+  ['lwin', 'left_win'], ['rwin', 'right_win'],
+  ['alt_gr', 'altgr'], ['iso_level3_shift', 'altgr']])
+  KEY[a] = KEY[b];
+KEY.compose = 'Multi_key'; KEY.multi_key = 'Multi_key';
 // XF86 system keys people name (zoom/search/wifi/lock/...): evdev
 // codes from linux/input-event-codes.h, keysyms XF86* standard.
 KEY.zoom_in = 'XF86ZoomIn';
@@ -481,6 +501,26 @@ EVDEV.context_menu = 139; EVDEV.apps = 139;
 EVDEV.calculator = 140; EVDEV.mail = 155; EVDEV.browser = 150;
 EVDEV.search_key = 217; EVDEV.favorites = 156; EVDEV.sleep = 142;
 EVDEV.numpad_period = 83; EVDEV.kp_period = 83;
+// "prtsc" / "caps" / "lshift" / "shift_left" / "alt_gr" spellings.
+for (const [a, b] of [['prtsc', 'printscreen'], ['prt_sc', 'printscreen'],
+  ['print_scr', 'printscreen'], ['caps', 'caps_lock'],
+  ['shift_left', 'left_shift'], ['shift_right', 'right_shift'],
+  ['ctrl_left', 'left_ctrl'], ['ctrl_right', 'right_ctrl'],
+  ['alt_left', 'left_alt'], ['alt_right', 'right_alt'],
+  ['super_left', 'left_super'], ['super_right', 'right_super'],
+  ['win_left', 'left_win'], ['win_right', 'right_win'],
+  ['meta_left', 'left_meta'], ['meta_right', 'right_meta'],
+  ['command_left', 'left_command'], ['command_right', 'right_command'],
+  ['option_left', 'left_option'], ['option_right', 'right_option'],
+  ['control_left', 'left_control'], ['control_right', 'right_control'],
+  ['lshift', 'left_shift'], ['rshift', 'right_shift'],
+  ['lctrl', 'left_ctrl'], ['rctrl', 'right_ctrl'],
+  ['lalt', 'left_alt'], ['ralt', 'right_alt'],
+  ['lsuper', 'left_super'], ['rsuper', 'right_super'],
+  ['lwin', 'left_win'], ['rwin', 'right_win'],
+  ['alt_gr', 'altgr'], ['iso_level3_shift', 'altgr']])
+  EVDEV[a] = EVDEV[b];
+EVDEV.compose = 127; EVDEV.multi_key = 127;
 EVDEV.zoom_in = 418;
 EVDEV.zoom_out = 419;
 EVDEV.zoom_reset = 420;
@@ -613,7 +653,10 @@ const MODIFIERS = new Set(['ctrl', 'control', 'alt', 'shift', 'win', 'cmd',
   'left_shift', 'right_shift', 'left_super', 'right_super',
   'altgr', 'left_option', 'right_option', 'left_command',
   'right_command', 'left_win', 'right_win', 'left_meta', 'right_meta',
-  'left_control', 'right_control']);
+  'left_control', 'right_control', 'lshift', 'rshift', 'lctrl', 'rctrl',
+  'lalt', 'ralt', 'lsuper', 'rsuper', 'lwin', 'rwin', 'alt_gr',
+  'shift_left', 'shift_right', 'ctrl_left', 'ctrl_right', 'alt_left',
+  'alt_right', 'super_left', 'super_right', 'iso_level3_shift']);
 function modifierOnly(keys) {
   const text = String(keys || '').trim().toLowerCase();
   // "ctrl++" is ctrl+plus (zoom in), not modifiers alone: the empty

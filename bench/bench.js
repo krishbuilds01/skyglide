@@ -85,6 +85,12 @@ async function main() {
   bench('matchControl 400 multiword miss', 2000, () =>
     perf.matchControl(controls400, 'account settings page'));
   bench('matchControl icon glyphs', 20000, () => perf.matchControl(icons, 'close'));
+  const icons1000 = Array.from({ length: 1000 }, (_, i) =>
+    ({ label: 'i' + i, x: (i * 29) % 999, y: (i * 41) % 999 }));
+  bench('mergeIcons 80+1000', 200, () =>
+    perf.mergeIcons(controls400.slice(0, 80), icons1000));
+  bench('matchControl 400 synonym miss', 2000, () =>
+    perf.matchControl(controls400, 'sign in'));
   bench('cleanControls 4000', 200, () => perf.cleanControls(
     Array.from({ length: 4000 }, (_, i) =>
       ({ label: 'L' + (i % 500), x: i % 999, y: (i * 3) % 999 })), 80));

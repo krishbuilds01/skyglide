@@ -66,6 +66,7 @@ enum Schedules {
         case yearly(month: Int, dom: Int, hour: Int, minute: Int)
         case onceDate(year: Int, month: Int, dom: Int, hour: Int, minute: Int)
         case onceIn(days: Int, months: Int, hour: Int, minute: Int)
+        case everyMonths(n: Int, hour: Int, minute: Int)
     }
 
     static func parse(_ text: String) -> Spec? {
@@ -119,7 +120,58 @@ enum Schedules {
                           "tuesdays": "tuesday", "wednesdays": "wednesday",
                           "thursdays": "thursday", "fridays": "friday",
                           "saturdays": "saturday"]
+        // "on mondays 6pm": plural day is weekly, not a one-shot.
+        if parts.count >= 3, parts[0] == "on", pluralDays[parts[1]] != nil {
+            parts[0] = "weekly"
+        }
         parts = parts.map { wordNums[$0] ?? pluralDays[$0] ?? $0 }
+        if parts.first == "annually" || parts.first == "annual" {
+            parts[0] = "yearly" // "annually dec 25 9am" (JS parity)
+        }
+        // "daily half past nine am" / "quarter to ten pm": spoken clock.
+        // "half past 9am" (attached) is the same spoken clock.
+        if let i = parts.firstIndex(where: { $0 == "half" || $0 == "quarter" }),
+           i + 2 < parts.count, ["past", "to"].contains(parts[i + 1]),
+           parts[i + 2].hasSuffix("am") || parts[i + 2].hasSuffix("pm") {
+            parts.insert(String(parts[i + 2].suffix(2)), at: i + 3)
+            parts[i + 2] = String(parts[i + 2].dropLast(2))
+        }
+        if let i = parts.firstIndex(where: { $0 == "half" || $0 == "quarter" }),
+           i + 3 < parts.count, ["past", "to"].contains(parts[i + 1]),
+           let hour = Int(parts[i + 2]), (1...12).contains(hour),
+           ["am", "pm"].contains(parts[i + 3]) {
+            let ap = parts[i + 3]
+            let spoken: String
+            if parts[i] == "half" {
+                spoken = "\(hour):30\(ap)"
+            } else if parts[i + 1] == "past" {
+                spoken = "\(hour):15\(ap)"
+            } else {
+                let prev = (hour + 11) % 12 == 0 ? 12 : (hour + 11) % 12
+                spoken = "\(prev):45" + (hour == 12 ? (ap == "am" ? "pm" : "am") : ap)
+            }
+            parts.replaceSubrange(i...(i + 3), with: [spoken])
+        }
+        // "fortnightly 9am" / "every 2 weeks 9am" / "quarterly 9am".
+        if parts.first == "fortnightly" {
+            parts = parts.count == 1 ? ["every", "14d"]
+                : ["every", "14", "days"] + Array(parts.dropFirst())
+        }
+        if parts.count == 4, parts[0] == "every",
+           ["week", "weeks"].contains(parts[2]),
+           let n = Int(parts[1]) {
+            parts = ["every", "\(n * 7)", "days", parts[3]]
+        }
+        if parts.first == "quarterly" {
+            parts = ["every", "3", "months"] +
+                (parts.count == 1 ? ["9:00am"] : Array(parts.dropFirst()))
+        }
+        // "this evening" is tonight at the evening hour.
+        if parts.count == 2, parts[0] == "this",
+           let when = ["morning": "9:00am", "afternoon": "2:00pm",
+                       "evening": "6:00pm", "night": "9:00pm"][parts[1]] {
+            parts = ["tonight", when]
+        }
         let dayNames = ["sun", "sunday", "mon", "monday", "tue", "tues",
                         "tuesday", "wed", "wednesday", "thu", "thur",
                         "thurs", "thursday", "fri", "friday", "sat",
@@ -160,6 +212,29 @@ enum Schedules {
                       dayNames.contains(parts[1]) {
                 parts = ["weekly", parts[1], when]
             }
+        }
+        // "monday morning 8am" / "every monday morning 8" /
+        // "next monday morning": daypart + day (JS parity).
+        if parts.count == 3, dayNames.contains(parts[0]),
+           daypartTime[parts[1]] != nil {
+            var t = parts[2]
+            if !t.hasSuffix("am"), !t.hasSuffix("pm"), Int(t) != nil {
+                t += daypartTime[parts[1]]!.hasSuffix("am") ? "am" : "pm"
+            }
+            parts = ["weekly", parts[0], t]
+        }
+        if parts.count == 4, parts[0] == "every",
+           dayNames.contains(parts[1]), daypartTime[parts[2]] != nil {
+            var t = parts[3]
+            if !t.hasSuffix("am"), !t.hasSuffix("pm"), Int(t) != nil {
+                t += daypartTime[parts[2]]!.hasSuffix("am") ? "am" : "pm"
+            }
+            parts = ["weekly", parts[1], t]
+        }
+        if parts.count == 3, ["next", "this", "on"].contains(parts[0]),
+           dayNames.contains(parts[1]),
+           let when = daypartTime[parts[2]] {
+            parts = [parts[0], parts[1], when]
         }
         // "weekday mornings 8am": daypart named, time given anyway.
         if parts.count == 3,
@@ -320,6 +395,14 @@ enum Schedules {
             if value.hasSuffix("am") || value.hasSuffix("pm") {
                 ampm = String(value.suffix(2)); value = String(value.dropLast(2))
             }
+            // "daily 2100" / "weekdays 0930": military HHMM (JS parity).
+            if ampm == nil, value.count == 4,
+               value.allSatisfy({ $0.isNumber }),
+               let hour = Int(value.prefix(2)),
+               let minute = Int(value.suffix(2)),
+               (0...23).contains(hour), (0...59).contains(minute) {
+                return (hour, minute)
+            }
             // "9.30am" is how people write it too (schedule.js parity).
             let bits = value.split(whereSeparator: { $0 == ":" || $0 == "." })
                 .map(String.init)
@@ -476,13 +559,39 @@ enum Schedules {
                 ? .onceIn(days: 7, months: 0, hour: hour, minute: minute)
                 : .onceIn(days: 0, months: 1, hour: hour, minute: minute)
         }
+        // "every 3 months 9am" / "quarterly 9am" (JS parity).
+        if parts.count == 4, parts[0] == "every",
+           ["month", "months"].contains(parts[2]),
+           let n = Int(parts[1]), (1...12).contains(n),
+           let (hour, minute) = time(parts[3]) {
+            return .everyMonths(n: n, hour: hour, minute: minute)
+        }
+        // "25/12/2026 9am" / "12/25/2026 9am" / "2026/12/25 9am":
+        // ambiguous 05/06/2026 refuses (JS parity).
+        if parts.count == 2 {
+            let bits = parts[0].split(whereSeparator: { $0 == "/" || $0 == "-" })
+                .map(String.init)
+            if bits.count == 3, let a = Int(bits[0]), let b = Int(bits[1]),
+               let c = Int(bits[2]),
+               let (hour, minute) = time(parts[1]) {
+                var y = 0, month = 0, dom = 0
+                if bits[0].count == 4 { y = a; month = b; dom = c }
+                else if a > 12 { dom = a; month = b; y = c }
+                else if b > 12 { month = a; dom = b; y = c }
+                if y > 0, (1...12).contains(month), (1...31).contains(dom) {
+                    return .onceDate(year: y, month: month, dom: dom,
+                                     hour: hour, minute: minute)
+                }
+                if bits[2].count == 4 || bits[0].count == 4 { return nil }
+            }
+        }
         // "every 2 days 9am" / "every other day 9am": a cadence with a
         // time of day, not every 48h drifting (JS parity).
         if parts.count == 4, parts[0] == "every",
            ["day", "days"].contains(parts[2]),
            let (hour, minute) = time(parts[3]) {
             let n = parts[1] == "other" ? 2 : Int(parts[1]) ?? 0
-            guard (1...31).contains(n) else { return nil }
+            guard (1...62).contains(n) else { return nil }
             return n == 1 ? .daily(hour: hour, minute: minute)
                 : .everyDays(n: n, hour: hour, minute: minute)
         }
@@ -591,8 +700,10 @@ enum Schedules {
                     rest = ""
                 }
             }
-            // 31d cap like JS: "in 2 weeks" is a real ask, a year is a typo.
-            guard seconds >= 60, seconds <= 31 * 24 * 3600 else { return nil }
+            // 31d cap like JS: "in 2 weeks" is a real ask, a year is a
+            // typo. "in 45 seconds" is real; every- keeps the 1m floor.
+            guard seconds >= (parts[0] == "in" ? 1 : 60),
+                  seconds <= 31 * 24 * 3600 else { return nil }
             return parts[0] == "in"
                 ? .once(seconds: seconds)
                 : .every(seconds: seconds)
@@ -613,6 +724,17 @@ enum Schedules {
             else { return nil }
             if day <= from {
                 guard let next = calendar.date(byAdding: .day, value: n, to: day)
+                else { return nil }
+                day = next
+            }
+            return day
+        case .everyMonths(let n, let hour, let minute):
+            let calendar = Calendar.current
+            guard var day = calendar.date(
+                bySettingHour: hour, minute: minute, second: 0, of: from)
+            else { return nil }
+            if day <= from {
+                guard let next = calendar.date(byAdding: .month, value: n, to: day)
                 else { return nil }
                 day = next
             }

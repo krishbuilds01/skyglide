@@ -90,6 +90,26 @@ KEY.calculator = 'XF86Calculator'; KEY.mail = 'XF86Mail';
 KEY.browser = 'XF86WWW'; KEY.search_key = 'XF86Search';
 KEY.favorites = 'XF86Favorites'; KEY.sleep = 'XF86Sleep';
 KEY.numpad_period = 'KP_Decimal'; KEY.kp_period = 'KP_Decimal';
+// "prtsc" / "caps" / "lshift" / "shift_left" / "alt_gr" spellings.
+for (const [a, b] of [['prtsc', 'printscreen'], ['prt_sc', 'printscreen'],
+  ['print_scr', 'printscreen'], ['caps', 'caps_lock'],
+  ['shift_left', 'left_shift'], ['shift_right', 'right_shift'],
+  ['ctrl_left', 'left_ctrl'], ['ctrl_right', 'right_ctrl'],
+  ['alt_left', 'left_alt'], ['alt_right', 'right_alt'],
+  ['super_left', 'left_super'], ['super_right', 'right_super'],
+  ['win_left', 'left_win'], ['win_right', 'right_win'],
+  ['meta_left', 'left_meta'], ['meta_right', 'right_meta'],
+  ['command_left', 'left_command'], ['command_right', 'right_command'],
+  ['option_left', 'left_option'], ['option_right', 'right_option'],
+  ['control_left', 'left_control'], ['control_right', 'right_control'],
+  ['lshift', 'left_shift'], ['rshift', 'right_shift'],
+  ['lctrl', 'left_ctrl'], ['rctrl', 'right_ctrl'],
+  ['lalt', 'left_alt'], ['ralt', 'right_alt'],
+  ['lsuper', 'left_super'], ['rsuper', 'right_super'],
+  ['lwin', 'left_win'], ['rwin', 'right_win'],
+  ['alt_gr', 'altgr'], ['iso_level3_shift', 'altgr']])
+  KEY[a] = KEY[b];
+KEY.compose = 'Multi_key'; KEY.multi_key = 'Multi_key';
 KEY.zoom_in = 'XF86ZoomIn';
 KEY.zoom_out = 'XF86ZoomOut';
 KEY.zoom_reset = 'XF86ZoomReset';
@@ -392,7 +412,13 @@ function macDriver() {
         left_command: 'command down', right_command: 'command down',
         left_win: 'command down', right_win: 'command down',
         left_meta: 'command down', right_meta: 'command down',
-        left_control: 'control down', right_control: 'control down' };
+        left_control: 'control down', right_control: 'control down',
+        lshift: 'shift down', rshift: 'shift down', lctrl: 'control down',
+        rctrl: 'control down', lalt: 'option down', ralt: 'option down',
+        lsuper: 'command down', rsuper: 'command down', alt_gr: 'option down',
+        shift_left: 'shift down', shift_right: 'shift down',
+        ctrl_left: 'control down', ctrl_right: 'control down',
+        alt_left: 'option down', alt_right: 'option down' };
       const codes = { enter: 36, return: 36, tab: 48, escape: 53, esc: 53,
         backspace: 51, delete: 117, space: 49, up: 126, down: 125,
         left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121,
@@ -402,7 +428,8 @@ function macDriver() {
         grave: 50, backslash: 42, bracketleft: 33, bracketright: 30, plus: 24,
         del: 117, forwarddelete: 117, forward_delete: 117, pgdn: 121, pgup: 116,
         spacebar: 49, space_bar: 49, capslock: 57, caps_lock: 57,
-        printscreen: 105, print_screen: 105, numlock: 71, num_lock: 71,
+        printscreen: 105, print_screen: 105, prtsc: 105, caps: 57,
+        numlock: 71, num_lock: 71,
         insert: 114, ins: 114, numpad_decimal: 65, numpad_enter: 76,
         numpad_plus: 69, numpad_minus: 78, numpad_multiply: 67,
         numpad_divide: 75, kp_add: 69, kp_plus: 69, numpad_add: 69,
@@ -518,7 +545,10 @@ function windowsDriver() {
       if (raw === '+' || raw.endsWith('++')) names.push('plus');
       const mods = { ctrl: '^', control: '^', alt: '%', option: '%',
         opt: '%', shift: '+', left_ctrl: '^', right_ctrl: '^',
-        left_alt: '%', right_alt: '%', left_shift: '+', right_shift: '+' };
+        left_alt: '%', right_alt: '%', left_shift: '+', right_shift: '+',
+        lshift: '+', rshift: '+', lctrl: '^', rctrl: '^', lalt: '%',
+        ralt: '%', alt_gr: '%', shift_left: '+', shift_right: '+',
+        ctrl_left: '^', ctrl_right: '^', alt_left: '%', alt_right: '%' };
       const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}',
         escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}',
         delete: '{DELETE}', space: ' ', up: '{UP}', down: '{DOWN}',
@@ -528,7 +558,8 @@ function windowsDriver() {
         ins: '{INSERT}', insert: '{INSERT}', spacebar: ' ', space_bar: ' ',
         forward_delete: '{DELETE}', back_space: '{BACKSPACE}',
         capslock: '{CAPSLOCK}', caps_lock: '{CAPSLOCK}',
-        printscreen: '{PRTSC}', print_screen: '{PRTSC}',
+        printscreen: '{PRTSC}', print_screen: '{PRTSC}', prtsc: '{PRTSC}',
+        caps: '{CAPSLOCK}',
         numlock: '{NUMLOCK}', num_lock: '{NUMLOCK}',
         scrolllock: '{SCROLLLOCK}', pause: '{BREAK}', break: '{BREAK}',
         numpad_decimal: '.', numpad_enter: '{ENTER}', numpad_plus: '{+}',
