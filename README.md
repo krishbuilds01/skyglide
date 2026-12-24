@@ -19,9 +19,6 @@ API key.
 
 </div>
 
-## Type or speak
-
-![The Skyglide type box: type a task, or just talk](docs/type-or-speak.png)
 
 Two ways to give Skyglide a task, whichever suits the moment:
 
