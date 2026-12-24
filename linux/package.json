@@ -21,7 +21,8 @@
       "../shared/history.js",
       "../shared/schedule.js",
       "../shared/region.js",
-      "../shared/demo.js"
+      "../shared/demo.js",
+      "../shared/counter.js"
     ],
     "linux": {
       "category": "Utility",

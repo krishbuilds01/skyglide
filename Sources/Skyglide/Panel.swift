@@ -119,6 +119,7 @@ struct PanelView: View {
     @State private var cursorColor = Settings.cursorColor
     @State private var speedMode = Settings.speedMode
     @State private var wakeWord = Settings.wakeWord
+    @State private var shareStats = Counter.enabled
     @State private var update: String?
     @State private var showUpdate = false
     @State private var installing = false
@@ -210,6 +211,10 @@ struct PanelView: View {
                     divider
                     link("lock.shield.fill", "Permissions", "\(missingPermissions) missing", tint: .orange, warn: true, action: fixPermissions)
                 }
+                divider
+                row("chart.bar.fill", "Share anonymous usage stats", Counter.detail, tint: Brand.deep, on: shareStats) {
+                    Toggle("Share anonymous usage stats", isOn: $shareStats)
+                }
             }
             footer
         }
@@ -227,7 +232,7 @@ struct PanelView: View {
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
                 .mask(Rectangle().padding(-40).overlay(Self.shape.blendMode(.destinationOut)).compositingGroup())
         }
-        .task { update = await Update.newer(); if update != nil { showUpdate = true } }
+        .task { Counter.start(); update = await Update.newer(); if update != nil { showUpdate = true } }
         .alert("You're up to date", isPresented: $upToDate) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -251,6 +256,7 @@ struct PanelView: View {
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
         .onChange(of: cursorColor) { Settings.cursorColor = cursorColor; agent.cursorColorChanged() }
         .onChange(of: speedMode) { Settings.speedMode = speedMode }
+        .onChange(of: shareStats) { Counter.setEnabled(shareStats) }
         .onChange(of: wakeWord) {
             Settings.wakeWord = wakeWord
             if wakeWord, wakeDenied { Permissions.openSettings("Privacy_SpeechRecognition") }

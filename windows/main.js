@@ -17,6 +17,15 @@ try {
   demoMod = require('../shared/demo');
 } catch {}
 let pendingRegion = null;
+// Opt-in anonymous counter (shared/counter.js); guarded like the rest.
+let counter = null;
+try {
+  counter = require('../shared/counter').createCounter({
+    file: path.join(os.homedir(), '.skyglide-counter.json'),
+    platform: 'windows', arch: process.arch,
+    appVersion: app.getVersion(), osVersion: os.release(),
+  });
+} catch {}
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let panel, overlay, tray, bar, overlayTimer;
@@ -718,6 +727,17 @@ ipcMain.handle('key-set', (_, key) => {
   } catch { return false; }
 });
 
+// Anonymous counter toggle (shared/counter.js): off by default, ID created
+// only on turn-on and deleted on turn-off, ping at most once a day and only
+// when an endpoint is configured.
+ipcMain.handle('counter-get', () => !!(counter && counter.enabled()));
+ipcMain.handle('counter-set', (_, on) => {
+  if (!counter) return false;
+  const enabled = counter.setEnabled(!!on);
+  if (enabled) counter.maybePing().catch(() => {});
+  return enabled;
+});
+
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (panel && !panel.isDestroyed()) panel.show(); });
 process.on('uncaughtException', (e) => {
@@ -744,6 +764,10 @@ app.whenReady().then(() => {
   bar.on('close', (e) => { if (!app.quitting) { e.preventDefault(); bar.hide(); } });
   panel.show();
   panel.focus();
+  if (counter) { // daily ping if opted in; due-check inside, no-op otherwise
+    counter.maybePing().catch(() => {});
+    setInterval(() => counter.maybePing().catch(() => {}), 6 * 60 * 60 * 1000);
+  }
   try {
     tray = new Tray(path.join(__dirname, 'icon.png'));
     tray.setToolTip('Skyglide');

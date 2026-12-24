@@ -16,7 +16,8 @@
       "../shared/history.js",
       "../shared/schedule.js",
       "../shared/region.js",
-      "../shared/demo.js"
+      "../shared/demo.js",
+      "../shared/counter.js"
     ],
     "productName": "Skyglide",
     "win": {

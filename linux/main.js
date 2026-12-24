@@ -17,6 +17,15 @@ try {
   demoMod = require('../shared/demo');
 } catch {}
 let pendingRegion = null; // next observe() returns this zoomed crop
+// Opt-in anonymous counter (shared/counter.js); guarded like the rest.
+let counter = null;
+try {
+  counter = require('../shared/counter').createCounter({
+    file: path.join(require('os').homedir(), '.skyglide-counter.json'),
+    platform: 'linux', arch: process.arch,
+    appVersion: app.getVersion(), osVersion: require('os').release(),
+  });
+} catch {}
 
 let panel, overlay, tray, bar, overlayTimer, connected = false, speedSide = 1024;
 let controlCache = new Map(), lastThumb = null, omniFailedAt = 0;
@@ -530,6 +539,17 @@ ipcMain.handle('key-set', (_, key) => {
   } catch { return false; }
 });
 
+// Anonymous counter toggle (shared/counter.js): off by default, ID created
+// only on turn-on and deleted on turn-off, ping at most once a day and only
+// when an endpoint is configured.
+ipcMain.handle('counter-get', () => !!(counter && counter.enabled()));
+ipcMain.handle('counter-set', (_, on) => {
+  if (!counter) return false;
+  const enabled = counter.setEnabled(!!on);
+  if (enabled) counter.maybePing().catch(() => {});
+  return enabled;
+});
+
 // Wake word: no free on-device engine wired on Linux yet. The toggle stays
 // honest — turning it on reports unavailable instead of listening silently.
 ipcMain.on('wake', (_, on) => {
@@ -573,6 +593,10 @@ app.whenReady().then(() => {
   bar.on('close', (e) => { if (!app.quitting) { e.preventDefault(); bar.hide(); } });
   panel.show();
   panel.focus();
+  if (counter) { // daily ping if opted in; due-check inside, no-op otherwise
+    counter.maybePing().catch(() => {});
+    setInterval(() => counter.maybePing().catch(() => {}), 6 * 60 * 60 * 1000);
+  }
   try {
     tray = new Tray(path.join(__dirname, 'icon.png'));
     tray.setToolTip('Skyglide');
@@ -615,6 +639,13 @@ ipcMain.on('hide-bar', () => { if (bar && !bar.isDestroyed()) bar.hide(); });
 ipcMain.on('command', (_, text) => {
   if (bar && !bar.isDestroyed()) bar.hide();
   if (panel && !panel.isDestroyed()) panel.webContents.send('command', String(text));
+});
+ipcMain.on('panel-fit', (_, h) => {
+  if (!panel || panel.isDestroyed()) return;
+  const wa = screen.getPrimaryDisplay().workArea;
+  const height = Math.max(400, Math.min(Math.round(h) || 740, wa.height));
+  panel.setSize(340, height);
+  panel.setPosition(Math.max(wa.x, wa.x + wa.width - 360), Math.max(wa.y, wa.y + wa.height - height - 20));
 });
 ipcMain.on('speed', (_, mode) => {
   speedSide = mode === 'deliberate' ? 1280 : mode === 'fast' ? 896 : 1024;

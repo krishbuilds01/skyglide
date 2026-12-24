@@ -65,6 +65,15 @@ const mock = http.createServer((req, res) => {
   });
 });
 
+// Mock counter endpoint: records every ping the app sends.
+const counterPings = [];
+const counterMock = http.createServer((req, res) => {
+  let body = ''; req.on('data', (c) => body += c); req.on('end', () => {
+    counterPings.push({ url: req.url, headers: req.headers, body: JSON.parse(body || '{}') });
+    res.statusCode = 204; res.end();
+  });
+});
+
 // System Chrome if present, else a cached Chromium from Playwright/Puppeteer.
 function findChrome() {
   const sys = spawnSync('sh', ['-c',
@@ -112,12 +121,14 @@ async function main() {
     pathEnv = path.join(home, 'bin') + ':' + pathEnv;
   }
   console.log('info chrome: ' + (chrome ? chrome.bin : 'none found'));
+  await new Promise((r) => counterMock.listen(0, '127.0.0.1', r));
+  const counterUrl = 'http://127.0.0.1:' + counterMock.address().port + '/ping';
   const port = 19000 + process.pid % 900;
   const t0 = Date.now();
   const app = spawn(require('electron'), ['.', '--no-sandbox', '--disable-gpu',
     '--remote-debugging-port=' + port, '--user-data-dir=' + path.join(home, 'ud')],
     { cwd: __dirname, detached: true,
-      env: { ...process.env, DISPLAY: display, HOME: home, PATH: pathEnv }, stdio: 'ignore' });
+      env: { ...process.env, DISPLAY: display, HOME: home, PATH: pathEnv, SKYGLIDE_COUNTER_URL: counterUrl }, stdio: 'ignore' });
   const extraProcs = [];
   try {
     // Wait for the panel target, then talk CDP to it.
@@ -161,6 +172,94 @@ async function main() {
       await ev("document.getElementById('ver').textContent"));
     check('fresh key field is empty', await ev("document.getElementById('key').value") === '',
       JSON.stringify(await ev("document.getElementById('key').value")));
+
+    // Anonymous counter: off by default, exact detail text, no ping and no
+    // install ID until the user turns it on; ID deleted on turn-off.
+    const counterFile = path.join(home, '.skyglide-counter.json');
+    const counterState = () => JSON.parse(fs.readFileSync(counterFile, 'utf8'));
+    const waitPings = async (n) => {
+      for (let i = 0; i < 20 && counterPings.length < n; i++) await sleep(150);
+      return counterPings.length;
+    };
+    check('stats toggle off by default',
+      await ev("document.getElementById('stats').checked") === false);
+    check('stats detail says exactly what is sent',
+      (await ev("document.getElementById('stats').parentElement.parentElement.textContent"))
+        .includes('Share anonymous usage statsOnce a day: random install ID, platform, arch, ' +
+          'app version, OS version. Country from IP; IP not stored.'));
+    await sleep(600);
+    check('no ping while off, no ID created',
+      counterPings.length === 0 && !fs.existsSync(counterFile));
+    await ev("document.getElementById('stats').click()");
+    check('turning on pings once', await waitPings(1) === 1);
+    const ping1 = counterPings[0];
+    check('ping payload has exactly the five fields',
+      JSON.stringify(Object.keys(ping1.body)) ===
+        JSON.stringify(['install_id', 'platform', 'arch', 'app_version', 'os_version']) &&
+      ping1.body.platform === 'linux' && ping1.body.arch === process.arch &&
+      /^\d+\.\d+\.\d+$/.test(ping1.body.app_version) && !!ping1.body.os_version,
+      JSON.stringify(ping1.body));
+    check('ping ID matches state file (mode 600), plain UA',
+      ping1.body.install_id === counterState().install_id &&
+      (fs.statSync(counterFile).mode & 0o777) === 0o600 &&
+      ping1.headers['user-agent'] === 'Skyglide/' + ping1.body.app_version,
+      ping1.headers['user-agent']);
+    await ev("require('electron').ipcRenderer.invoke('counter-set',true)");
+    await sleep(600);
+    check('no second ping same day', counterPings.length === 1);
+    await ev("document.getElementById('stats').click()");
+    await sleep(300);
+    check('turning off deletes the ID',
+      counterState().install_id === null && counterState().last_ping === 0 &&
+      counterPings.length === 1);
+    await ev("document.getElementById('stats').click()");
+    check('turning back on is a fresh ID and pings', await waitPings(2) === 2 &&
+      counterPings[1].body.install_id !== ping1.body.install_id);
+    await ev("document.getElementById('stats').click()");
+    await sleep(300);
+    check('off again deletes the new ID', counterState().install_id === null);
+
+    // Endpoint unset (the shipped default): toggle on, still no ping.
+    {
+      const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-selftest-unset-'));
+      const env2 = { ...process.env, DISPLAY: display, HOME: home2, PATH: pathEnv };
+      delete env2.SKYGLIDE_COUNTER_URL;
+      const port2 = port + 1;
+      const app2 = spawn(require('electron'), ['.', '--no-sandbox', '--disable-gpu',
+        '--remote-debugging-port=' + port2, '--user-data-dir=' + path.join(home2, 'ud')],
+        { cwd: __dirname, detached: true, env: env2, stdio: 'ignore' });
+      try {
+        let page2 = null;
+        for (let i = 0; i < 60 && !page2; i++) {
+          await sleep(250);
+          try {
+            const list = await (await fetch('http://127.0.0.1:' + port2 + '/json/list')).json();
+            page2 = list.find((x) => x.url.includes('panel.html'));
+          } catch {}
+        }
+        check('unset-endpoint app launches', !!page2);
+        if (page2) {
+          const c2 = await cdpClient(page2.webSocketDebuggerUrl);
+          for (let i = 0; i < 25; i++) { // target can precede DOM
+            if (await c2.ev("!!document.getElementById('stats')")) break;
+            await sleep(200);
+          }
+          await c2.ev("document.getElementById('stats').click()");
+          await sleep(800);
+          const st2 = JSON.parse(fs.readFileSync(
+            path.join(home2, '.skyglide-counter.json'), 'utf8'));
+          check('no ping when endpoint unset', counterPings.length === 2 && !!st2.install_id);
+          await c2.ev("document.getElementById('stats').click()");
+          await sleep(300);
+          check('unset app: off deletes ID', JSON.parse(fs.readFileSync(
+            path.join(home2, '.skyglide-counter.json'), 'utf8')).install_id === null);
+          c2.ws.close();
+        }
+      } finally {
+        try { process.kill(-app2.pid, 'SIGKILL'); } catch { app2.kill('SIGKILL'); }
+        fs.rmSync(home2, { recursive: true, force: true });
+      }
+    }
     if (!chrome) { // browser tools must fail fast, not poll 10 s
       const t = Date.now();
       const r = await inv('browser_read', {});
@@ -492,7 +591,7 @@ async function main() {
     for (const p of extraProcs) try { p.kill('SIGKILL'); } catch {}
     spawnSync('pkill', ['-f', 'skyglide-chrome']);
     try { process.kill(-app.pid, 'SIGKILL'); } catch { app.kill('SIGKILL'); }
-    if (xvfb) xvfb.kill(); mock.close();
+    if (xvfb) xvfb.kill(); mock.close(); counterMock.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
   console.log('summary ' + checks + ' checks, ' + fails + ' failed, ' +

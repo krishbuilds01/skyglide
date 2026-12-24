@@ -59,6 +59,7 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 <div class="row"><span class="lab"><span class="ico" style="background:#7c6cff">➤</span><span>Cursor colour<small id="cursorName">White</small></span></span>
 <span id="swatches" style="display:flex;gap:7px"></span></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#04165c">⌨</span><span>Shortcut<small>Floating type box</small></span></span><b>Alt+Shift+Space</b></div>
+<div style="padding:9px 0"><div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><span>Share anonymous usage stats</span><input id="stats" type="checkbox"></div><small style="display:block;color:var(--sub);font-size:11px;margin-top:4px">Once a day: random install ID, platform, arch, app version, OS version. Country from IP; IP not stored.</small></div>
 <div class="row"><span class="lab"><span class="ico" style="background:#64748b">■</span><span>Stop</span></span><b>Esc / Disconnect</b></div></div>
 <div class="row"><button class="ghost" id="updates">Updates</button><span id="ver"></span>
 <button class="ghost" onclick="window.close()">Hide</button></div>
@@ -174,6 +175,10 @@ $('wake').onchange=()=>{localStorage.wake=$('wake').checked?'1':'0';ipcRenderer.
 ipcRenderer.on('wake',()=>{if(!connected)connect();});
 ipcRenderer.on('wake-unavailable',()=>{$('wake').checked=false;localStorage.wake='0';
  if(!connected)setStatus('Wake word unavailable here — use Connect');});
+
+// Anonymous counter: off by default, state+ID live in main (shared/counter.js).
+ipcRenderer.invoke('counter-get').then(on=>{$('stats').checked=!!on;}).catch(()=>{});
+$('stats').onchange=async()=>{$('stats').checked=await ipcRenderer.invoke('counter-set',$('stats').checked);};
 
 const TOOLS=[['click','Click at x,y (0-999)',['x','y']],
 ['click_named','Click a control from the controls list by its exact label',['label']],['double_click','Double click',['x','y']],
@@ -326,11 +331,14 @@ const {parseLocalReply}=require('./tools.js');
 $('provider').value=localStorage.provider||'gemini';
 $('localUrl').value=localStorage.localUrl||'http://127.0.0.1:11434';
 $('localModel').value=localStorage.localModel||'qwen2.5vl';
+// Panel height follows content (stats row + local fields); main clamps to screen.
+function fitPanel(){ipcRenderer.send('panel-fit',document.querySelector('.panel').offsetHeight+20);}
 function paintProvider(){
  const p=$('provider').value;
  localStorage.provider=p;
  $('localFields').style.display=p==='gemini'?'none':'block';
  $('brainName').textContent=p==='gemini'?'Voice':p==='local'?'Typed, offline':'Voice + typed local';
+ fitPanel();
 }
 $('provider').onchange=paintProvider;paintProvider();
 $('localUrl').onchange=()=>localStorage.localUrl=$('localUrl').value.trim();
@@ -414,4 +422,5 @@ ipcRenderer.on('command',(_,text)=>{
 function stopLocal(){localStop=true;localAbort?.abort();}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')stopLocal();});
 ipcRenderer.on('stop',stopLocal);
+fitPanel();
 </script></body></html>
