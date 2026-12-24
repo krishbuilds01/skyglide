@@ -17,14 +17,17 @@ struct Takeover {
     mutating func taskStarted(at now: Double) {
         guard now.isFinite else { return }
         offset = (0, 0)
-        countsFrom = now - lastMove < Self.pause ? now + Self.grace : now
+        // lastMove in the future is a clock reset, not a recent move.
+        let sinceMove = now - lastMove
+        countsFrom = sinceMove >= 0 && sinceMove < Self.pause ? now + Self.grace : now
     }
 
     /// True when this movement means the user wants the mouse.
     mutating func moved(x: Double, y: Double, at now: Double) -> Bool {
         // A NaN delta poisoned offset for the rest of the task.
         guard x.isFinite, y.isFinite, now.isFinite else { return false }
-        if now - lastMove > Self.pause { offset = (0, 0) }
+        // Clock reset (now < lastMove): start the movement over.
+        if now < lastMove || now - lastMove > Self.pause { offset = (0, 0) }
         lastMove = now
         guard now >= countsFrom else { return false }
         offset = (offset.x + x, offset.y + y)
@@ -61,8 +64,10 @@ struct Halt {
     private var calls: [String: Reason] = [:]
 
     mutating func stop(_ reason: Reason, calls ids: [String], at now: Double) {
+        // A NaN stop time stored as 0 let trailing transcript clear
+        // the halt at once; infinity only clears on real new speech.
         (self.reason, stoppedAt, userSpoke) =
-            (reason, now.isFinite ? now : 0, false)
+            (reason, now.isFinite ? now : .infinity, false)
         // Answered ids are removed; unanswered ones from long-dead
         // batches must not accumulate for the whole call.
         if calls.count > 256 { calls.removeAll() }
@@ -74,7 +79,7 @@ struct Halt {
 
     /// Words arrived. Only ones spoken after the stop are a new request.
     mutating func heardWords(at now: Double) {
-        if userSpoke || (now.isFinite
+        if userSpoke || (now.isFinite && now >= stoppedAt
             && now - stoppedAt > Self.transcriptDelay) { reason = nil }
     }
 

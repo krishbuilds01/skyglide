@@ -77,15 +77,17 @@ enum UIElements {
     /// Re-asking an app to build its tree on every read/focus was
     /// three AX round trips before any walking started. Once per app
     /// per 30 s is enough; a relaunched app gets a new pid anyway.
-    private static var enabledAt: [pid_t: Date] = [:]
+    private static var enabledAt: [pid_t: Double] = [:]
     private static let enabledLock = NSLock()
 
     static func enableTree(_ app: AXUIElement, pid: pid_t) {
         enabledLock.lock()
-        let fresh = enabledAt[pid].map { Date().timeIntervalSince($0) < 30 } ?? false
+        // Monotonic: a Date reset kept every tree "fresh" forever.
+        let now = ProcessInfo.processInfo.systemUptime
+        let fresh = enabledAt[pid].map { now - $0 >= 0 && now - $0 < 30 } ?? false
         if !fresh {
             if enabledAt.count > 64 { enabledAt.removeAll() }
-            enabledAt[pid] = Date()
+            enabledAt[pid] = now
         }
         enabledLock.unlock()
         guard !fresh else { return }
@@ -165,7 +167,11 @@ enum UIElements {
             // A cyclic/huge AX tree queued children without bound;
             // the deadline only checked every 32 nodes.
             if queue.count < 4000 {
-                queue += visibleChildren(of: element, node).map { ($0, area) }
+                // One node with 100k children blew past the cap in
+                // a single append.
+                let room = 4000 - queue.count
+                queue += visibleChildren(of: element, node).prefix(room)
+                    .map { ($0, area) }
             }
         }
         return found
@@ -259,7 +265,9 @@ enum UIElements {
     }
 
     static func minimizeWindows(pid: pid_t) {
-        for window: AXUIElement in attribute(kAXWindowsAttribute, of: application(pid)) ?? [] {
+        // Cap the AX round trips on a window-spamming app.
+        let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: application(pid)) ?? []
+        for window in windows.prefix(64) {
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
         }
     }
@@ -311,11 +319,17 @@ enum UIElements {
             func plain(_ s: String) -> String {
                 s.filter { !$0.isWhitespace }.lowercased()
             }
-            let wanted = plain(text)
+            let wanted = plain(String(text.prefix(4096)))
             // Whitespace-only text plain()s to "", and contains("")
             // is always true: verify passed on an empty field.
             guard !wanted.isEmpty else { return false }
-            return plain(value).contains(wanted)
+            // plain() copied a whole document to verify one typed
+            // line; typed text sits at the start or cursor (end).
+            // Head+tail only (bench/cont17-mac.js: 2.6x on 180k).
+            let capped = value.count > 65536
+                ? String(value.prefix(32768)) + String(value.suffix(32768))
+                : value
+            return plain(capped).contains(wanted)
         }
 
         init(_ element: AXUIElement) {
@@ -348,7 +362,11 @@ enum UIElements {
             // it whole to keep 80 characters.
             var texts = raw.compactMap { ($0 as? String).map { String($0.prefix(1000)) } }
             // Field contents can be private; only plain on-screen text is read back.
-            if role == "AXStaticText", let value { texts.insert(value, at: 0) }
+            // Cap like the others: trimming copied a whole document
+            // to keep an 80-char label.
+            if role == "AXStaticText", let value {
+                texts.insert(String(value.prefix(1000)), at: 0)
+            }
             if let text = texts.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 .first(where: { !$0.isEmpty }) {
                 // Newlines in a label forge extra element lines for the

@@ -2088,4 +2088,53 @@ import Testing
             String(repeating: "x", count: 50000)).count < 1000)
         #expect(Overlay.tail("hello world", limit: 99999) == "hello world")
     }
+
+    @Test func cont17ClockAndCapGuards() throws {
+        // Clean: trailing space after punctuation kept the period.
+        #expect(Instant.clean("Open Chrome. ") == "open chrome")
+        #expect(Instant.clean("open chrome .") == "open chrome")
+        // Future fire time (clock reset) must not dupe forever.
+        let future = ["cmd:hotkey:cmd+w": Date().addingTimeInterval(3600)]
+        #expect(!Instant.isDupe(ToolCall(id: "1", name: "hotkey",
+                                         args: ["keys": "cmd+w"]), fired: future))
+        // Halt: NaN stop time, trailing transcript cannot clear it.
+        var halt = Halt()
+        halt.stop(.escape, calls: ["a"], at: .nan)
+        halt.heardWords(at: 1_000_000)
+        #expect(halt.reason(for: "b") == .escape)
+        halt.userIsSpeaking()
+        halt.heardWords(at: 1_000_001)
+        #expect(halt.reason(for: "b") == nil)
+        #expect(halt.reason(for: "a") == .escape)
+        // Takeover: clock reset restarts the movement.
+        var take = Takeover()
+        take.taskStarted(at: 100)
+        #expect(!take.moved(x: 30, y: 0, at: 100.1))
+        #expect(!take.moved(x: 30, y: 0, at: 50)) // reset: not 60 total
+        // Settling: NaN/negative quiet and limit are clamped.
+        var settling = Settling(quiet: .nan, limit: -5, before: [0, 0])
+        #expect(settling.isDone([0, 0], at: 0))
+        var settling2 = Settling(quiet: -1, limit: 2, before: [0])
+        #expect(settling2.quiet == 0 && settling2.limit == 2)
+        // Screen geometry guards.
+        #expect(Screen.toScreen(x: 999, y: 999,
+                                in: CGRect(x: 10, y: 20, width: 0, height: 0))
+            == CGPoint(x: 10, y: 20))
+        let corner = Screen.avoidingHotCorner(
+            CGPoint(x: 1, y: 1),
+            in: CGRect(x: CGFloat.nan, y: 0, width: 800, height: 600))
+        #expect(corner == CGPoint(x: 1, y: 1))
+        // Keys: newline names parse, book-length input is capped.
+        #expect(try Keys.parse("page\ndown") == Keys.parse("pagedown"))
+        #expect(throws: ActionError.self) {
+            try Keys.parse(String(repeating: "a+", count: 500))
+        }
+        // Counter due/endpoint guards (no ping: endpoint unset).
+        #expect(Counter.isDue(lastPing: .nan))
+        #expect(Counter.isDue(lastPing: Date().timeIntervalSince1970 + 90000))
+        #expect(!Counter.isDue(lastPing: Date().timeIntervalSince1970))
+        #expect(Counter.validEndpoint("https://user:pw@example.com/x") == nil)
+        #expect(Counter.validEndpoint("http://[::1]:9999/x") != nil)
+        #expect(Counter.validEndpoint("http://evil.example/x") == nil)
+    }
 }

@@ -20,7 +20,7 @@ enum Desktop {
             guard bounds.origin.x.isFinite, bounds.origin.y.isFinite,
                   bounds.width.isFinite, bounds.height.isFinite,
                   bounds.width > 0, bounds.height > 0,
-                  alpha.isFinite, alpha <= 1
+                  alpha.isFinite, alpha >= 0, alpha <= 1
             else { return nil }
             return Window(number: number, layer: layer, pid: pid, bounds: bounds, alpha: alpha)
         }
@@ -36,7 +36,9 @@ enum Desktop {
               display.width > 0, display.height > 0,
               let finder = finder?.processIdentifier else { return false }
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
-        return list.contains { $0.pid == finder && $0.layer == iconLevel && $0.bounds.intersects(display) }
+        // An invisible (alpha 0) icon layer is not a showing desktop.
+        return list.contains { $0.pid == finder && $0.layer == iconLevel
+            && $0.alpha > 0.01 && $0.bounds.intersects(display) }
     }
 
     /// Apps with a window over this display, not counting slivers and invisible ones.

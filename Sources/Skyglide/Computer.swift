@@ -338,7 +338,7 @@ final class Computer {
         let combo = try Keys.parse(text)
         // "cmd+shift" alone presses nothing; key_down holds modifiers.
         guard combo.key != nil else {
-            throw ActionError("\"\(text)\" is only modifiers — add a key, or use key_down to hold them")
+            throw ActionError("\"\(text.prefix(80))\" is only modifiers — add a key, or use key_down to hold them")
         }
         let count = max(1, min(times, 50))
         for n in 0..<count {
@@ -511,12 +511,14 @@ final class Computer {
 
     func pressSystemKey(_ name: String, times: Int) async throws {
         // "volume up" / "Volume-Up" like Linux/Windows system_key.
-        var norm = name.lowercased()
+        var norm = String(name.prefix(80)).lowercased()
             .split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" })
             .joined(separator: "_")
         // "volumeup" / "vol up" / "play" like Linux/Windows system_key.
         norm = Self.systemKeyAliases[norm] ?? norm
-        guard let key = Self.systemKeys[norm] else { throw ActionError("Unknown key \"\(name)\"") }
+        guard let key = Self.systemKeys[norm] else {
+            throw ActionError("Unknown key \"\(name.prefix(80))\"")
+        }
         let count = max(1, min(times, 16))
         for n in 0..<count {
             try Task.checkCancellation()
@@ -603,7 +605,7 @@ final class Computer {
 
     func openApp(_ name: String) async throws -> String {
         guard let url = Self.match(name, in: cachedApps()) else {
-            throw ActionError("No app called \"\(name)\" is installed")
+            throw ActionError("No app called \"\(name.prefix(80))\" is installed")
         }
         // Already running: activating directly skips LaunchServices.
         if let running = NSWorkspace.shared.runningApplications
@@ -703,7 +705,9 @@ final class Computer {
     static func match(_ name: String, in apps: [(plain: String, url: URL)]) -> URL? {
         // ".app" only as a suffix: replacing it anywhere mangled names
         // that merely contain it.
-        let base = name.lowercased().hasSuffix(".app") ? String(name.dropLast(4)) : name
+        // A book-length name lowercased/filtered whole per open_app.
+        let capped = String(name.prefix(200))
+        let base = capped.lowercased().hasSuffix(".app") ? String(capped.dropLast(4)) : capped
         let wanted = plain(base)
         guard !wanted.isEmpty else { return nil }
         // Spoken/Windows names for Mac apps, and "code" is VS Code,

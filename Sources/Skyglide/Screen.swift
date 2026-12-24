@@ -116,11 +116,16 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
         for result in request.results ?? [] {
             if found.count >= 80 { break }
             guard let text = result.topCandidates(1).first?.string,
-                  !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+                  text.prefix(200).contains(where: { !$0.isWhitespace }) else { continue }
             let box = result.boundingBox // 0...1, from the bottom left
             guard box.midX.isFinite, box.midY.isFinite else { continue }
+            // Vision boxes can hang off the edge; unclamped centres
+            // became 1004s (or trapped Int on a wild value).
+            func axis(_ v: CGFloat) -> Int {
+                Int(min(Screen.normalizedMax, max(0, v * Screen.normalizedMax)).rounded())
+            }
             found.append(ScreenElement(role: "Text", label: String(text.prefix(60)),
-                                 x: Int((box.midX * Screen.normalizedMax).rounded()), y: Int(((1 - box.midY) * Screen.normalizedMax).rounded())))
+                                 x: axis(box.midX), y: axis(1 - box.midY)))
         }
         return found
     }
@@ -139,12 +144,15 @@ struct Settling {
     private var reacted = false
 
     init(quiet: Double, limit: Double, before: [UInt8]) {
-        (self.quiet, self.limit, self.before, last) = (quiet, limit, before, before)
+        // NaN quiet never settled; wild values clamped to sane waits.
+        self.quiet = quiet.isFinite ? min(max(quiet, 0), 10) : 0.12
+        self.limit = limit.isFinite ? min(max(limit, 0), 30) : 2
+        (self.before, last) = (before, before)
     }
 
     /// `time` counts from the end of the action.
     mutating func isDone(_ glimpse: [UInt8], at time: Double) -> Bool {
-        guard time.isFinite, limit.isFinite else { return true }
+        guard time.isFinite else { return true }
         if Frame.changed(glimpse, last) { (last, lastChange) = (glimpse, time) }
         // Once reacted, the before-scan can never change the answer;
         // most polls run in that state and paid both scans anyway.
@@ -162,10 +170,12 @@ enum Screen {
     /// Settle polls ask which display the pointer is on every 30 ms;
     /// the display list only changes on plug/unplug. 500 ms cache,
     /// keyed by nothing: a hot-plug is picked up on the next ask.
-    @MainActor private static var displayCache: (at: Date, ids: [CGDirectDisplayID])?
+    @MainActor private static var displayCache: (at: Double, ids: [CGDirectDisplayID])?
 
     @MainActor static func displays() -> [CGDirectDisplayID] {
-        if let displayCache, Date().timeIntervalSince(displayCache.at) < 0.5 {
+        // Monotonic clock: a Date reset made the cache fresh forever.
+        let now = ProcessInfo.processInfo.systemUptime
+        if let displayCache, now - displayCache.at < 0.5 {
             return displayCache.ids
         }
         var count: UInt32 = 0
@@ -173,7 +183,7 @@ enum Screen {
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
         let list = Array(ids.prefix(Int(count)))
-        displayCache = (Date(), list)
+        displayCache = (now, list)
         return list
     }
 
@@ -223,7 +233,8 @@ enum Screen {
         // capture; NaN trapped the Int conversion outright.
         func part(_ v: CGFloat?) -> String {
             guard let v, v.isFinite else { return "-1" }
-            return String(Int((v * 2).rounded()))
+            // A huge finite area trapped the Int conversion.
+            return String(Int(min(max((v * 2).rounded(), -2_000_000), 2_000_000)))
         }
         let key = "\(display)|\(part(area?.minX)),\(part(area?.minY)),\(part(area?.width))x\(part(area?.height))|\(part(maxSide.isFinite ? maxSide : nil))|\(showsCursor)"
         if let running = inFlight[key] { return try await running.value }
@@ -236,9 +247,18 @@ enum Screen {
     }
 
     @MainActor private static func takePicture(of display: CGDirectDisplayID, area: CGRect?, maxSide: CGFloat, showsCursor: Bool) async throws -> CGImage {
-        let bounds = CGDisplayBounds(display), area = area ?? bounds
+        let bounds = CGDisplayBounds(display)
+        // NaN/zero/off-display area trapped Int(width * scale) or
+        // asked ScreenCaptureKit for an empty picture.
+        let area = (area ?? bounds).intersection(bounds)
+        guard area.width > 0, area.height > 0,
+              area.minX.isFinite, area.minY.isFinite else {
+            throw ActionError("No display to capture")
+        }
         func take(_ filter: SCContentFilter) async throws -> CGImage {
-            let scale = min(CGFloat(filter.pointPixelScale), maxSide / max(area.width, area.height))
+            let wanted = maxSide.isFinite && maxSide > 0
+                ? maxSide / max(area.width, area.height) : CGFloat(filter.pointPixelScale)
+            let scale = min(CGFloat(filter.pointPixelScale), wanted)
             let config = SCStreamConfiguration()
             config.sourceRect = area.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
             config.width = max(1, Int(area.width * scale))
@@ -262,6 +282,12 @@ enum Screen {
         // NaN slipped through min/max into a NaN click point.
         let nx = x.isFinite ? min(max(CGFloat(x), 0), normalizedMax) / normalizedMax : 0.5
         let ny = y.isFinite ? min(max(CGFloat(y), 0), normalizedMax) / normalizedMax : 0.5
+        // Degenerate bounds mapped clicks outside the display.
+        guard bounds.minX.isFinite, bounds.minY.isFinite,
+              bounds.width > 1, bounds.height > 1 else {
+            return CGPoint(x: bounds.minX.isFinite ? bounds.minX : 0,
+                           y: bounds.minY.isFinite ? bounds.minY : 0)
+        }
         return CGPoint(x: bounds.minX + (nx * (bounds.width - 1)).rounded(),
                        y: bounds.minY + (ny * (bounds.height - 1)).rounded())
     }
@@ -270,6 +296,7 @@ enum Screen {
     /// A few points further in is still on anything that sits there.
     static func avoidingHotCorner(_ point: CGPoint, in bounds: CGRect) -> CGPoint {
         guard point.x.isFinite, point.y.isFinite,
+              bounds.minX.isFinite, bounds.minY.isFinite,
               bounds.width > 12, bounds.height > 12 else { return point }
         let margin: CGFloat = 5
         let inner = bounds.insetBy(dx: margin, dy: margin)

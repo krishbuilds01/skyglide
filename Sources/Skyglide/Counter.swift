@@ -18,6 +18,7 @@ enum Counter {
 
     private static let defaults = UserDefaults.standard
     private static var started = false
+    private static var pinging = false
     private static var timer: Timer?
 
     static var enabled: Bool { defaults.bool(forKey: "shareAnonymousStats") }
@@ -68,19 +69,36 @@ enum Counter {
     }
 
     static func isDue(lastPing: Double, now: Date = Date()) -> Bool {
-        now.timeIntervalSince1970 - lastPing >= 24 * 60 * 60
+        // NaN or far-future last-ping (clock set ahead, then fixed)
+        // meant never due again.
+        guard lastPing.isFinite else { return true }
+        let age = now.timeIntervalSince1970 - lastPing
+        return age >= 24 * 60 * 60 || age < -24 * 60 * 60
     }
 
     /// https only, so the ID never travels in clear text. Plain http is
     /// allowed for a loopback mock in tests and nowhere else.
     static func validEndpoint(_ raw: String) -> URL? {
-        guard let url = URL(string: raw), let host = url.host else { return nil }
+        guard raw.count <= 2048, let url = URL(string: raw),
+              let host = url.host, url.user == nil, url.password == nil
+        else { return nil }
         if url.scheme == "https" { return url }
-        if url.scheme == "http", host == "127.0.0.1" || host == "localhost" { return url }
+        if url.scheme == "http",
+           host == "127.0.0.1" || host == "localhost" || host == "::1" { return url }
         return nil
     }
 
     static func maybePing() async {
+        // Launch check + toggle-on raced: both pinged the same day.
+        guard !pinging else { return }
+        pinging = true
+        defer { pinging = false }
+        // A corrupt/tampered stored ID went on the wire whole; only
+        // the UUID we minted may ever be sent.
+        if enabled, let stored = defaults.string(forKey: "counterInstallID"),
+           UUID(uuidString: stored) == nil {
+            defaults.set(UUID().uuidString.lowercased(), forKey: "counterInstallID")
+        }
         guard enabled, let installID = defaults.string(forKey: "counterInstallID"),
               let url = validEndpoint(
                 ProcessInfo.processInfo.environment["SKYGLIDE_COUNTER_URL"] ?? endpoint),
@@ -94,9 +112,12 @@ enum Counter {
         request.setValue("Skyglide/\(Update.current)", forHTTPHeaderField: "User-Agent")
         request.httpBody = try? JSONSerialization.data(
             withJSONObject: payload(installID: installID), options: [.sortedKeys])
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+        // Status only: data(for:) downloaded whatever body the
+        // endpoint chose to send, unbounded.
+        guard let (bytes, response) = try? await URLSession.shared.bytes(for: request),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
         else { return } // last-ping only moves on success; retry next check
+        _ = bytes
         defaults.set(Date().timeIntervalSince1970, forKey: "counterLastPing")
     }
 }

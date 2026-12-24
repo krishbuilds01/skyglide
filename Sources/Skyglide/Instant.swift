@@ -422,8 +422,11 @@ enum Instant {
         var s = text.lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'")
             .replacingOccurrences(of: "\u{2018}", with: "'")
-        while let last = s.last, ".!?,;:".contains(last) { s.removeLast() }
-        return s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        // "open chrome. " kept its period (space came last), and
+        // "open chrome ." too: collapse first, then strip.
+        var out = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        while let last = out.last, ".!?,;:".contains(last) { out.removeLast() }
+        return out
     }
 
     private static func isAlreadyClean(_ text: String) -> Bool {
@@ -751,7 +754,9 @@ enum Instant {
         let callHost = host(of: url)
         let callPath = path(of: url)
         let callQuery = queryValue(of: url)
-        for (key, at) in fired where now.timeIntervalSince(at) <= 20 {
+        // Future fire times (clock reset) duped the call forever.
+        for (key, at) in fired
+        where now.timeIntervalSince(at) >= 0 && now.timeIntervalSince(at) <= 20 {
             // Reversible command fired instantly; the model repeating the
             // same tool+arg (hotkey cmd+w, scroll down, go_back) is a dupe.
             if key.hasPrefix("cmd:") {

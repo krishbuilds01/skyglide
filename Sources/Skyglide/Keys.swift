@@ -119,7 +119,9 @@ enum Keys {
             "dot": ".", "fullstop": ".", "hyphen": "-", "dash": "-"]
 
     /// Parses "cmd+shift+t", "enter" or "cmd++".
-    static func parse(_ text: String) throws -> Combo {
+    static func parse(_ rawText: String) throws -> Combo {
+        // A pasted book lowercased/split whole to throw Unknown key.
+        let text = String(rawText.prefix(200))
         // One pass: split, strip, symbol-name and shifted-symbol
         // expansion used to build three intermediate arrays.
         // A lone capital is shift+letter ("A" typed "a" before);
@@ -132,10 +134,12 @@ enum Keys {
         var names: [String] = []
         for raw in text.lowercased()
             .split(separator: "+", omittingEmptySubsequences: true) {
+            // One strip pass (was three replacingOccurrences copies
+            // per name, bench/cont17-mac.js); newlines strip too, so
+            // "page\ndown" parses like "page down".
             var name = raw.count == 1 ? String(raw)
-                : raw.replacingOccurrences(of: " ", with: "")
-                    .replacingOccurrences(of: "\t", with: "")
-                    .replacingOccurrences(of: "_", with: "")
+                : String(raw.filter { $0 != " " && $0 != "\t" && $0 != "_"
+                    && $0 != "\n" && $0 != "\r" })
             name = symbolNames[name] ?? name
             // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1):
             // they used to throw Unknown key while "+" expanded.
