@@ -37,8 +37,25 @@ enum Routines {
     /// lowercased — a newline in the name forged list rows, and undo/
     /// schedule lookups with a different shape silently missed the routine.
     static func key(_ name: String) -> String {
-        String(name.prefix(500).split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ").prefix(80)).lowercased()
+        // One pass to 80 chars: prefix(500) first lost the name
+        // behind 500 spaces, and "morning" + a whitespace flood +
+        // "setup" keyed as plain "morning", colliding with it.
+        var out = "", space = true, scanned = 0, length = 0
+        for character in name {
+            scanned += 1
+            if scanned > 100_000, out.isEmpty { break }
+            if character.isWhitespace {
+                if !space { out += " "; space = true; length += 1 }
+            } else {
+                out.append(character)
+                space = false
+                length += 1
+                if length >= 80 { break }
+            }
+        }
+        if out.hasSuffix(" ") { out.removeLast() }
+        // Lowercase whole, not per character: final sigma.
+        return String(out.lowercased().prefix(80))
     }
     private static func write(_ all: [String: String]) {
         cached = nil
@@ -80,7 +97,7 @@ enum Routines {
         // Pairs split on ", name=" only: a value holding a comma
         // ("subject=Hi, there") used to truncate at the comma.
         var values: [String: String] = [:]
-        let raw = String((params ?? "").prefix(4000))
+        let raw = Settings.trimmed(params ?? "", cap: 4000)
         var pairStart = raw.startIndex
         var scan = raw.startIndex
         func takePair(_ slice: Substring) {
@@ -120,8 +137,11 @@ enum Routines {
         while let open = rest.range(of: "{{"),
               let close = rest.range(of: "}}", range: open.upperBound..<rest.endIndex) {
             out += rest[..<open.lowerBound]
-            let name = rest[open.upperBound..<close.lowerBound]
-                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            // Capped like the values side (80): a longer
+            // placeholder name could never match its value.
+            let name = String(rest[open.upperBound..<close.lowerBound]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased().prefix(80))
             if let value = values[name] {
                 out += value
             } else {
@@ -168,6 +188,9 @@ enum Routines {
         let stopwords: Set<String> = ["the", "a", "an", "my", "that",
             "this", "it", "i", "you", "me", "please", "routine",
             "routines", "do", "run", "start"]
+        // Capped: a model-supplied book was lowercased and split
+        // whole, and each routine embedded whole (4k) per query.
+        let query = Settings.trimmed(query, cap: 500)
         let queryWords = Set(query.lowercased()
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)).subtracting(stopwords)
@@ -195,7 +218,7 @@ enum Routines {
                for: String(query.prefix(500))) {
             let queryNorm = sqrt(queryVector.map { $0 * $0 }.reduce(0, +))
             scored = scored.map { key, value, wordScore in
-                guard let vector = embedding.vector(for: key + ". " + value) else { return (key, value, wordScore) }
+                guard let vector = embedding.vector(for: String((key + ". " + value).prefix(500))) else { return (key, value, wordScore) }
                 var dot = 0.0, norm = 0.0
                 for (a, b) in zip(queryVector, vector) { dot += a * b; norm += b * b }
                 let denom = queryNorm * sqrt(norm)

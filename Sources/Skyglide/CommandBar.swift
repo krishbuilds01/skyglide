@@ -161,7 +161,11 @@ struct CommandBarView: View {
             .onChange(of: text) {
                 // A pasted book sat in state and trimmed per render;
                 // send() already caps at 4000.
-                if text.utf8.count > 4000 { text = String(text.prefix(4000)) }
+                if text.utf8.count > 4000 {
+                    // Cap after leading spaces, or the command
+                    // behind a pasted indent truncated away.
+                    text = Settings.trimmed(text, cap: 4000)
+                }
             }
             .onExitCommand(perform: close)
             .onAppear { focused = true }

@@ -396,7 +396,10 @@ final class LiveClient: NSObject {
     /// Pasted from a terminal/.env: quotes, backticks and a
     /// GEMINI_API_KEY= / GOOGLE_API_KEY= prefix are not the key.
     static func cleanedKey(_ key: String) -> String {
-        var clean = String(key.prefix(4096)).filter { !$0.isWhitespace }
+        // Cap after leading whitespace: a key pasted behind
+        // 4096 spaces cleaned to nothing and read as no key.
+        var clean = Settings.trimmed(key, cap: 4096)
+            .filter { !$0.isWhitespace }
         for prefix in ["EXPORTGEMINI_API_KEY=", "EXPORTGOOGLE_API_KEY=", "GEMINI_API_KEY=", "GOOGLE_API_KEY=", "API_KEY="]
         where clean.uppercased().hasPrefix(prefix) {
             clean = String(clean.dropFirst(prefix.count))

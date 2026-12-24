@@ -58,13 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for entry in Schedules.due() {
                     // Routine deleted after scheduling: an empty
                     // instruction made the model improvise a task.
-                    guard let steps = Routines.peek(entry.name),
-                          !steps.trimmingCharacters(in: .whitespaces).isEmpty
-                    else { continue }
+                    // Newlines count as empty, and cap after
+                    // leading whitespace: a hand-edited routine
+                    // of blank lines submitted an empty task.
+                    let steps = Settings.trimmed(
+                        Routines.peek(entry.name) ?? "", cap: 4000)
+                    guard !steps.isEmpty else { continue }
                     if !self.agent.isOnCall, Settings.brain == .gemini { self.agent.start() }
                     self.agent.submit(
                         "Run my saved routine \"\(entry.name)\" now: "
-                        + String(steps.prefix(4000)))
+                        + steps)
                 }
             }
         }

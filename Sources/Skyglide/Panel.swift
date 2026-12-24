@@ -306,13 +306,15 @@ struct PanelView: View {
         .onChange(of: brain) { Settings.brain = brain }
         .onChange(of: localURL) {
             if localURL.count > 300 {
-                localURL = String(localURL.prefix(300))
+                // Cap after leading spaces: a pasted endpoint
+                // behind them truncated to spaces and saved empty.
+                localURL = Settings.trimmed(localURL, cap: 300)
             }
             Settings.localURL = localURL
         }
         .onChange(of: localModel) {
             if localModel.count > 120 {
-                localModel = String(localModel.prefix(120))
+                localModel = Settings.trimmed(localModel, cap: 120)
             }
             Settings.localModel = localModel
         }
@@ -375,12 +377,20 @@ struct PanelView: View {
         }
     }
 
-    private static let functionKeyCodes: Set<UInt16> = [
+    // F1-F20: extended keyboards report F13-F20, which were
+    // rejected bare and unnamed ("key105").
+    static let functionKeyCodes: Set<UInt16> = [
         122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
+        105, 107, 113, 106, 64, 79, 80, 90,
     ]
 
     /// Arrows and F-keys report private-use characters; name them.
-    private static func keyName(_ event: NSEvent) -> String {
+    static func keyName(_ event: NSEvent) -> String {
+        keyLabel(code: event.keyCode,
+                 characters: event.charactersIgnoringModifiers)
+    }
+
+    static func keyLabel(code: UInt16, characters: String?) -> String {
         let named: [UInt16: String] = [
             36: "return", 48: "tab", 49: "space", 51: "delete",
             76: "enter", 115: "home", 116: "pageup", 117: "forwarddelete",
@@ -388,12 +398,16 @@ struct PanelView: View {
             125: "down", 126: "up",
             122: "f1", 120: "f2", 99: "f3", 118: "f4", 96: "f5",
             97: "f6", 98: "f7", 100: "f8", 101: "f9", 109: "f10",
-            103: "f11", 111: "f12",
+            103: "f11", 111: "f12", 105: "f13", 107: "f14",
+            113: "f15", 106: "f16", 64: "f17", 79: "f18",
+            80: "f19", 90: "f20",
         ]
-        if let name = named[event.keyCode] { return name }
-        let key = (event.charactersIgnoringModifiers ?? "?").lowercased()
+        if let name = named[code] { return name }
+        // One key, one short label: a multi-character report
+        // forged extra words into the saved shortcut label.
+        let key = String((characters ?? "?").lowercased().prefix(2))
         return key.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value < 0xE000 }
-            && !key.isEmpty ? key : "key\(event.keyCode)"
+            && !key.isEmpty ? key : "key\(code)"
     }
 
     private var header: some View {

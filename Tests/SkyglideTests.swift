@@ -2825,3 +2825,77 @@ import Testing
         #expect(lines.count == 1)
     }
 }
+
+@Suite struct Cont28Tests {
+    @Test func confirmEmojiNoDuplicate() {
+        // 600 emoji: 2400 utf8 bytes, 600 graphemes. Head+tail
+        // overlapped and the confirm text duplicated itself.
+        let emoji = String(repeating: "😀", count: 600)
+        #expect(Overlay.confirmMessage(emoji) == emoji)
+        // ZWJ family emoji: ~18 utf8 bytes per grapheme.
+        let family = String(repeating: "👨‍👩‍👧", count: 600)
+        #expect(Overlay.confirmMessage(family) == family)
+        let flooded = String(repeating: " ", count: 5000)
+            + "delete Sam"
+        let shown = Overlay.confirmMessage(flooded)
+        #expect(shown.hasPrefix("… "))
+        #expect(shown.hasSuffix("delete Sam"))
+    }
+
+    @Test func captionWriteHighlightCaps() {
+        // Trailing flood hid the caption; leading floods hid the
+        // board, its colour and the highlight label.
+        #expect(Overlay.captionText(
+            "Done" + String(repeating: " ", count: 2000)) == "Done")
+        #expect(Overlay.captionText("   ").isEmpty)
+        #expect(Overlay.writeText(
+            String(repeating: " ", count: 2000) + "Board") == "Board")
+        #expect(Overlay.writeToken(
+            String(repeating: " ", count: 20) + "Mint ") == "mint")
+        #expect(Overlay.highlightLabel(
+            String(repeating: " ", count: 100) + "Save\nnow")
+            == "Save now")
+        #expect(Overlay.highlightLabel(nil) == nil)
+    }
+
+    @Test func tailNewlineBoundaryAndReadingFlood() {
+        let text = String(repeating: "a", count: 5) + "\n"
+            + String(repeating: "b", count: 9)
+        #expect(Overlay.tail(text, limit: 10)
+            == "…" + String(repeating: "b", count: 9))
+        #expect(Overlay.readingSeconds(
+            String(repeating: " ", count: 100_000)) == 2.5)
+    }
+
+    @Test func routineKeyAndExpandFloods() {
+        #expect(Routines.key(
+            String(repeating: " ", count: 600) + "Morning Setup")
+            == "morning setup")
+        // Internal flood keyed as plain "morning" and collided.
+        #expect(Routines.key("morning"
+            + String(repeating: " ", count: 1000) + "setup")
+            == "morning setup")
+        #expect(Routines.expand("Hi {{name}}", params:
+            String(repeating: " ", count: 4000) + "name=Jo")
+            == "Hi Jo")
+        let longName = String(repeating: "n", count: 90)
+        #expect(Routines.expand("Hi {{\(longName)}}",
+                                params: "\(longName)=Jo") == "Hi Jo")
+    }
+
+    @Test func keyPasteAndFunctionKeys() {
+        #expect(LiveClient.cleanedKey(
+            String(repeating: " ", count: 5000) + "AIzaTest")
+            == "AIzaTest")
+        #expect(PanelView.keyLabel(code: 105, characters: "\u{F708}")
+            == "f13")
+        #expect(PanelView.keyLabel(code: 90, characters: nil)
+            == "f20")
+        #expect(PanelView.functionKeyCodes.contains(105))
+        #expect(PanelView.functionKeyCodes.contains(90))
+        #expect(PanelView.keyLabel(code: 0, characters: "abcd")
+            == "ab")
+        #expect(PanelView.keyLabel(code: 0, characters: "")
+            == "key0")
+    }
+}

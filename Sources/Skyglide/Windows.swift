@@ -145,8 +145,12 @@ struct APIKeyView: View {
                         Button("Paste") {
                             // Cap the paste: a copied book landed in
                             // state whole and re-rendered per keystroke.
-                            key = String((NSPasteboard.general
-                                .string(forType: .string) ?? "").prefix(512))
+                            // Cap after leading whitespace: a key
+                            // pasted behind spaces truncated away.
+                            key = Settings.trimmed(
+                                NSPasteboard.general
+                                    .string(forType: .string) ?? "",
+                                cap: 512)
                         }
                             .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.accentColor)
                     }

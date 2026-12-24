@@ -164,8 +164,12 @@ final class Overlay {
         // streamed token, though 29 units already hit the 11 s cap
         // (bench/cont13-mac.js). No-space scripts (CJK) counted as one
         // word: characters stand in at ~6 per word.
-        var words = 0, chars = 0, inWord = false
+        var words = 0, chars = 0, inWord = false, scanned = 0
         for character in text {
+            // Bounded scan: a whitespace flood never reached the
+            // word/char caps and was walked whole per token.
+            scanned += 1
+            if scanned > 20_000 { break }
             // Whitespace is not reading: 174 spaces held a caption
             // for the full 11 s cap.
             if character.isWhitespace { inWord = false; continue }
@@ -185,11 +189,22 @@ final class Overlay {
         // to keep 880 chars was waste; short ones pass through.
         // utf8.count is stored; message.count walked graphemes of
         // a huge message to decide it was huge (bench/cont16-mac.js).
-        if message.utf8.count > 2000 {
+        // 4400, not 2000: 600 emoji are 2400 utf8 bytes but only
+        // 600 graphemes, so head 700 + tail 400 overlapped and the
+        // confirm text duplicated itself with an ellipsis between.
+        // ZWJ/combining graphemes break byte math entirely, so
+        // the long path also needs >1100 graphemes (bounded
+        // probe), guaranteeing head and tail never overlap.
+        if message.utf8.count > 4400,
+           message.prefix(1101).count > 1100 {
             let head = String(message.prefix(700))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let tail = String(message.suffix(400))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            // A whitespace flood at one end: keep the elision
+            // marker, drop the stray leading space before it.
+            if head.isEmpty { return "… " + String(tail.suffix(280)) }
+            if tail.isEmpty { return String(head.prefix(600)) + " …" }
             return String(head.prefix(600)) + " … " + String(tail.suffix(280))
         }
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -197,13 +212,50 @@ final class Overlay {
         return String(trimmed.prefix(600)) + " … " + String(trimmed.suffix(280))
     }
 
+    /// Caption text, capped from the end: suffix(1200) first meant
+    /// a reply ending in a whitespace flood showed no caption at
+    /// all, though the words were right before the flood.
+    static func captionText(_ text: String) -> String {
+        // Fast path: the usual suffix already has words.
+        let tail = String(text.suffix(1200))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty || text.utf8.count <= 1200 { return tail }
+        var end = text.endIndex, scanned = 0
+        while end > text.startIndex, scanned < 50_000 {
+            let before = text.index(before: end)
+            guard text[before].isWhitespace else { break }
+            end = before
+            scanned += 1
+        }
+        return String(text[..<end].suffix(1200))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Canvas text/colour/size, cap after leading whitespace:
+    /// prefix-first lost the board (and its colour) behind spaces.
+    static func writeText(_ text: String) -> String {
+        String(Settings.trimmed(text, cap: 2000).prefix(600))
+    }
+
+    static func writeToken(_ token: String) -> String {
+        Settings.trimmed(token, cap: 16).lowercased()
+    }
+
+    /// Highlight pill label, flattened and capped after leading
+    /// whitespace: 80 spaces then "Save" read as no label.
+    static func highlightLabel(_ label: String?) -> String? {
+        label.map {
+            String(Settings.trimmed($0, cap: 2000)
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ").prefix(80))
+        }
+    }
+
     // MARK: Caption
 
     func showCaption(_ text: String, for seconds: Double? = nil) {
         hideCaptionTask?.cancel()
-        // Cap before trim: a streamed book was trimmed whole per token.
-        let trimmed = String(text.suffix(1200))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.captionText(text)
         guard !trimmed.isEmpty else { return }
         startFollowing()
         let tail = Self.tail(trimmed)
@@ -281,7 +333,9 @@ final class Overlay {
         let end = text[start...]
         // Word-boundary trim only when the boundary is early: a
         // first space near the end threw away most of the tail.
-        if let space = end.firstIndex(of: " "),
+        // Any whitespace is a boundary, not just " ": a tail cut
+        // at a newline kept a partial first line.
+        if let space = end.firstIndex(where: { $0.isWhitespace }),
            end.distance(from: end.startIndex, to: space) <= limit / 2 {
             return "…" + String(end[end.index(after: space)...])
         }
@@ -302,10 +356,7 @@ final class Overlay {
             width: min(rect.width, 4000), height: min(rect.height, 4000))
         let frame = Screen.toAppKit(clamped.insetBy(dx: -HighlightView.margin, dy: -HighlightView.margin))
         // Flattened: a newline in the label broke the pill layout.
-        let label = label.map {
-            String($0.prefix(80)).split(whereSeparator: { $0.isWhitespace })
-                .joined(separator: " ")
-        }
+        let label = Self.highlightLabel(label)
         let panel = Self.panel(HighlightView(label: label), size: frame.size)
         panel.setFrameOrigin(frame.origin)
         panel.alphaValue = 0
@@ -314,7 +365,7 @@ final class Overlay {
         highlightPanels.append(panel)
         if highlightPanels.count > 8 { highlightPanels.removeFirst().orderOut(nil) }
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64((label.map(Self.readingSeconds) ?? 5) * 1e9))
+            try? await Task.sleep(nanoseconds: UInt64((label.map { Self.readingSeconds($0) } ?? 5) * 1e9))
             guard !Task.isCancelled, let self else { return }
             Self.fade(panel, to: 0) { panel.orderOut(nil) }
             self.highlightPanels.removeAll { $0 === panel }
@@ -325,16 +376,13 @@ final class Overlay {
     /// of the cursor, many at once. `point` is global top-left. Each board
     /// fades on its own; clicks pass through.
     func write(_ text: String, at point: CGPoint, color: String = "black", size sizeName: String = "normal", seconds: Double = 0) {
-        // Cap before trim, and normalize colour/size once: the view
-        // lowercased both on every render.
-        let text = String(String(text.prefix(2000))
-            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+        // Normalize colour/size once: the view lowercased both on
+        // every render. Cap after leading whitespace (writeText).
+        let text = Self.writeText(text)
         guard !text.isEmpty, point.x.isFinite, point.y.isFinite else { return }
         // " mint " / " large" missed every switch case untrimmed.
-        let color = String(color.prefix(16))
-            .trimmingCharacters(in: .whitespaces).lowercased()
-        let sizeName = String(sizeName.prefix(16))
-            .trimmingCharacters(in: .whitespaces).lowercased()
+        let color = Self.writeToken(color)
+        let sizeName = Self.writeToken(sizeName)
         let view = WriteView(text: text, color: color, sizeName: sizeName)
         var size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)
