@@ -120,19 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                    below: button)
     }
 
-    /// The pointer with a small wake behind it, as a template so macOS tints it.
+    /// Just the logo cursor in the menu bar, as a template so macOS tints it.
     static func menuBarIcon() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.addPath(PointerShape().path(in: CGRect(x: 2, y: 2, width: 11, height: 11)).cgPath)
+            context.addPath(PointerShape().path(in: CGRect(x: 2.5, y: 1.5, width: 13, height: 15)).cgPath)
             context.fillPath()
-            context.setLineCap(.round)
-            context.setLineWidth(1.5)
-            for (from, to) in [(CGPoint(x: 11.2, y: 11.2), CGPoint(x: 15.6, y: 15.6)), (CGPoint(x: 14.2, y: 9.6), CGPoint(x: 16, y: 11.4)), (CGPoint(x: 9.6, y: 14.2), CGPoint(x: 11.4, y: 16))] {
-                context.move(to: from)
-                context.addLine(to: to)
-            }
-            context.strokePath()
             return true
         }
         image.isTemplate = true
