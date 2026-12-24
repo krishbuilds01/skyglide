@@ -34,7 +34,7 @@ API key.
 OpenAI's Skydive is locked behind ChatGPT Pro (from $100/month) with a few
 hours a week. Skyglide gives you the same idea — a voice agent that drives
 your real computer — **completely free**, on more hardware, with features
-neither Skydive nor the other open-source clone has:
+Skydive does not have:
 
 - 🆓 **Actually $0** — runs on the Gemini Live free tier. No plan, no card,
   no per-task model bill
@@ -85,37 +85,39 @@ neither Skydive nor the other open-source clone has:
 - Free-quota meter (blue / yellow / red), one-tap updates on Mac
 - Key in macOS Keychain, no server in between, **no telemetry**
 
-## Skyglide vs Skydive vs Freefall
+## Skyglide vs Skydive
 
-Honest table. Skydive is faster — it streams live video to a frontier
-model. Skyglide wins on price, hardware, hands-free and features.
-Freefall is a good any-model agent, but you pay for your model, hold a key
-to talk, and Intel/32-bit users are left out.
+**Skydive wins the speed. Skyglide wins the features. Here's why.**
 
-| | **Skyglide** | OpenAI Skydive | Freefall |
-|---|---|---|---|
-| Price | **$0, free tier, no card** | ChatGPT Pro from $100/mo | Free app, **you pay model usage** |
-| Weekly limit | Google free limits only | ~5 hrs/week on Pro 100 | Your API budget |
-| Wake word | ✅ "Hey Skyglide", hands-free | ❌ | ❌ hold Ctrl+Space |
-| Mac | ✅ Apple Silicon **+ Intel**, macOS 14+ | macOS 26+, paid plan | Apple Silicon only |
-| Windows | ✅ **64-bit + 32-bit** | ✅ paid plan | Preview, 64-bit |
-| Linux | ❌ | ❌ | ✅ preview |
-| Voice replies + screen text toggles | ✅ independent | Screen text mainly | ❌ |
-| Canvas annotations, colours | ✅ many at once | ✅ | Guide arrows |
-| Guide / teach mode | ✅ | ✅ | ✅ |
-| Hard approve gate (in code) | ✅ | Timed review pause | Safety gate |
-| Split-screen tiling | ✅ quadrants/halves | ❌ | ❌ |
-| Routines / memory | ✅ by meaning | ❌ | ❌ |
-| Quota meter | ✅ blue/yellow/red | Usage meter | ❌ |
-| Voice preview, cursor colours | ✅ | Pointer styles | ❌ |
-| Browser DOM control | ✅ CDP | ❌ vision only | ❌ |
-| Speed | Fast batches, diff frames | **Fastest — live video** | Fast, changed frames |
-| Open source | ✅ MIT | ❌ closed | ✅ MIT |
-| Download size | **~3 MB DMG** | ChatGPT app | ~147 MB installer |
+Skydive streams live video to a frontier model, so it reacts faster than
+any screenshot-based agent — including this one. But it costs $100+/month,
+caps your hours, and stops there. Skyglide does more, on more computers,
+for $0:
+
+| | **Skyglide** | OpenAI Skydive |
+|---|---|---|
+| Price | **$0, free tier, no card** | ChatGPT Pro from $100/mo |
+| Weekly limit | Google free limits only | ~5 hrs/week on Pro 100 |
+| Wake word | ✅ "Hey Skyglide", hands-free | ❌ |
+| Mac | ✅ Apple Silicon **+ Intel**, macOS 14+ | macOS 26+, paid plan |
+| Windows | ✅ **64-bit + 32-bit** | ✅ paid plan |
+| Voice replies + screen text toggles | ✅ independent | Screen text mainly |
+| Canvas annotations, colours | ✅ many at once | ✅ |
+| Guide / teach mode | ✅ | ✅ |
+| Hard approve gate (in code) | ✅ | Timed review pause |
+| Split-screen tiling | ✅ quadrants/halves | ❌ |
+| Routines / memory | ✅ by meaning | ❌ |
+| Quota meter | ✅ blue/yellow/red | Usage meter |
+| Voice preview, cursor colours | ✅ | Pointer styles |
+| Browser DOM control | ✅ CDP, exact clicks | ❌ vision only |
+| Speed | Fast batches, diff frames | **Fastest — live video** |
+| Open source | ✅ MIT | ❌ closed |
+| Download size | **~3 MB DMG** | ChatGPT app |
 
 **The verdict:** if you already pay $100+/month and want raw speed, Skydive
 is the fastest. For everyone else — students, Intel Macs, 32-bit Windows,
-anyone who wants hands-free without a bill — Skyglide does more, for $0.
+anyone who wants hands-free without a bill — Skyglide wins on features,
+and it's free.
 
 ## Download
 
@@ -187,7 +189,7 @@ with batched steps, accessibility-first observation, canvas annotations,
 guide mode, hard confirm gate, split-screen tiling, routines, diff frames
 and a full Windows version.
 
-MIT licensed. Not affiliated with OpenAI, Google or Freefall — Skyglide is
+MIT licensed. Not affiliated with OpenAI or Google — Skyglide is
 an independent open-source alternative to Skydive.
 
 **⭐ If Skyglide saves you $100/month, star the repo — it helps other
