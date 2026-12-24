@@ -156,7 +156,9 @@ final class AudioIO {
         // No explicit format: right after a device change the reported one can be
         // stale, and AVAudioEngine crashes the app on a mismatch.
         let converter = MicConverter()
-        input.installTap(onBus: 0, bufferSize: 4800, format: nil) { buffer, _ in
+        // 2400 frames is ~50 ms at 48 kHz; 4800 added up to 100 ms of
+        // chunk granularity to every word reaching Gemini.
+        input.installTap(onBus: 0, bufferSize: 2400, format: nil) { buffer, _ in
             if let pcm = converter.convert(buffer) { deliver(pcm) }
         }
 
@@ -285,7 +287,7 @@ struct MicGate {
     /// Sent ahead of the first sound, so words don't lose their beginning.
     private static let leadIn = 0.5
     /// Well past the server's own end-of-turn silence, which needs to hear the pause.
-    private static let tail = 2.0
+    private static let tail = 1.0
     /// The server hangs up after 120 seconds without a message.
     private static let keepAliveEvery = 60.0
 

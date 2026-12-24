@@ -39,7 +39,9 @@ enum SpeedMode: String, CaseIterable {
     case balanced, fast
     var title: String { rawValue.capitalized }
     var settleScale: Double { self == .fast ? 0.45 : 1 }
-    var screenshotSide: CGFloat { self == .fast ? 896 : 1024 }
+    // 1024px pictures cost encode+upload+image tokens on every look;
+    // elements are exact and look_region zooms for small text.
+    var screenshotSide: CGFloat { self == .fast ? 768 : 896 }
 }
 
 /// Which brain answers typed commands, same three choices as Windows/Linux:

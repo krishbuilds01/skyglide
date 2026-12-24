@@ -576,8 +576,8 @@ function regions(layout, wa) {
 // main, instead of every action paying the worst case up front.
 const SETTLE = { click: 50, double_click: 80, triple_click: 80, right_click: 50,
   middle_click: 50, click_named: 50, move: 0, type: 25, hotkey: 35,
-  press_key: 35, scroll: 70, drag_and_drop: 80, open_app: 320, navigate: 320,
-  tile_windows: 140, look_again: 0, wait: 0, browser_open: 0, browser_click: 0,
+  press_key: 35, scroll: 70, drag_and_drop: 80, open_app: 250, navigate: 250,
+  tile_windows: 100, look_again: 0, wait: 0, browser_open: 0, browser_click: 0,
   browser_type: 0, browser_read: 0,
   // Self-verifying tools (NO_SHOT below): a failed one earns an observe,
   // but settling first was 80ms of nothing before that picture.
@@ -621,16 +621,16 @@ const MISSED_CLICK = ['click', 'double_click', 'triple_click', 'right_click',
 const missedClick = (name) => MISSED_CLICK.includes(name);
 
 // Pause BETWEEN batch steps, only where the next step would race a
-// context change (app/window/page still arriving). Mac settles per tool;
+// context change (app/window/page still arriving). Mac mirrors this;
 // panels settled only after the batch, so [open_app, click] clicked the
 // old screen. Ordinary click/type chains pay nothing extra.
 function stepSettleMs(name, args, mode) {
   const a = args || {};
   const enter = a.press_enter ||
     /(^|\+)(enter|return)(\+|$)/i.test(String(a.key || a.keys || '').trim());
-  const base = { open_app: 320, navigate: 320, go_back: 160,
-    go_forward: 160, show_desktop: 160, tile_windows: 140 }[name]
-    ?? (enter && ['type', 'press_key', 'hotkey'].includes(name) ? 150 : 0);
+  const base = { open_app: 250, navigate: 250, go_back: 120,
+    go_forward: 120, show_desktop: 120, tile_windows: 100 }[name]
+    ?? (enter && ['type', 'press_key', 'hotkey'].includes(name) ? 120 : 0);
   return Math.round(base * (mode === 'fast' ? 0.45 : 1));
 }
 

@@ -226,10 +226,10 @@ test('observeAfter: only last call or a failure earns the picture', () => {
   assert.equal(p.observeAfter(['click', 'look_again']), 'look_again');
   assert.equal(p.observeAfter(['click', 'read_file'], 'click'), 'click');
   assert.equal(p.observeAfter([]), null);
-  assert.equal(p.stepSettleMs('open_app', {}), 320);
+  assert.equal(p.stepSettleMs('open_app', {}), 250);
   assert.equal(p.stepSettleMs('click', {}), 0);
-  assert.equal(p.stepSettleMs('type', { press_enter: true }), 150);
-  assert.equal(p.stepSettleMs('open_app', {}, 'fast'), 144);
+  assert.equal(p.stepSettleMs('type', { press_enter: true }), 120);
+  assert.equal(p.stepSettleMs('open_app', {}, 'fast'), 113);
   assert.equal(p.webUrl('localhost:3000'), 'http://localhost:3000/');
   assert.equal(p.webUrl('example.com:8080/x'), 'http://example.com:8080/x');
   assert.equal(p.webUrl('https://user:pass@example.com/'), null);
@@ -268,7 +268,7 @@ test('coord-less controls never win; small caps honoured; ctrl+enter settles', (
   const many = Array.from({ length: 30 }, (_, i) =>
     ({ label: 'c' + i, x: (i * 30) % 999, y: i * 30 }));
   assert.equal(p.cleanControls(many, 10).length, 10);
-  assert.equal(p.stepSettleMs('hotkey', { keys: 'ctrl+enter' }), 150);
+  assert.equal(p.stepSettleMs('hotkey', { keys: 'ctrl+enter' }), 120);
   assert.equal(p.normalizeIcons(
     [{ label: 'a', x: 10, y: 10, confidence: 'high' }]).length, 0);
 });
@@ -429,7 +429,7 @@ test('norm folds thorn/eth/stroke letters; tiling aliases; enter settle', () => 
   assert.equal(p.regions('quarters', wa).length, 4);
   assert.deepEqual(p.regions('maximize', wa), [[0, 0, 100, 80]]);
   assert.equal(p.regions('banana', wa), null);
-  assert.equal(p.stepSettleMs('hotkey', { keys: 'enter+ctrl' }), 150);
+  assert.equal(p.stepSettleMs('hotkey', { keys: 'enter+ctrl' }), 120);
   assert.equal(p.toolFailed('cancelled\n'), true);
 });
 

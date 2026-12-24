@@ -20,8 +20,8 @@ ROLES = {
     "check menu item", "radio menu item", "page tab", "slider",
     "spin button", "list item", "tree item", "icon",
 }
-MAX_CONTROLS = 60
-MAX_VISITED = 3000
+MAX_CONTROLS = 48
+MAX_VISITED = 1500
 
 
 def collect():

@@ -61,7 +61,7 @@ try {
   });
 } catch {}
 
-let panel, overlay, tray, bar, overlayTimer, connected = false, speedSide = 1024;
+let panel, overlay, tray, bar, overlayTimer, connected = false, speedSide = 896;
 // Hide the overlay after a quiet spell, but never while connected: the
 // Stop button lives there, and a caption timer used to hide it mid-task.
 function armOverlayHide(ms) {
@@ -381,8 +381,8 @@ async function toolInner(name, a) {
         ydMove(X(a.destination_x), Y(a.destination_y)), ['click', '0x80']]), 'dragged');
       // One xdotool process, not three: each spawn costs ~40ms.
       const r = await xdo(['mousemove', String(X(a.x)), String(Y(a.y)), 'mousedown', '1',
-        'sleep', '0.12', 'mousemove', String(X(a.destination_x)), String(Y(a.destination_y)),
-        'sleep', '0.12', 'mouseup', '1']);
+        'sleep', '0.07', 'mousemove', String(X(a.destination_x)), String(Y(a.destination_y)),
+        'sleep', '0.07', 'mouseup', '1']);
       return ok(r, 'dragged');
     }
     case 'type': {
@@ -414,7 +414,7 @@ async function toolInner(name, a) {
       }
       const combo = keyCombo(a.keys || a.key);
       if (!combo) return 'error: unknown key in "' + (a.keys || a.key) + '"';
-      const args = ['key', '--repeat', String(times), '--delay', '30', combo];
+      const args = ['key', '--repeat', String(times), '--delay', '15', combo];
       return ok(await xdo(args), 'pressed');
     }
     case 'scroll': {
@@ -715,7 +715,7 @@ async function browser(name, a) {
 // OmniParser icons merge into click_named; the picture is the fallback.
 async function screenshot(force) {
   const display = activeDisplay();
-  const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
+  const scale = Math.min(1, (speedSide || 896) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
@@ -751,7 +751,7 @@ async function omniElements(shotBase64) {
     const r = await fetch('http://127.0.0.1:8000/parse', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ image: shotBase64 }),
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(600),
     });
     if (!r.ok) throw new Error('omni ' + r.status);
     const j = await r.json();
@@ -766,7 +766,7 @@ async function atspiElements() {
   if (Date.now() - atspiEmptyAt < 60000) return [];
   const helper = path.join(__dirname, 'atspi.py')
     .replace(/app\.asar(?=\/)/, 'app.asar.unpacked'); // asarUnpack in package.json
-  const out = await run('python3', [helper], '', 1500);
+  const out = await run('python3', [helper], '', 800);
   let list = [];
   try { list = JSON.parse(out); } catch {}
   const controls = atspiControls(list, activeDisplay().bounds);
@@ -801,7 +801,7 @@ async function observe(opts = {}) {
     const clickish = perf.missedClick(opts.acted);
     // Fresh AT-SPI controls are still exact even when pixels did not move:
     // discarding them left click_named resolving against a stale cache.
-    const named = perf.cleanControls(atspi, 80);
+    const named = perf.cleanControls(atspi, 48);
     if (named.length)
       controlCache = new Map(named.map((c, i) =>
         [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
@@ -821,7 +821,7 @@ async function observe(opts = {}) {
   // was pure wait. Windows already gates this on sparse controls.
   const icons = (!opts.force && !opts.shot && atspi.length >= 6) ? []
     : perf.remapIcons(perf.cleanControls(await omniElements(pic?.shot)), pic?.crop);
-  const named = perf.cleanControls(perf.mergeIcons(atspi, icons), 80);
+  const named = perf.cleanControls(perf.mergeIcons(atspi, icons), 48);
   if (named.length) {
     controlCache = new Map(named.map((c, i) =>
       [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
@@ -1045,7 +1045,7 @@ ipcMain.on('panel-fit', (_, h) => {
     Math.min(Math.max(b.y, wa.y), wa.y + Math.max(0, wa.height - height)));
 });
 ipcMain.on('speed', (_, mode) => {
-  speedSide = mode === 'fast' ? 896 : 1024;
+  speedSide = mode === 'fast' ? 768 : 896;
 });
 ipcMain.on('cursor-color', (_, name) => {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));

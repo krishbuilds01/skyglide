@@ -453,7 +453,7 @@ async function toolInner(name, a) {
       return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)})`), 'moved');
     case 'drag_and_drop':
       return done(await ps(`[In]::SetCursorPos(${X(a.x)},${Y(a.y)}); Start-Sleep -m 30; [In]::mouse_event(2,0,0,0,0); ` +
-        `Start-Sleep -m 80; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 80; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
+        `Start-Sleep -m 50; [In]::SetCursorPos(${X(a.destination_x)},${Y(a.destination_y)}); Start-Sleep -m 50; [In]::mouse_event(4,0,0,0,0)`), 'dragged');
     case 'type': {
       // Clipboard paste: exact text, no SendKeys escaping bugs. The user's own
       // clipboard is put back afterwards. Click + paste in ONE PowerShell
@@ -488,7 +488,7 @@ async function toolInner(name, a) {
       const times = Math.min(50, Math.max(1, Math.round(Number(a.times)) || 1));
       const once = keys.map((k) => `[In]::keybd_event(${k},0,0,0);`).join('') +
         [...keys].reverse().map((k) => `[In]::keybd_event(${k},0,2,0);`).join('');
-      return done(await ps(`1..${times} | % { ${once} if ($_ -lt ${times}) { Start-Sleep -m 20 } }`), 'pressed');
+      return done(await ps(`1..${times} | % { ${once} if ($_ -lt ${times}) { Start-Sleep -m 12 } }`), 'pressed');
     }
     case 'scroll': {
       const dir = String(a.direction || 'down').toLowerCase();
@@ -851,7 +851,7 @@ try {
   [Console]::WriteLine('WAKE_ERR ' + $_.Exception.Message); [Console]::Out.Flush()
 }
 `;
-let wakeProc = null, wakeWanted = false, connected = false, speedSide = 1024;
+let wakeProc = null, wakeWanted = false, connected = false, speedSide = 896;
 function startWake() {
   if (wakeProc || connected || !wakeWanted) return;
   const encoded = Buffer.from(WAKE_SCRIPT, 'utf16le').toString('base64');
@@ -928,7 +928,7 @@ if ($h -ne [IntPtr]::Zero) {
   $types = @('Button','Edit','MenuItem','ListItem','CheckBox','RadioButton','TabItem','Hyperlink','ComboBox')
   $script:found = @(); $script:seen = 0
   function Walk($el, $depth) {
-    if ($script:found.Count -ge 60 -or $script:seen -ge 500 -or $depth -gt 7) { return }
+    if ($script:found.Count -ge 48 -or $script:seen -ge 350 -or $depth -gt 7) { return }
     $script:seen++
     try {
       $c = $el.Current
@@ -941,7 +941,7 @@ if ($h -ne [IntPtr]::Zero) {
       $kids = $el.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
       foreach ($k in $kids) {
         Walk $k ($depth + 1)
-        if ($script:found.Count -ge 60 -or $script:seen -ge 500) { break }
+        if ($script:found.Count -ge 48 -or $script:seen -ge 350) { break }
       }
     } catch {}
   }
@@ -952,7 +952,7 @@ let controlCache = new Map(), lastFingerprint = '';
 let lastThumb = null;
 async function screenshot(force) {
   const display = activeDisplay();
-  const scale = Math.min(1, (speedSide || 1024) / Math.max(display.size.width, display.size.height));
+  const scale = Math.min(1, (speedSide || 896) / Math.max(display.size.width, display.size.height));
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
@@ -990,7 +990,7 @@ async function omniElements(shotBase64) {
     const r = await fetch('http://127.0.0.1:8000/parse', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ image: shotBase64 }),
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(600),
     });
     if (!r.ok) throw new Error('omni ' + r.status);
     const j = await r.json();
@@ -1020,9 +1020,9 @@ async function observe(forceShot, actedName, needShot) {
   }
   const d = activeDisplay().bounds;
   const controls = [];
-  // Picture definitely needed (look_again / local model): capture it while
-  // UIA walks, like Linux, instead of paying both in series.
-  const picPromise = (forceShot || needShot) ? screenshot(true).catch(() => null) : null;
+  // Capture while UIA walks, like Linux/Mac, instead of paying both in
+  // series when the control list turns out sparse.
+  const picPromise = screenshot(!!(forceShot || needShot)).catch(() => null);
   {
     const out = await ps(CONTROLS);
     if (out && !out.startsWith('error:')) {
@@ -1035,7 +1035,7 @@ async function observe(forceShot, actedName, needShot) {
       }
     }
   }
-  const cleaned = perf.cleanControls(controls);
+  const cleaned = perf.cleanControls(controls, 48);
   controls.length = 0; controls.push(...cleaned);
   // click_named cache replaced per observe; duplicates kept so matchControl
   // can say "ambiguous" instead of silently dropping or guessing.
@@ -1049,7 +1049,7 @@ async function observe(forceShot, actedName, needShot) {
     return { shot: null, text: 'Controls on screen (exact — click_named by label, look_again for the picture):\n' +
       controls.map((c) => '- ' + c.label + ' (' + c.x + ',' + c.y + ')').join('\n') };
   }
-  const pic = (picPromise ? await picPromise : null) || await screenshot(false);
+  const pic = await picPromise;
   let text = clickish && controls.length >= 6 && !changed
     ? perf.retryHint(actedName, 'unchanged') : '';
   if (pic?.unchanged && !forceShot) {
@@ -1062,7 +1062,7 @@ async function observe(forceShot, actedName, needShot) {
     return { shot: pic.thumb ? pic.thumb.toJPEG(55).toString('base64') : null,
       text: (text || perf.retryHint(actedName, 'unchanged')) + list };
   }
-  if (controls.length < 8) {
+  if (controls.length < 6) {
     const icons = perf.mergeIcons(controls,
       perf.remapIcons(await omniElements(pic?.shot), pic?.crop))
       .slice(controls.length);
@@ -1254,7 +1254,7 @@ ipcMain.on('panel-fit', (_, h) => {
     Math.min(Math.max(b.y, wa.y), wa.y + Math.max(0, wa.height - height)));
 });
 ipcMain.on('speed', (_, mode) => {
-  speedSide = mode === 'fast' ? 896 : 1024; // deliberate migrated to balanced
+  speedSide = mode === 'fast' ? 768 : 896; // deliberate migrated to balanced
 });
 ipcMain.on('cursor-color', (_, name) => {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));

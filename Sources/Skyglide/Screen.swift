@@ -67,7 +67,10 @@ struct Frame {
     /// Text on screen with its position, read on this Mac. For apps that expose no controls.
     func readText() -> [ScreenElement] {
         let request = VNRecognizeTextRequest()
-        request.automaticallyDetectsLanguage = true
+        // Bonus labels only (the picture goes too): accurate OCR with
+        // language detection took several times longer on sparse screens.
+        request.recognitionLevel = .fast
+        request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: image).perform([request])
         return (request.results ?? []).prefix(80).compactMap { result in
             guard let text = result.topCandidates(1).first?.string else { return nil }

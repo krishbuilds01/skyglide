@@ -224,7 +224,7 @@ final class Toolbox {
             "left": x, "top": y, "right": x, "bottom": y,
         ]),
         tool("open_app", "Open a Mac app or bring it to the front.", ["name": string("App name")], required: ["name"]),
-        tool("tile_windows", "Tile an app's windows on screen: quadrants (top-left, top-right, bottom-left, bottom-right), halves, thirds, rows, side by side, main left, pip, or one window left/right/top/bottom/top_left/top_right/bottom_left/bottom_right/left_third/center_third/right_third, left 40%, full. Use for split screen requests; never say tiling is impossible.", ["layout": string("quadrants, halves, thirds, left, right, top, bottom, top_left, top_right, bottom_left, bottom_right, left_third, center_third, right_third, left 40% or full"), "app": string("App name, default front app")], required: ["layout"]),
+        tool("tile_windows", "Tile windows: quadrants, halves, thirds, rows, side by side, main left, pip, left/right/top/bottom, corners, left_third, left 40%, full. For split screen; never say tiling is impossible.", ["layout": string("Layout name"), "app": string("App, default front app")], required: ["layout"]),
         tool("show_desktop", "Go to the Mac's desktop, from full screen apps too. Use when the user wants to go back to the desktop. Closes nothing."),
         tool("navigate", "Open a web address in the default browser.", ["url": string("http or https address")], required: ["url"]),
         tool("go_back", "Back, in a browser or Finder."),
@@ -257,7 +257,7 @@ final class Toolbox {
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
-        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, every 2 days 9am, monthly on the 1st 9am, last day of month 9am, first monday of month 9am, jan 1 9am, next week 9am, every friday evening, daily half past nine am, fortnightly 9am, quarterly 9am, daily 2100, in 30m, in two hours, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
+        tool("schedule_routine", "Run a saved routine later: daily 9am, weekdays 09:30, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, monthly on the 1st 9am, fortnightly 9am, daily half past nine am, in 30m, in two hours.", ["name": string("Saved routine name"), "spec": string("When")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
         tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),
@@ -273,7 +273,20 @@ final class Toolbox {
 
     /// Runs one call and waits for the screen to react. Throws with a message meant for the
     /// model to read.
-    func run(_ call: ToolCall) async throws -> [String: Any] {
+    /// Only the last step of a batch (or a context changer: open_app,
+    /// navigate, Enter) settles; Win/Linux never settled between ordinary
+    /// steps, and Mac paying quiet+limit per click was most of the wait.
+    private var settleAfter = true
+    static func settlesInBatch(_ call: ToolCall, isLast: Bool) -> Bool {
+        if isLast { return true }
+        if ["open_app", "navigate", "go_back", "go_forward", "show_desktop", "tile_windows"].contains(call.name) { return true }
+        let key = (call.args["key"] ?? call.args["keys"]) as? String
+        return call.args["press_enter"] as? Bool == true
+            || key.flatMap { try? Keys.parse($0).key } == "enter"
+    }
+
+    func run(_ call: ToolCall, settleAfter: Bool = true) async throws -> [String: Any] {
+        self.settleAfter = settleAfter
         guard AXIsProcessTrusted() else {
             throw ActionError("Skyglide lacks the Accessibility permission. Ask the user to turn it on in System Settings > Privacy & Security > Accessibility.")
         }
@@ -297,7 +310,7 @@ final class Toolbox {
                        clipboard: clipboardBefore, routineSteps: routineBefore,
                        movedTo: movedTo, fieldText: capturedFieldText)
         capturedFieldText = nil
-        try await settle(after: call)
+        if settleAfter { try await settle(after: call) }
         return ["result": result]
     }
 
@@ -506,7 +519,7 @@ final class Toolbox {
 
     /// Comes right before the event that does something, so that hovering and typing on the way
     /// there don't pass for the reaction to it. Takes about 60 ms.
-    private func look() async { before = await Screen.glimpse() }
+    private func look() async { if settleAfter { before = await Screen.glimpse() } }
 
     /// Returns once the screen has reacted and come to rest, or at the limit.
     private func settle(after call: ToolCall) async throws {
@@ -518,7 +531,7 @@ final class Toolbox {
         var settling = Settling(quiet: quiet, limit: limit, before: before)
         let start = Date()
         while true {
-            try await computer.pause(0.03)
+            try await computer.pause(0.02)
             let picture = await Screen.glimpse()
             let time = Date().timeIntervalSince(start)
             if picture.map({ settling.isDone($0, at: time) }) ?? (time >= limit) { return }
@@ -532,12 +545,12 @@ final class Toolbox {
         switch call.name {
         case "wait", "look_again", "look_display", "look_region", "list_displays", "demo", "end_call", "save_screenshot", "highlight", "write", "clear_annotations", "confirm", "key_down", "key_up", "list_files", "find_files", "move_file", "make_folder", "trash_file", "read_file", "get_clipboard", "set_clipboard", "apple_script", "browser_open", "browser_read", "browser_click", "browser_type", "save_routine", "get_routine", "list_routines", "history", "undo", "schedule_routine", "list_schedules", "cancel_schedule": return (0, 0)
         // Suggestions close at once, the page they lead to takes longer.
-        case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.2, 0.8)
+        case "press_key" where pressesReturn, "hotkey" where pressesReturn, "type" where pressesReturn: return (0.12, 0.55)
         // Both show something early and the real thing a moment later.
-        case "open_app", "navigate": return (0.25, 1.0)
-        case "go_back", "go_forward": return (0.25, 1.0)
-        case "click", "click_named", "double_click", "press_key", "hotkey", "type": return (0.08, 0.35)
-        default: return (0.1, 0.3)
+        case "open_app", "navigate": return (0.15, 0.7)
+        case "go_back", "go_forward": return (0.15, 0.7)
+        case "click", "click_named", "double_click", "press_key", "hotkey", "type": return (0.05, 0.25)
+        default: return (0.06, 0.22)
         }
     }
 
@@ -561,11 +574,14 @@ final class Toolbox {
              earlier.flatMap { UIElements.field($0.field, contains: $0.text) })
         }.value
         let frame = try await picture
-        if elements.filter({ $0.role != "MenuBarItem" }).count < 4 { elements += await Task.detached { frame.readText() }.value }
-        // Icon grounding: when controls are thin, a local OmniParser server
-        // (if the user runs one) names the icons accessibility cannot.
-        if elements.filter({ $0.role != "MenuBarItem" }).count < 8 {
-            elements += await OmniParser.elements(in: frame)
+        // OCR and icon grounding used to run one after the other, each up
+        // to seconds on a sparse screen; they are independent, run both.
+        let sparse = elements.filter { $0.role != "MenuBarItem" }.count
+        if sparse < 6 {
+            async let ocr: [ScreenElement] = sparse < 4 ? await Task.detached { frame.readText() }.value : []
+            async let icons = OmniParser.elements(in: frame)
+            elements += await ocr
+            elements += await icons
         }
 
         if let typing {
@@ -629,7 +645,7 @@ final class Toolbox {
         let start = try point(args), end = try point(args, "destination_x", "destination_y")
         try await computer.move(to: start)
         computer.mouseDown(at: start)
-        try await computer.pause(0.15)
+        try await computer.pause(0.07)
         try await computer.move(to: end)
         await look()
         computer.mouseUp(at: end)
@@ -657,7 +673,7 @@ final class Toolbox {
         }
         if optionalPoint(args) != nil {
             try await click(args)
-            try await computer.pause(0.15)
+            try await computer.pause(0.06)
         }
         if args["clear_first"] as? Bool == true {
             // Capture the text being replaced so undo can put it back;
@@ -665,7 +681,7 @@ final class Toolbox {
             let saved = NSPasteboard.general.string(forType: .string)
             try await computer.press("cmd+a")
             try await computer.press("cmd+c")
-            try await computer.pause(0.06)
+            try await computer.pause(0.04)
             capturedFieldText = NSPasteboard.general.string(forType: .string)
             NSPasteboard.general.clearContents()
             if let saved {
@@ -678,7 +694,7 @@ final class Toolbox {
             return try await computer.type(value)
         }
         try await computer.type(value)
-        try await computer.pause(0.1)
+        try await computer.pause(0.04)
         try await press("enter")
     }
 

@@ -177,14 +177,19 @@ import Testing
         func wait(_ name: String, _ args: [String: Any] = [:]) -> (quiet: Double, limit: Double) { Toolbox.settling(after: ToolCall(id: "1", name: name, args: args)) }
         let typed = wait("type", ["text": "lo-fi", "press_enter": true])
         #expect(typed == wait("press_key", ["key": "Return"]) && typed == wait("hotkey", ["keys": "cmd+enter"]))
-        #expect(wait("type", ["text": "lo-fi"]) == (0.08, 0.35))
+        #expect(wait("type", ["text": "lo-fi"]) == (0.05, 0.25))
         // Self-verifying tools settle 0, not the 300ms default (demo also
         // earns no observe picture, like Win/Linux NO_SHOT).
         for name in ["demo", "list_displays", "look_display", "look_region", "end_call"] {
             #expect(wait(name) == (0, 0), "\(name)")
         }
         #expect(Toolbox.changesNothing.contains("demo"))
-        #expect(wait("press_key", ["key": "tab"]) == (0.08, 0.35))
+        // Ordinary batch steps don't settle; last and context changers do.
+        #expect(!Toolbox.settlesInBatch(ToolCall(id: "1", name: "click", args: [:]), isLast: false))
+        #expect(Toolbox.settlesInBatch(ToolCall(id: "1", name: "click", args: [:]), isLast: true))
+        #expect(Toolbox.settlesInBatch(ToolCall(id: "1", name: "open_app", args: [:]), isLast: false))
+        #expect(Toolbox.settlesInBatch(ToolCall(id: "1", name: "type", args: ["press_enter": true]), isLast: false))
+        #expect(wait("press_key", ["key": "tab"]) == (0.05, 0.25))
         // The suggestions close at once and the page follows half a second later.
         #expect(abs(end(quiet: typed.quiet, limit: typed.limit) { $0 < 0.1 ? 0 : $0 < 0.45 ? 100 : 200 } - 0.65) < 0.06)
     }
@@ -264,6 +269,12 @@ import Testing
         #expect(JSONSerialization.isValidJSONObject(setup))
         let body = try #require(setup["setup"] as? [String: Any])
         #expect(body["model"] as? String == "models/gemini-4-live")
+        let detection = ((body["realtimeInputConfig"] as? [String: Any])?["automaticActivityDetection"] as? [String: Any])
+        #expect(detection?["silenceDurationMs"] as? Int == 350)
+        let fast = try #require(LiveClient.setupMessage(output: .audio, voice: .charon, tools: [], resumeHandle: nil, speed: .fast)["setup"] as? [String: Any])
+        let fastDetection = ((fast["realtimeInputConfig"] as? [String: Any])?["automaticActivityDetection"] as? [String: Any])
+        #expect(fastDetection?["silenceDurationMs"] as? Int == 250)
+        #expect((fast["generationConfig"] as? [String: Any])?["mediaResolution"] as? String == "MEDIA_RESOLUTION_MEDIUM")
         #expect((body["sessionResumption"] as? [String: String])?.isEmpty == true)
     }
 
@@ -428,10 +439,10 @@ import Testing
         for _ in 0..<50 { #expect(isNothing(&gate, sound: false)) }
         guard case .send(let first) = gate.pass(chunk, isSound: true) else { Issue.record("sound was dropped"); return }
         #expect(first.count == 5)
-        // A pause inside a sentence stays open.
-        for _ in 0..<15 { #expect(sends(&gate, sound: false)) }
+        // A pause inside a sentence stays open (1 s tail).
+        for _ in 0..<5 { #expect(sends(&gate, sound: false)) }
         #expect(sends(&gate, sound: true))
-        for _ in 0..<19 { #expect(sends(&gate, sound: false)) }
+        for _ in 0..<9 { #expect(sends(&gate, sound: false)) }
         let end = gate.pass(chunk, isSound: false)
         #expect(end == .endStream)
         #expect(isNothing(&gate, sound: false))

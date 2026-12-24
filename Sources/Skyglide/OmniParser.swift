@@ -19,7 +19,7 @@ enum OmniParser {
               let jpeg = try? frame.jpeg(),
               let url = URL(string: "http://127.0.0.1:8000/parse")
         else { return [] }
-        var request = URLRequest(url: url, timeoutInterval: 1.5)
+        var request = URLRequest(url: url, timeoutInterval: 0.6)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(

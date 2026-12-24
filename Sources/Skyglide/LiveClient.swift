@@ -93,22 +93,23 @@ final class LiveClient: NSObject {
     var onEvent: ((LiveEvent) -> Void)?
     private(set) var isReady = false
 
-    private var session: URLSession?
+    private static let session = URLSession(configuration: .default, delegate: nil, delegateQueue: .main)
     private var task: URLSessionWebSocketTask?
     private var finished = false
 
-    func connect(apiKey: String, output: OutputModality, voice: Voice, tools: [[String: Any]], resumeHandle: String?) {
+    func connect(apiKey: String, output: OutputModality, voice: Voice, tools: [[String: Any]], resumeHandle: String?, speed: SpeedMode = .balanced) {
         var url = URLComponents(string: Self.endpoint)!
         url.queryItems = [URLQueryItem(name: "key", value: apiKey)]
 
-        let session = URLSession(configuration: .ephemeral, delegate: nil, delegateQueue: .main)
+        // One shared session: a fresh ephemeral one paid a full TLS
+        // handshake on every (routine ~10 min) reconnect.
+        let session = Self.session
         let task = session.webSocketTask(with: url.url!)
         task.maximumMessageSize = 32 * 1024 * 1024
-        self.session = session
         self.task = task
         task.resume()
         receive()
-        send(Self.setupMessage(output: output, voice: voice, tools: tools, resumeHandle: resumeHandle))
+        send(Self.setupMessage(output: output, voice: voice, tools: tools, resumeHandle: resumeHandle, speed: speed))
 
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.setupTimeout) { [weak self] in
             guard let self, !self.isReady else { return }
@@ -116,11 +117,12 @@ final class LiveClient: NSObject {
         }
     }
 
-    static func setupMessage(output: OutputModality, voice: Voice, tools: [[String: Any]], resumeHandle: String?) -> [String: Any] {
+    static func setupMessage(output: OutputModality, voice: Voice, tools: [[String: Any]], resumeHandle: String?, speed: SpeedMode = .balanced) -> [String: Any] {
         var generation: [String: Any] = [
             "responseModalities": [output.rawValue],
-            // At the default quality clicks on small buttons land a button or two off.
-            "mediaResolution": "MEDIA_RESOLUTION_HIGH",
+            // At the default quality clicks on small buttons land a button or two
+            // off; fast mode trades that for fewer image tokens per turn.
+            "mediaResolution": speed == .fast ? "MEDIA_RESOLUTION_MEDIUM" : "MEDIA_RESOLUTION_HIGH",
         ]
         if output == .audio { generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice.rawValue]]] }
         var setup: [String: Any] = [
@@ -135,7 +137,9 @@ final class LiveClient: NSObject {
                     // task, so typing and background noise must not count as speech.
                     "startOfSpeechSensitivity": "START_SENSITIVITY_LOW",
                     "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
-                    "silenceDurationMs": 500,
+                    // 500 ms of silence before every reply was pure wait;
+                    // END_SENSITIVITY_HIGH already ends turns eagerly.
+                    "silenceDurationMs": speed == .fast ? 250 : 350,
                 ],
             ],
             "inputAudioTranscription": [String: Any](),
@@ -144,8 +148,8 @@ final class LiveClient: NSObject {
             // Lifts the 2-minute audio+video cap and keeps screenshots from piling
             // up in a context that is billed again on every turn.
             "contextWindowCompression": [
-                "triggerTokens": "16000",
-                "slidingWindow": ["targetTokens": "12000"],
+                "triggerTokens": "14000",
+                "slidingWindow": ["targetTokens": "10000"],
             ],
         ]
         if output == .audio { setup["outputAudioTranscription"] = [String: Any]() }
@@ -207,9 +211,7 @@ final class LiveClient: NSObject {
         finished = true
         isReady = false
         task?.cancel(with: .normalClosure, reason: nil)
-        session?.finishTasksAndInvalidate()
         task = nil
-        session = nil
     }
 
     private func finish(_ failure: LiveFailure) {

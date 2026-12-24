@@ -385,14 +385,14 @@ final class Agent: ObservableObject {
                     }
                     var results: [String] = []
                     var batchFailed = false
-                    for call in reply.tools {
+                    for (index, call) in reply.tools.enumerated() {
                         if Task.isCancelled { return overlay.showCaption("Stopped.", for: 3) }
                         if call.name == Toolbox.endCall {
                             return overlay.showCaption(reply.say.isEmpty ? "Done." : reply.say, for: 6)
                         }
                         if !Toolbox.handsOff.contains(call.name) { usedHands = true }
                         do {
-                            let body = try await toolbox.run(call)
+                            let body = try await toolbox.run(call, settleAfter: Toolbox.settlesInBatch(call, isLast: index == reply.tools.count - 1))
                             let result = body["result"] as? String ?? "done"
                             results.append("\(call.name): \(String(result.prefix(4000)))")
                             if result == "cancelled" {
@@ -522,7 +522,7 @@ final class Agent: ObservableObject {
         client.onEvent = { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
-        client.connect(apiKey: key, output: output, voice: Settings.voice, tools: Toolbox.declarations, resumeHandle: resumeHandle)
+        client.connect(apiKey: key, output: output, voice: Settings.voice, tools: Toolbox.declarations, resumeHandle: resumeHandle, speed: Settings.speedMode)
     }
 
     private func fail(_ message: String) {
@@ -598,12 +598,12 @@ final class Agent: ObservableObject {
             wasCalled = false
             wake.reset()
             if !pending.isEmpty {
-                Task {
-                    await sendFrame()
-                    let waiting = pending
-                    pending = []
-                    waiting.forEach(transmit)
-                }
+                // Speech first, picture second: capturing first delayed the
+                // user's actual words reaching Gemini by the capture time.
+                let waiting = pending
+                pending = []
+                waiting.forEach(transmit)
+                Task { await sendFrame() }
             }
             if typedText != nil { sendTyped() }
             let current = client
@@ -721,7 +721,9 @@ final class Agent: ObservableObject {
         // Pseudo-live: the faster the mode, the fresher Gemini's view.
         // Unchanged frames are still dropped by fingerprint, so a still
         // screen costs nothing.
-        let gap = Settings.speedMode == .fast ? 0.4 : 1
+        // Win/Linux send no speech frames at all; one fresh picture at the
+        // start plus sparse updates is enough context, not 1-2.5 fps.
+        let gap = Settings.speedMode == .fast ? 1 : 2
         guard phase == .ready, !capturing, Date().timeIntervalSince(lastFrameAt) >= gap else { return }
         Task { await sendFrame() }
     }
@@ -787,7 +789,7 @@ final class Agent: ObservableObject {
         var responses: [ToolResponse] = []
         var lastTried: ToolCall?
         var hasFailed = false
-        for call in calls {
+        for (index, call) in calls.enumerated() {
             log.info("tool \(call.name, privacy: .public)")
             if call.name == Toolbox.endCall {
                 hangUpAfterReply = true
@@ -807,7 +809,7 @@ final class Agent: ObservableObject {
                 // It would hit whatever is there instead, like typing into the wrong app.
                 if hasFailed { throw ActionError("Not done, because the step before it failed.") }
                 lastTried = call
-                body = try await toolbox.run(call)
+                body = try await toolbox.run(call, settleAfter: Toolbox.settlesInBatch(call, isLast: index == calls.count - 1))
                 // Cancelled confirm / not found / ambiguous: the next
                 // step (send/pay/delete) must not run anyway.
                 // Case-insensitive like shared/perf.js toolFailed:

@@ -41,9 +41,9 @@ final class Computer {
         for n in 1...count {
             try Task.checkCancellation()
             postMouse(Self.downType(button), at: point, button: button, clicks: n)
-            await hold(0.025)
+            await hold(0.012)
             postMouse(Self.upType(button), at: point, button: button, clicks: n)
-            if n < count { try await pause(0.06) }
+            if n < count { try await pause(0.04) }
         }
     }
 
@@ -58,7 +58,7 @@ final class Computer {
     }
 
     func scroll(dx: Int, dy: Int) async throws {
-        let steps = max(1, min(30, max(abs(dx), abs(dy)) / 60))
+        let steps = max(1, min(20, max(abs(dx), abs(dy)) / 60))
         var sent = (x: 0, y: 0)
         for step in 1...steps {
             try Task.checkCancellation()
@@ -68,7 +68,7 @@ final class Computer {
                                 wheel1: Int32(-(y - sent.y)), wheel2: Int32(-(x - sent.x)), wheel3: 0)
             post(event, flags: heldFlags)
             sent = (x, y)
-            if step < steps { try await pause(0.012) }
+            if step < steps { try await pause(0.006) }
         }
     }
 
@@ -93,7 +93,7 @@ final class Computer {
         for n in 0..<count {
             try Task.checkCancellation()
             await tap(combo)
-            if n < count - 1 { try await pause(0.02) }
+            if n < count - 1 { try await pause(0.012) }
         }
     }
 
@@ -105,7 +105,7 @@ final class Computer {
         }
         if let key = combo.key {
             postKey(Keys.codes[key]!, down: true, flags: flags)
-            await hold(0.015)
+            await hold(0.008)
             postKey(Keys.codes[key]!, down: false, flags: flags)
         }
         for name in combo.modifiers.reversed() {
@@ -134,13 +134,14 @@ final class Computer {
 
     func type(_ text: String) async throws {
         // Typed line breaks would submit chat boxes and search fields halfway
-        // through, so multi-line text goes in as one paste.
-        if text.contains(where: \.isNewline) { return try await paste(text) }
+        // through, so multi-line text goes in as one paste. Long text too:
+        // per-character events were seconds for a paragraph (Win pastes).
+        if text.contains(where: \.isNewline) || text.count > 80 { return try await paste(text) }
         var first = true
         for character in text {
             try Task.checkCancellation()
             // Pause between characters, not after the last one.
-            if !first { try await pause(0.005) }
+            if !first { try await pause(0.002) }
             first = false
             // One real key press per character: apps that read keys rather than text,
             // like Calculator, only see the first character of anything longer.
@@ -170,7 +171,7 @@ final class Computer {
 
         // Give the app time to read it, then put the user's clipboard back,
         // even if this action is cancelled meanwhile.
-        try? await pause(0.6)
+        try? await pause(0.3)
         guard board.changeCount == ours else { return }
         board.clearContents()
         board.writeObjects(saved.map { entries in
@@ -218,7 +219,7 @@ final class Computer {
                                                timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: key << 16 | state << 8, data2: -1)
                 post(event?.cgEvent, flags: CGEventFlags(rawValue: UInt64(state << 8)))
             }
-            if n < count - 1 { try await pause(0.06) }
+            if n < count - 1 { try await pause(0.04) }
         }
     }
 
