@@ -54,16 +54,28 @@ enum History {
         return entries
     }
 
-    private static func save(_ entries: [Entry]) {
-        cached = entries
-        let file = file
-        writeQueue.async {
-            if let data = try? JSONEncoder().encode(Store(entries: entries)) {
-                try? data.write(to: file, options: .atomic)
-                try? FileManager.default.setAttributes(
-                    [.posixPermissions: 0o600], ofItemAtPath: file.path)
-            }
+    private static var pendingWrite: DispatchWorkItem?
+
+    private static func write(_ entries: [Entry]) {
+        if let data = try? JSONEncoder().encode(Store(entries: entries)) {
+            try? data.write(to: file, options: .atomic)
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
+    }
+
+    /// Record writes coalesce: a batch of tool calls used to encode
+    /// and atomically rewrite the whole log per call. Undo pop/restore
+    /// write through synchronously — a crash mid-undo must not leave
+    /// the entry on disk to be undone twice next launch.
+    private static func save(_ entries: [Entry], immediate: Bool = false) {
+        cached = entries
+        pendingWrite?.cancel()
+        pendingWrite = nil
+        if immediate { return write(entries) }
+        let work = DispatchWorkItem { write(entries) }
+        pendingWrite = work
+        writeQueue.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     /// Read-only / cosmetic tools are not history.
@@ -188,19 +200,29 @@ enum History {
 
     /// Most recent undoable entry, removed from the log. The caller
     /// performs it; on failure it should call `restore` to put it back.
+    private static var lastPoppedIndex: Int?
+
     static func popUndoable() -> Entry? {
         var entries = load()
         guard let index = entries.lastIndex(where: { $0.undoKind != nil }) else { return nil }
         let entry = entries.remove(at: index)
-        save(entries)
+        lastPoppedIndex = index
+        save(entries, immediate: true)
         return entry
     }
 
     static func restore(_ entry: Entry) {
         var entries = load()
-        entries.append(entry)
+        // Back where it was: appending made a failed undo the newest
+        // entry, so the next undo retried it ahead of newer actions.
+        if let index = lastPoppedIndex {
+            entries.insert(entry, at: min(index, entries.count))
+            lastPoppedIndex = nil
+        } else {
+            entries.append(entry)
+        }
         if entries.count > 100 { entries = Array(entries.suffix(100)) }
-        save(entries)
+        save(entries, immediate: true)
     }
 
     static var hasEntries: Bool { !load().isEmpty }

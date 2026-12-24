@@ -18,7 +18,18 @@ enum Files {
     static func url(_ path: String) -> URL {
         // "$HOME/Downloads" / "%USERPROFILE%\Downloads" is how shells and
         // the model write home (shared/files.js expand parity).
-        var path = path
+        var path = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Quoted paths and file:// URLs are how the model copies them
+        // out of Finder/Terminal; neither is a literal folder name.
+        if path.count >= 2, let first = path.first, first == path.last,
+           first == "\"" || first == "'" {
+            path = String(path.dropFirst().dropLast())
+        }
+        if path.lowercased().hasPrefix("file://"),
+           let parsed = URL(string: path),
+           parsed.host == nil || parsed.host == "localhost" {
+            return URL(fileURLWithPath: parsed.path)
+        }
         let lowered = path.lowercased()
         for (prefix, loweredPrefix) in homePrefixes {
             if lowered.hasPrefix(loweredPrefix) {
@@ -100,8 +111,11 @@ enum Files {
         if needle.isEmpty || needle == "*" { return "error: find needs a name" }
         // Accent-fold ("resume" finds "résumé.pdf", JS find parity).
         let fold = { (x: String) in
-            x.folding(options: [.diacriticInsensitive, .caseInsensitive],
-                      locale: nil) }
+            // ASCII names (nearly all) skip the diacritic machinery;
+            // folding ran per walked file (bench/cont12-mac.js).
+            x.utf8.allSatisfy { $0 < 128 } ? x.lowercased()
+                : x.folding(options: [.diacriticInsensitive,
+                                      .caseInsensitive], locale: nil) }
         needle = fold(needle)
         // "*.pdf" / "report*" / "report?.pdf" is how people ask; literal
         // matching found nothing. Glob-lite compiled once: * any run,
@@ -139,17 +153,22 @@ enum Files {
                     walk.skipDescendants(); continue
                 }
             }
-            // Skip ~/Library on a home scan (huge), but not when the
-            // user asked to search inside Library itself.
-            if !rootInLibrary, itemPath.contains("/Library/") {
-                walk.skipDescendants(); continue
-            }
             // "sub/report" is a path fragment: match the path RELATIVE
             // to the root — absolute matching made "Downloads" or the
             // username hit every file and junk-cap at 50 (JS parity).
             let rel = itemPath.hasPrefix(rootPrefix)
                 ? String(itemPath.dropFirst(rootPrefix.count))
                 : itemName
+            // Skip ~/Library on a home scan (huge), but not when the
+            // user asked to search inside Library itself. The old
+            // "/Library/" test never matched the Library folder
+            // itself, so the walk still enumerated every entry in it
+            // against the 20000 cap, just skipping each child.
+            if !rootInLibrary, rel == "Library"
+                || rel.hasPrefix("Library/")
+                || rel.contains("/Library/") {
+                walk.skipDescendants(); continue
+            }
             // Folded once per item: folding is the expensive part of
             // the walk and ran up to four times per file.
             let foldedName = fold(itemName)
@@ -217,6 +236,9 @@ enum Files {
     }
 
     static func move(_ from: String, to: String) throws -> String {
+        guard (try? fm.attributesOfItem(atPath: url(from).path)) != nil else {
+            throw ActionError("no such file \(url(from).path)")
+        }
         guard !isProtected(url(from)) else {
             throw ActionError("refusing to move your home folder or the filesystem root")
         }

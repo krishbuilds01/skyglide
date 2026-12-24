@@ -45,19 +45,28 @@ enum Endpoint {
     static func score(_ text: String) -> Double {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return 0 }
-        if let last = trimmed.last, ".!?".contains(last) { return 0.95 }
-        // Last word + a space count, not split/map of every word:
-        // only the ending and "two words or fewer" are read here.
-        let cleaned = Instant.clean(trimmed)
+        // Trailing off ("open chrome and...") is mid-sentence, however
+        // final the punctuation looks.
+        if trimmed.hasSuffix("...") || trimmed.hasSuffix("\u{2026}") {
+            return 0.1
+        }
+        // Only the ending is read: clean the tail, not a 600-char
+        // partial, on every partial (bench/cont12-mac.js).
+        let tail = trimmed.count > 64 ? String(trimmed.suffix(64)) : trimmed
+        let cleaned = Instant.clean(tail)
         guard !cleaned.isEmpty else { return 0 }
         let last = cleaned.lastIndex(of: " ")
             .map { cleaned[cleaned.index(after: $0)...] } ?? cleaned[...]
+        // "open chrome and." ends on a dangling word, period or not.
         if dangling.contains(last) { return 0.1 }
         if completeEndings.contains(last) { return 0.85 }
+        if let lastChar = trimmed.last, ".!?".contains(lastChar) {
+            return 0.95
+        }
         // Two words or fewer: stop counting at the second space
         // instead of filtering the whole transcript.
         var spaces = 0
-        for byte in cleaned.utf8 where byte == 32 {
+        for byte in trimmed.utf8 where byte == 32 {
             spaces += 1
             if spaces > 1 { break }
         }
@@ -75,13 +84,14 @@ enum Endpoint {
 }
 
 enum SmartTurn {
-    static var modelURL: URL {
+    /// Read once: the env lookup + path build ran per probability call.
+    static let modelURL: URL = {
         if let env = ProcessInfo.processInfo.environment["SKYGLIDE_SMART_TURN_MODEL"] {
             return URL(fileURLWithPath: env)
         }
         return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Skyglide/smart-turn-v3.2.mlmodelc")
-    }
+    }()
 
     /// Present and plausibly a model (>1 MB), never downloaded by us.
     static var isAvailable: Bool {
@@ -110,27 +120,33 @@ enum SmartTurn {
     static func probability(pcm16k: Data) -> Double? {
         #if canImport(CoreML)
         guard let model = model(),
-              let input = model.modelDescription.inputDescriptionsByName.keys.first,
+              let input = model.modelDescription.inputDescriptionsByName.keys.sorted().first,
               let array = try? MLMultiArray(shape: [1, 128000], dataType: .float32)
         else { return nil }
         let samples = min(pcm16k.count / 2, 128000)
         let offset = 128000 - samples // zero-pad at the front, per spec
+        // Raw float writes: subscripting boxed an NSNumber per sample,
+        // 128k allocations on the audio path (bench/cont12-mac.js).
+        let floats = array.dataPointer.bindMemory(to: Float32.self,
+                                                  capacity: 128000)
+        floats.initialize(repeating: 0, count: 128000)
         pcm16k.withUnsafeBytes { raw in
             let pcm = raw.bindMemory(to: Int16.self)
             for i in 0..<samples {
-                array[offset + i] = NSNumber(value: Float(pcm[pcm.count - samples + i]) / 32768)
+                floats[offset + i] = Float(pcm[pcm.count - samples + i]) / 32768
             }
         }
         guard let provider = try? MLDictionaryFeatureProvider(
                 dictionary: [input: MLFeatureValue(multiArray: array)]),
               let out = try? model.prediction(from: provider),
-              let name = model.modelDescription.outputDescriptionsByName.keys.first,
+              let name = model.modelDescription.outputDescriptionsByName.keys.sorted().first,
               let value = out.featureValue(for: name)
         else { return nil }
-        if let multi = value.multiArrayValue, multi.count > 0 {
-            return multi[0].doubleValue
-        }
-        return value.doubleValue
+        let probability = value.multiArrayValue.flatMap {
+            $0.count > 0 ? $0[0].doubleValue : nil
+        } ?? value.doubleValue
+        // A model returning NaN/1.7 must not poison the tail maths.
+        return probability.isFinite ? min(1, max(0, probability)) : nil
         #else
         return nil
         #endif
@@ -153,6 +169,7 @@ enum Tiers {
         "withdraw", "donate", "subscribe", "confirm order",
         "cancel subscription", "confirm booking", "book now",
         "remove account", "sign up", "pay now", "order now",
+        "place your order", "place an order", "confirm your order",
     ]
     /// Whole-word / whole-phrase sets: checking 14 labels x 3 affix
     /// forms (42 prefix/suffix/contains scans) per click to answer
@@ -161,9 +178,12 @@ enum Tiers {
     private static let dangerousWords: Set<Substring> =
         Set(dangerousLabels.filter { !$0.contains(" ") }.map { $0[...] })
     private static let dangerousPhrases: Set<String> =
-        Set(dangerousLabels.filter { $0.contains(" ") })
+        Set(dangerousLabels.filter { $0.filter { $0 == " " }.count == 1 })
+    private static let dangerousTrigrams: Set<String> =
+        Set(dangerousLabels.filter { $0.filter { $0 == " " }.count == 2 })
     private static let neverScript = [
-        "do shell script", "doshellscript", "rm -rf", "shutdown",
+        "do shell script", "doshellscript", "rm -rf", "rm -fr",
+        "rm -r -f", "rm -f -r", "rm --recursive", "shutdown",
         "restart", "keychain", "security delete", "diskutil erase",
         // JXA reaches the same places without AppleScript words:
         // $.NSTask / ObjC.import('Foundation') is a shell by another name.
@@ -187,8 +207,16 @@ enum Tiers {
         let words = label.split(separator: " ")
         if words.contains(where: dangerousWords.contains) { return true }
         guard words.count > 1 else { return false }
-        return zip(words, words.dropFirst())
-            .contains { dangerousPhrases.contains($0 + " " + $1) }
+        if zip(words, words.dropFirst())
+            .contains(where: { dangerousPhrases.contains($0 + " " + $1) }) {
+            return true
+        }
+        // "Place your order" is three words; bigrams alone missed it.
+        guard words.count > 2 else { return false }
+        return (0..<(words.count - 2)).contains {
+            dangerousTrigrams.contains(
+                words[$0] + " " + words[$0 + 1] + " " + words[$0 + 2])
+        }
     }
 
     static func classify(_ call: ToolCall, frontApp: String = "") -> Tier {
@@ -196,7 +224,12 @@ enum Tiers {
             (call.args["label"] as? String) ?? "")
         switch call.name {
         case "apple_script":
-            let script = ((call.args["script"] as? String) ?? "").lowercased()
+            // "do  shell\tscript" / "rm\n-rf" dodged the substring
+            // lists with doubled whitespace; collapse it first.
+            let script = ((call.args["script"] as? String) ?? "")
+                .lowercased()
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ")
             if neverScript.contains(where: script.contains) { return .never }
             if confirmScript.contains(where: script.contains) { return .confirm }
             return .reversible
@@ -295,9 +328,10 @@ enum Observation {
         // copied every line reference before the budget walk began.
         for bucket in buckets {
             for line in bucket {
-                if used + line.count > budget, !kept.isEmpty { continue }
+                // utf8 count is stored; grapheme count walked the line.
+                if used + line.utf8.count > budget, !kept.isEmpty { continue }
                 kept.append(line)
-                used += line.count + 1
+                used += line.utf8.count + 1
             }
         }
         return (kept, lines.count - kept.count)
@@ -347,9 +381,18 @@ enum CDPDiff {
         // Count first, build strings only for a diff worth sending:
         // most reads churn too much and the + / - strings were built
         // just to be thrown away.
+        // Unique churn: duplicate labels counted per copy, so a page
+        // with two new "Save" buttons read as twice the churn and
+        // the diff (which dedupes) was refused for nothing.
         var churn = 0
-        for label in new where !oldSet.contains(label) { churn += 1 }
-        for label in old where !newSet.contains(label) { churn += 1 }
+        var counted: Set<String> = []
+        for label in new where !oldSet.contains(label) {
+            if counted.insert(label).inserted { churn += 1 }
+        }
+        counted.removeAll(keepingCapacity: true)
+        for label in old where !newSet.contains(label) {
+            if counted.insert(label).inserted { churn += 1 }
+        }
         guard churn <= max(4, new.count / 2) else { return nil }
         var out: [String] = []
         out.reserveCapacity(churn)
@@ -391,7 +434,10 @@ struct TransitionCache {
     /// one coincidence is not a prediction worth keeping cache for.
     func predict(from: String) -> String? {
         guard let seen = counts[from],
-              let best = seen.max(by: { $0.value < $1.value }),
+              // Ties break by name, not dictionary hash order.
+              let best = seen.max(by: {
+                  ($0.value, $1.key) < ($1.value, $0.key)
+              }),
               best.value >= 2 else { return nil }
         return best.key
     }
@@ -493,8 +539,15 @@ enum Programmatic {
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
     static func route(_ name: String) -> URL? {
         var key = Instant.clean(name)
-        for suffix in routeSuffixes
-        where key.hasSuffix(suffix) { key = String(key.dropLast(suffix.count)) }
+        // "wifi settings preferences": strip until none is left.
+        var stripped = true
+        while stripped {
+            stripped = false
+            for suffix in routeSuffixes where key.hasSuffix(suffix) {
+                key = String(key.dropLast(suffix.count))
+                stripped = true
+            }
+        }
         guard let pane = settingsPanes[key] else { return nil }
         return URL(string: "x-apple.systempreferences:\(pane)")
     }
@@ -505,11 +558,20 @@ enum Programmatic {
 
     /// An app is scriptable when its bundle carries an .sdef (the
     /// scripting definition AppleScript/JXA compile against).
+    private static var scriptableCache: [String: Bool] = [:]
+
     static func isScriptable(appURL: URL) -> Bool {
+        // Listing Contents/Resources (thousands of files in big apps)
+        // ran per apple_script call; the answer cannot change while
+        // the app sits there. ".SDEF" counts too.
+        if let cached = scriptableCache[appURL.path] { return cached }
         let resources = appURL.appendingPathComponent("Contents/Resources")
         let names = (try? FileManager.default
             .contentsOfDirectory(atPath: resources.path)) ?? []
-        return names.contains { $0.hasSuffix(".sdef") }
+        let result = names.contains { $0.lowercased().hasSuffix(".sdef") }
+        if scriptableCache.count > 64 { scriptableCache.removeAll() }
+        scriptableCache[appURL.path] = result
+        return result
     }
 }
 

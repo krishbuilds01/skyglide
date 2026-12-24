@@ -1693,3 +1693,85 @@ import Testing
         #expect(sawAudio)
     }
 }
+
+@Suite struct Cont12Tests {
+    @Test func endpointTrailingOffAndDanglingPeriod() {
+        #expect(Endpoint.score("open chrome and...") < 0.3)
+        #expect(Endpoint.score("open chrome and.") < 0.3)
+        #expect(Endpoint.score("open youtube.") > 0.8)
+        #expect(Endpoint.tail(for: "scroll down now") == 0.45)
+        let long = String(repeating: "search for lofi beats ", count: 30)
+            + "scroll down now"
+        #expect(Endpoint.score(long) > 0.8)
+    }
+
+    @Test func tiersTrigramAndWhitespaceScripts() {
+        func call(_ name: String, _ args: [String: Any]) -> ToolCall {
+            ToolCall(id: "t", name: name, args: args)
+        }
+        #expect(Tiers.isDangerous("Place your order"))
+        #expect(Tiers.isDangerous("Place an order"))
+        #expect(!Tiers.isDangerous("Order history"))
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "do  shell\tscript \"ls\""])) == .never)
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "rm\n-r -f /tmp/x"])) == .never)
+        #expect(Tiers.classify(call("apple_script",
+            ["script": "tell app \"Finder\" to get name"])) == .reversible)
+    }
+
+    @Test func omniParserDropsGarbage() {
+        let items: [[String: Any]] = [
+            ["label": "Like\nnow", "x": 0.5, "y": 0.5],
+            ["label": "Like now", "x": 0.501, "y": 0.5],
+            ["label": "Neg", "x": -0.2, "y": 0.5],
+            ["label": "Far", "x": 1920, "y": 100],
+            ["label": "Box", "bbox": [0.8, 0.8, 0.2, 0.2].map { NSNumber(value: $0) }],
+            ["label": "  ", "x": 0.1, "y": 0.1],
+        ]
+        let elements = OmniParser.elements(from: items)
+        #expect(elements.map(\.label) == ["Like now", "Box"])
+        #expect(elements[0].x == 500 || elements[0].x == 499)
+        #expect(elements[1].x == 500 || elements[1].x == 499)
+    }
+
+    @Test func filesUrlQuotesAndFileScheme() {
+        #expect(Files.url("\"~/Downloads\"").path.hasSuffix("/Downloads"))
+        #expect(Files.url("  ~/Downloads  ").path.hasSuffix("/Downloads"))
+        #expect(Files.url("file:///Users/test/My%20File.txt").path
+            == "/Users/test/My File.txt")
+    }
+
+    @Test func snapshotDiffCapCountsAll() {
+        func entry(_ label: String) -> SnapshotDiff.Entry {
+            SnapshotDiff.Entry(
+                element: ScreenElement(role: "Button", label: label,
+                                       x: 10, y: 10),
+                signature: "s")
+        }
+        let old = (0..<20).map { entry("Old \($0)") }
+        let new = (0..<20).map { entry("New \($0)") }
+        let lines = SnapshotDiff.lines(old: old, new: new)
+        #expect(lines.count == SnapshotDiff.cap + 1)
+        #expect(lines.last == "…and 28 more changes")
+    }
+
+    @Test func takeoverAndEscapeClockGuards() {
+        var mouse = Takeover()
+        mouse.taskStarted(at: 0)
+        #expect(!mouse.moved(x: .nan, y: 0, at: 1))
+        #expect(mouse.moved(x: 50, y: 0, at: 1.1))
+        var esc = EscapeKey()
+        #expect(esc.press(at: 100, busy: true, connected: true) == .stop)
+        #expect(esc.press(at: 5, busy: true, connected: true) == .stop)
+    }
+
+    @Test func schedulesStillParseAfterTableHoist() {
+        #expect(Schedules.parse("daily 9 a.m.") != nil)
+        #expect(Schedules.parse("every monday 9am") != nil)
+        #expect(Schedules.parse("first monday of month 9am") != nil)
+        #expect(Schedules.parse("25 dec 9am") != nil)
+        #expect(Schedules.parse("in 1h30m") != nil)
+        #expect(Schedules.parse("weekly funday 9am") == nil)
+    }
+}

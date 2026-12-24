@@ -72,6 +72,7 @@ final class LocalPartials {
     }
 
     private func begin() {
+        gate.tailSeconds = 1.0 // until this utterance's first partial
         guard let recognizer else { return }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
@@ -101,7 +102,14 @@ final class LocalPartials {
                     self.request = nil
                     return
                 }
-                if let text, !text.isEmpty { self.onPartial?(text) }
+                if let text, !text.isEmpty {
+                    // Endpoint was computed nowhere: the gate held a
+                    // flat 1.0 s tail after finished sentences and
+                    // dangling ones alike. Finished flushes at 0.45 s,
+                    // "open chrome and…" holds 1.4 s.
+                    self.gate.tailSeconds = Endpoint.tail(for: text)
+                    self.onPartial?(text)
+                }
                 if isFinal { self.task = nil; self.request = nil }
             }
         }

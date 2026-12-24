@@ -125,7 +125,8 @@ enum Settings {
     @discardableResult
     static func addQuotaTokens(_ tokens: Int) -> Double {
         let state = quotaState()
-        let total = state.tokens + max(0, tokens)
+        // Capped: a wild token count overflowed Int and trapped.
+        let total = state.tokens + min(max(0, tokens), dailyTokenBudget)
         quotaCache = (state.day, total)
         defaults.set(state.day, forKey: "quotaDay")
         defaults.set(total, forKey: "quotaTokens")
@@ -168,8 +169,12 @@ enum Settings {
     static var hotKey: (code: Int, modifiers: Int, label: String) {
         get {
             let label = defaults.string(forKey: "hotKeyLabel") ?? "option shift space"
-            let code = defaults.object(forKey: "hotKeyCode") as? Int ?? 49
-            let modifiers = defaults.object(forKey: "hotKeyModifiers") as? Int ?? 2560 // option|shift
+            // Clamped: a corrupt defaults value trapped UInt32(code)
+            // at hot-key registration, on every launch.
+            let code = min(127, max(0,
+                defaults.object(forKey: "hotKeyCode") as? Int ?? 49))
+            let modifiers = min(0xFFFF, max(0,
+                defaults.object(forKey: "hotKeyModifiers") as? Int ?? 2560))
             return (code, modifiers, label)
         }
         set {
@@ -198,18 +203,30 @@ enum Settings {
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data,
-              let key = String(data: data, encoding: .utf8), !key.isEmpty
+              let raw = String(data: data, encoding: .utf8)
         else { return nil }
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
         cachedKey = key
         return key
     }
 
     static func saveAPIKey(_ key: String) -> Bool {
-        SecItemDelete(keyQuery as CFDictionary)
-        var item = keyQuery
-        item[kSecValueData as String] = Data(key.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { return false }
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return false }
+        // Update in place, add only when absent: delete-then-add lost
+        // the old key for good when the add failed.
+        let update = [kSecValueData as String: Data(key.utf8)]
+        var status = SecItemUpdate(keyQuery as CFDictionary,
+                                   update as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = keyQuery
+            item[kSecValueData as String] = Data(key.utf8)
+            item[kSecAttrAccessible as String] =
+                kSecAttrAccessibleAfterFirstUnlock
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { return false }
         cachedKey = key
         return true
     }

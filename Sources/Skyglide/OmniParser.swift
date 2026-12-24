@@ -32,10 +32,24 @@ enum OmniParser {
             lastFailure = Date()
             return []
         }
-        return items.prefix(60).compactMap { item in
-            guard let label = (item["label"] as? String) ?? (item["content"] as? String),
-                  !label.isEmpty
-            else { return nil }
+        return elements(from: items)
+    }
+
+    /// Pure parse, split out for tests. A server answering garbage
+    /// (negative/NaN coords, reversed bbox, newline labels, the same
+    /// icon five times) used to clamp it all into clickable marks.
+    static func elements(from items: [[String: Any]]) -> [ScreenElement] {
+        var out: [ScreenElement] = []
+        for item in items {
+            if out.count >= 60 { break }
+            let rawLabel = (item["label"] as? String)
+                ?? (item["content"] as? String) ?? ""
+            // One line, capped: a newline in a label forged extra
+            // element lines in the list the model reads.
+            let label = String(rawLabel
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ").prefix(60))
+            guard !label.isEmpty else { continue }
             // Real OmniParser returns bbox [x1,y1,x2,y2]; click its centre.
             var rawX = (item["x"] as? NSNumber)?.doubleValue
             var rawY = (item["y"] as? NSNumber)?.doubleValue
@@ -44,11 +58,23 @@ enum OmniParser {
                 rawX = (bbox[0].doubleValue + bbox[2].doubleValue) / 2
                 rawY = (bbox[1].doubleValue + bbox[3].doubleValue) / 2
             }
-            guard let rawX, let rawY else { return nil }
+            guard let rawX, let rawY,
+                  rawX.isFinite, rawY.isFinite,
+                  rawX >= 0, rawY >= 0 else { continue }
             let x = rawX <= 1 ? rawX * 999 : rawX
             let y = rawY <= 1 ? rawY * 999 : rawY
-            return ScreenElement(role: "Icon", label: String(label.prefix(60)),
-                                 x: Int(min(999, max(0, x))), y: Int(min(999, max(0, y))))
+            // Past the frame is a wrong click, not an edge click:
+            // pixel coords from a bigger picture clamped to the rim.
+            guard x <= 999, y <= 999 else { continue }
+            let element = ScreenElement(role: "Icon", label: label,
+                                        x: Int(x.rounded()),
+                                        y: Int(y.rounded()))
+            if out.contains(where: {
+                $0.label == label && abs($0.x - element.x) <= 6
+                    && abs($0.y - element.y) <= 6
+            }) { continue }
+            out.append(element)
         }
+        return out
     }
 }

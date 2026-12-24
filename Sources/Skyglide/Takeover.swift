@@ -21,6 +21,8 @@ struct Takeover {
 
     /// True when this movement means the user wants the mouse.
     mutating func moved(x: Double, y: Double, at now: Double) -> Bool {
+        // A NaN delta poisoned offset for the rest of the task.
+        guard x.isFinite, y.isFinite, now.isFinite else { return false }
         if now - lastMove > Self.pause { offset = (0, 0) }
         lastMove = now
         guard now >= countsFrom else { return false }
@@ -59,6 +61,9 @@ struct Halt {
 
     mutating func stop(_ reason: Reason, calls ids: [String], at now: Double) {
         (self.reason, stoppedAt, userSpoke) = (reason, now, false)
+        // Answered ids are removed; unanswered ones from long-dead
+        // batches must not accumulate for the whole call.
+        if calls.count > 256 { calls.removeAll() }
         for id in ids { calls[id] = reason }
     }
 
@@ -87,7 +92,10 @@ struct EscapeKey {
 
     mutating func press(at now: Double, busy: Bool, connected: Bool) -> Action {
         guard connected else { armedAt = -Double.infinity; return .ignore }
-        if now - armedAt <= Self.window { armedAt = -Double.infinity; return .disconnect }
+        // now < armedAt is a clock reset, not a fast second press.
+        if now >= armedAt, now - armedAt <= Self.window {
+            armedAt = -Double.infinity; return .disconnect
+        }
         armedAt = now
         return busy ? .stop : .ignore
     }

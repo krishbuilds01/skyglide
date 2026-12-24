@@ -389,7 +389,14 @@ enum Browser {
         guard let previous, previous.url == url,
               let diff = CDPDiff.compress(old: previous.labels, new: labels)
         else { return full }
-        let head = full.split(separator: "\n").prefix(2).joined(separator: "\n")
+        // First two lines by index: split copied every line of the
+        // full read (text + all labels) to keep two.
+        var head = full
+        var breaks = 0
+        for index in full.indices where full[index] == "\n" {
+            breaks += 1
+            if breaks == 2 { head = String(full[..<index]); break }
+        }
         return head + "\nClickable changed: "
             + (diff.isEmpty ? "nothing" : diff.joined(separator: " | "))
             + "\n(\(labels.count) clickable total; browser_click by exact label as before)"

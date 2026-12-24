@@ -100,6 +100,14 @@ enum SnapshotDiff {
     static func lines(old: [Entry], new: [Entry]) -> [String] {
         var unmatched = old
         var out: [String] = []
+        var total = 0
+        // Past the cap only the count is read; building every line
+        // (label interpolation per element) to throw it away was
+        // the churn-heavy observe's quiet tax (bench/cont12-mac.js).
+        func emit(_ line: @autoclosure () -> String) {
+            total += 1
+            if out.count < cap { out.append(line()) }
+        }
         for entry in new {
             // Same role and label, nearest centre: two "Delete" buttons
             // match their own selves, not each other.
@@ -113,20 +121,20 @@ enum SnapshotDiff {
                 if distance < bestDistance { (best, bestDistance) = (index, distance) }
             }
             guard let best else {
-                out.append("+ \(entry.element.line)")
+                emit("+ \(entry.element.line)")
                 continue
             }
             let before = unmatched.remove(at: best)
             if bestDistance > 6 {
-                out.append("~ \(entry.element.line) (moved from @\(before.element.x),\(before.element.y))")
+                emit("~ \(entry.element.line) (moved from @\(before.element.x),\(before.element.y))")
             } else if !entry.signature.isEmpty && !before.signature.isEmpty
                         && entry.signature != before.signature {
-                out.append("~ \(entry.element.line) (state changed)")
+                emit("~ \(entry.element.line) (state changed)")
             }
         }
-        for entry in unmatched { out.append("- \(entry.element.line)") }
-        if out.count > cap {
-            return Array(out.prefix(cap)) + ["…and \(out.count - cap) more changes"]
+        for entry in unmatched { emit("- \(entry.element.line)") }
+        if total > cap {
+            return out + ["…and \(total - cap) more changes"]
         }
         return out
     }

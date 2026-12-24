@@ -38,19 +38,64 @@ enum Schedules {
         "afternoons": "2:00pm", "evening": "6:00pm",
         "evenings": "6:00pm", "night": "9:00pm", "nights": "9:00pm"]
 
+    // Parse tables built once, not literals per parse (load() parses
+    // every stored spec; bench/cont12-mac.js).
+    private static let dayNames: Set<String> = ["sun", "sunday", "mon",
+        "monday", "tue", "tues", "tuesday", "wed", "wednesday", "thu",
+        "thur", "thurs", "thursday", "fri", "friday", "sat", "saturday"]
+    private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
+        "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
+        "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
+        "fri": 6, "friday": 6, "sat": 7, "saturday": 7]
+    private static let months = ["jan": 1, "january": 1, "feb": 2,
+        "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
+        "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
+        "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
+        "october": 10, "nov": 11, "november": 11, "dec": 12,
+        "december": 12]
+    private static let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30,
+                                 31, 30, 31]
+    private static let nthMap = ["first": 1, "1st": 1, "second": 2,
+        "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+        "fifth": 5, "5th": 5, "last": -1]
+    private static let units: [(String, Int)] = [("months", 2592000),
+        ("month", 2592000), ("fortnights", 1209600),
+        ("fortnight", 1209600), ("seconds", 1), ("second", 1),
+        ("secs", 1), ("sec", 1), ("minutes", 60), ("minute", 60),
+        ("mins", 60), ("min", 60), ("hours", 3600), ("hour", 3600),
+        ("hrs", 3600), ("hr", 3600), ("days", 86400), ("day", 86400),
+        ("weeks", 604800), ("week", 604800),
+        ("s", 1), ("m", 60), ("h", 3600), ("d", 86400), ("w", 604800)]
+
     private static var file: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".skyglide-schedules-mac.json")
     }
 
+    /// due() checks every 30 s; that used to re-read, re-decode and
+    /// re-parse every stored spec each time. Cache on mtime+size, so
+    /// a hand edit still lands on the next check.
+    private static var cache: (mtime: Date, size: Int, entries: [Entry])?
+
     private static func load() -> [Entry] {
+        let attrs = try? FileManager.default.attributesOfItem(
+            atPath: file.path)
+        let mtime = attrs?[.modificationDate] as? Date
+        let size = attrs?[.size] as? Int
+        if let cache, let mtime, let size,
+           cache.mtime == mtime, cache.size == size {
+            return cache.entries
+        }
         guard let data = try? Data(contentsOf: file),
               let store = try? JSONDecoder().decode(Store.self, from: data)
-        else { return [] }
+        else {
+            cache = nil
+            return []
+        }
         // Normalise + dedupe: a hand-edited "Morning" row never matched
         // cancel("morning") and duplicates fired twice (JS parity).
         var seen = Set<String>()
-        return store.entries.compactMap { entry in
+        let entries = store.entries.compactMap { entry -> Entry? in
             var e = entry
             e.name = Routines.key(e.name)
             e.spec = e.spec.trimmingCharacters(in: .whitespaces).lowercased()
@@ -61,6 +106,8 @@ enum Schedules {
                   seen.insert(e.name).inserted else { return nil }
             return e
         }
+        if let mtime, let size { cache = (mtime, size, entries) }
+        return entries
     }
 
     private static func save(_ entries: [Entry]) {
@@ -68,6 +115,12 @@ enum Schedules {
             try? data.write(to: file, options: .atomic)
             try? FileManager.default.setAttributes(
                 [.posixPermissions: 0o600], ofItemAtPath: file.path)
+            let attrs = try? FileManager.default.attributesOfItem(
+                atPath: file.path)
+            if let mtime = attrs?[.modificationDate] as? Date,
+               let size = attrs?[.size] as? Int {
+                cache = (mtime, size, entries)
+            } else { cache = nil }
         }
     }
 
@@ -94,9 +147,12 @@ enum Schedules {
     static func parse(_ text: String) -> Spec? {
         // "daily at 9am" / "9:30 pm" / "in 30 minutes" (schedule.js parity):
         // people say am/pm, rejecting it burned a turn teaching 24h.
-        var parts = text.lowercased()
-            .replacingOccurrences(of: "a.m.", with: "am") // "9 a.m." is 9am
-            .replacingOccurrences(of: "p.m.", with: "pm")
+        var lowered = text.lowercased()
+        if lowered.contains("m.") { // most specs have no dotted am/pm
+            lowered = lowered.replacingOccurrences(of: "a.m.", with: "am")
+                .replacingOccurrences(of: "p.m.", with: "pm")
+        }
+        var parts = lowered
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
             .filter { $0 != "at" } // tabs too, like schedule.js \s+
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
@@ -186,10 +242,6 @@ enum Schedules {
                        "evening": "6:00pm", "night": "9:00pm"][parts[1]] {
             parts = ["tonight", when]
         }
-        let dayNames = ["sun", "sunday", "mon", "monday", "tue", "tues",
-                        "tuesday", "wed", "wednesday", "thu", "thur",
-                        "thurs", "thursday", "fri", "friday", "sat",
-                        "saturday"]
         // "daily 9 in the morning" / "friday 6 in the evening".
         if let i = parts.firstIndex(of: "in"), i > 0, i + 2 < parts.count,
            parts[i + 1] == "the",
@@ -200,7 +252,7 @@ enum Schedules {
         // "9am every monday" / "weekly on monday" / "every week on
         // monday" / "on weekdays 9am" word order (JS parity).
         if parts.count == 3, ["every", "on"].contains(parts[1]),
-           dayNames.contains(parts[2]) {
+           Self.dayNames.contains(parts[2]) {
             parts = ["weekly", parts[2], parts[0]]
         }
         if parts.count == 4, parts[0] == "weekly", parts[1] == "on" {
@@ -217,16 +269,16 @@ enum Schedules {
         // "every friday evening" / "monday evening": weekly daypart.
         let daypartTime = Self.daypartTime
         if let when = parts.last.flatMap({ daypartTime[$0] }) {
-            if parts.count == 2, dayNames.contains(parts[0]) {
+            if parts.count == 2, Self.dayNames.contains(parts[0]) {
                 parts = ["weekly", parts[0], when]
             } else if parts.count == 3, parts[0] == "every",
-                      dayNames.contains(parts[1]) {
+                      Self.dayNames.contains(parts[1]) {
                 parts = ["weekly", parts[1], when]
             }
         }
         // "monday morning 8am" / "every monday morning 8" /
         // "next monday morning": daypart + day (JS parity).
-        if parts.count == 3, dayNames.contains(parts[0]),
+        if parts.count == 3, Self.dayNames.contains(parts[0]),
            daypartTime[parts[1]] != nil {
             var t = parts[2]
             if !t.hasSuffix("am"), !t.hasSuffix("pm"), Int(t) != nil {
@@ -235,7 +287,7 @@ enum Schedules {
             parts = ["weekly", parts[0], t]
         }
         if parts.count == 4, parts[0] == "every",
-           dayNames.contains(parts[1]), daypartTime[parts[2]] != nil {
+           Self.dayNames.contains(parts[1]), daypartTime[parts[2]] != nil {
             var t = parts[3]
             if !t.hasSuffix("am"), !t.hasSuffix("pm"), Int(t) != nil {
                 t += daypartTime[parts[2]]!.hasSuffix("am") ? "am" : "pm"
@@ -243,7 +295,7 @@ enum Schedules {
             parts = ["weekly", parts[1], t]
         }
         if parts.count == 3, ["next", "this", "on"].contains(parts[0]),
-           dayNames.contains(parts[1]),
+           Self.dayNames.contains(parts[1]),
            let when = daypartTime[parts[2]] {
             parts = [parts[0], parts[1], when]
         }
@@ -389,10 +441,7 @@ enum Schedules {
                 parts = ["weekdays", parts[2]]
             } else if ["weekend", "weekends"].contains(parts[1]) {
                 parts = ["weekends", parts[2]]
-            } else if ["sun", "sunday", "mon", "monday", "tue", "tues",
-                       "tuesday", "wed", "wednesday", "thu", "thur",
-                       "thurs", "thursday", "fri", "friday", "sat",
-                       "saturday"].contains(parts[1]) {
+            } else if Self.dayNames.contains(parts[1]) {
                 parts = ["weekly", parts[1], parts[2]]
             }
         }
@@ -434,12 +483,7 @@ enum Schedules {
         // "next friday 9am" / "this friday" / "on friday": one-shot
         // on that weekday's next occurrence (JS parity).
         if parts.count == 3, ["next", "this", "on"].contains(parts[0]) {
-            let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
-                          "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
-                          "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
-                          "thursday": 5, "fri": 6, "friday": 6,
-                          "sat": 7, "saturday": 7]
-            guard let day = dayMap[parts[1]],
+            guard let day = Self.dayMap[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .onceDay(day: day, hour: hour, minute: minute)
         }
@@ -499,16 +543,8 @@ enum Schedules {
                 rest = Array(rest.dropFirst(rest.first == "monthly" ? 1 : 2))
             }
             if rest.first == "every" { rest.removeFirst() }
-            let nthMap = ["first": 1, "1st": 1, "second": 2, "2nd": 2,
-                          "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
-                          "fifth": 5, "5th": 5, "last": -1]
-            let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
-                          "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
-                          "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
-                          "thursday": 5, "fri": 6, "friday": 6,
-                          "sat": 7, "saturday": 7]
-            if rest.count >= 3, let nth = nthMap[rest[0]],
-               let day = dayMap[rest[1]],
+            if rest.count >= 3, let nth = Self.nthMap[rest[0]],
+               let day = Self.dayMap[rest[1]],
                let (hour, minute) = time(rest.last ?? ""),
                rest.count == 3
                 || Array(rest[2..<(rest.count - 1)]) == ["of", "month"]
@@ -525,24 +561,16 @@ enum Schedules {
                 rest = Array(rest.dropFirst(2))
             }
             if rest.first == "on" { rest.removeFirst() }
-            let months = ["jan": 1, "january": 1, "feb": 2, "february": 2,
-                          "mar": 3, "march": 3, "apr": 4, "april": 4,
-                          "may": 5, "jun": 6, "june": 6, "jul": 7,
-                          "july": 7, "aug": 8, "august": 8, "sep": 9,
-                          "sept": 9, "september": 9, "oct": 10,
-                          "october": 10, "nov": 11, "november": 11,
-                          "dec": 12, "december": 12]
-            let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
             if rest.count == 3, let (hour, minute) = time(rest[2]) {
                 let domOf = { (v: String) in
                     Int(v.filter { $0.isNumber }) }
-                if let month = months[rest[0]], let dom = domOf(rest[1]),
-                   (1...maxDom[month - 1]).contains(dom) {
+                if let month = Self.months[rest[0]], let dom = domOf(rest[1]),
+                   (1...Self.maxDom[month - 1]).contains(dom) {
                     return .yearly(month: month, dom: dom,
                                    hour: hour, minute: minute)
                 }
-                if let month = months[rest[1]], let dom = domOf(rest[0]),
-                   (1...maxDom[month - 1]).contains(dom) {
+                if let month = Self.months[rest[1]], let dom = domOf(rest[0]),
+                   (1...Self.maxDom[month - 1]).contains(dom) {
                     return .yearly(month: month, dom: dom,
                                    hour: hour, minute: minute)
                 }
@@ -607,11 +635,6 @@ enum Schedules {
         // "mon-fri" / "monday to friday" / "tue/thu" are the same set
         // said shorter; a bare "monday 9am" is weekly.
         if parts.count >= 2, let (hour, minute) = time(parts.last ?? "") {
-            let dayMap = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
-                          "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
-                          "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
-                          "thursday": 5, "fri": 6, "friday": 6,
-                          "sat": 7, "saturday": 7]
             var toks: [String] = []
             for part in parts.dropLast() {
                 toks += part.split(whereSeparator: { $0 == "," || $0 == "/" })
@@ -627,11 +650,11 @@ enum Schedules {
                 let to = i + 2 < toks.count && toks[i + 1] == "to"
                 let a = isRange ? range[0] : toks[i]
                 let b: String? = isRange ? range[1] : (to ? toks[i + 2] : nil)
-                guard let da = dayMap[a],
-                      b == nil || dayMap[b ?? ""] != nil else {
+                guard let da = Self.dayMap[a],
+                      b == nil || Self.dayMap[b ?? ""] != nil else {
                     ok = false; break
                 }
-                if let b, let db = dayMap[b] {
+                if let b, let db = Self.dayMap[b] {
                     var d = da
                     while true {
                         days.append(d)
@@ -663,26 +686,13 @@ enum Schedules {
             guard let (hour, minute) = time(parts[2]) else { return nil }
             return .daily(hour: hour, minute: minute)
         case 3 where parts[0] == "weekly":
-            let days = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2,
-                        "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
-                        "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5,
-                        "thursday": 5, "fri": 6, "friday": 6,
-                        "sat": 7, "saturday": 7]
-            guard let day = days[parts[1]],
+            guard let day = Self.Self.dayMap[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .weekly(day: day, hour: hour, minute: minute)
         case 2...7 where parts[0] == "every" || parts[0] == "in":
             // "in 30m", "in 30 minutes" and compound "in 1h30m" /
             // "every 2 hours 30 minutes" all parse (schedule.js parity).
             var rest = parts.dropFirst().joined()
-            let units: [(String, Int)] = [("months", 2592000),
-                ("month", 2592000), ("fortnights", 1209600),
-                ("fortnight", 1209600), ("seconds", 1), ("second", 1),
-                ("secs", 1), ("sec", 1), ("minutes", 60), ("minute", 60),
-                ("mins", 60), ("min", 60), ("hours", 3600), ("hour", 3600),
-                ("hrs", 3600), ("hr", 3600), ("days", 86400), ("day", 86400),
-                ("weeks", 604800), ("week", 604800),
-                ("s", 1), ("m", 60), ("h", 3600), ("d", 86400), ("w", 604800)]
             var seconds = 0.0, chunks = 0
             var lastWasHour = false
             while !rest.isEmpty {
@@ -695,7 +705,7 @@ enum Schedules {
                       let amount = Double(digits), amount >= 0, // "0h30m" like JS
                       chunks < 3 else { return nil }
                 rest = String(rest.dropFirst(digits.count))
-                guard let (word, mult) = units.first(where: { rest.hasPrefix($0.0) })
+                guard let (word, mult) = Self.units.first(where: { rest.hasPrefix($0.0) })
                 else { return nil }
                 seconds += (amount * Double(mult)).rounded()
                 chunks += 1
