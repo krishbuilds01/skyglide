@@ -12,6 +12,7 @@ final class VoicePreview: ObservableObject {
     private var player: AVAudioPlayer?
     private var cache: [Voice: Data] = [:]
     private var prefetching = false
+    private var inFlight: [Voice: Task<Data?, Never>] = [:]
 
     private var folder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -47,6 +48,16 @@ final class VoicePreview: ObservableObject {
     }
 
     private func fetch(_ voice: Voice) async -> Data? {
+        // Prefetch + a click on the same voice fetched it twice.
+        if let running = inFlight[voice] { return await running.value }
+        let task = Task { await fetchWithRetry(voice) }
+        inFlight[voice] = task
+        let result = await task.value
+        inFlight[voice] = nil
+        return result
+    }
+
+    private func fetchWithRetry(_ voice: Voice) async -> Data? {
         // Retry: free-tier TTS rate-limits bursts; a voice that failed once
         // usually lands on the second or third try.
         for attempt in 0..<3 {
@@ -64,17 +75,21 @@ final class VoicePreview: ObservableObject {
     private func fetchOnce(_ voice: Voice) async -> (Data?, Bool) {
         if let hit = cache[voice] { cached.insert(voice); return (hit, true) }
         let file = folder.appendingPathComponent("\(voice.rawValue).wav")
-        if let saved = try? Data(contentsOf: file) {
+        // A truncated/corrupt cache file was trusted forever and the
+        // voice simply never played. WAV magic + a real payload or refetch.
+        if let saved = try? Data(contentsOf: file), saved.count > 44,
+           saved.prefix(4) == Data("RIFF".utf8) {
             cache[voice] = saved
             cached.insert(voice)
             return (saved, true)
         }
-        let keyChars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        guard let key = Settings.apiKey?.addingPercentEncoding(withAllowedCharacters: keyChars),
-              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=\(key)")
+        guard let key = Settings.apiKey,
+              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent")
         else { return (nil, false) }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"
+        // Header, not ?key= in the URL (logs/proxies keep URLs).
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = [
             "contents": [["parts": [["text": "Hi, I'm Skyglide."]]]],
@@ -91,7 +106,9 @@ final class VoicePreview: ObservableObject {
               let candidates = json["candidates"] as? [[String: Any]],
               let content = candidates.first?["content"] as? [String: Any],
               let parts = content["parts"] as? [[String: Any]],
-              let inline = parts.first?["inlineData"] as? [String: Any],
+              // Audio part need not be first; a text part ahead of it
+              // read as a permanent failure.
+              let inline = parts.compactMap({ $0["inlineData"] as? [String: Any] }).first,
               let base64 = inline["data"] as? String,
               let pcm = Data(base64Encoded: base64)
         else { return (nil, false) } // blocked/empty reply: same answer on retry

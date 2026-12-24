@@ -22,21 +22,41 @@ enum Desktop {
 
     /// Finder's icon layer is on screen in every Space but the ones of full screen apps.
     static func isShowing(on display: CGRect) -> Bool {
+        isShowing(windows(), on: display)
+    }
+
+    private static func isShowing(_ list: [Window], on display: CGRect) -> Bool {
         guard let finder = finder?.processIdentifier else { return false }
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
-        return windows().contains { $0.pid == finder && $0.layer == iconLevel && $0.bounds.intersects(display) }
+        return list.contains { $0.pid == finder && $0.layer == iconLevel && $0.bounds.intersects(display) }
     }
 
     /// Apps with a window over this display, not counting slivers and invisible ones.
+    /// Front-to-back window order, deduped: a Set made the order random.
     static func appsInFront(on display: CGRect) -> [NSRunningApplication] {
-        let covering = windows().filter {
-            let visible = $0.bounds.intersection(display)
-            return $0.layer == 0 && $0.alpha > 0 && $0.pid != getpid() && visible.width > 60 && visible.height > 60
-        }
-        return Set(covering.map(\.pid)).compactMap(NSRunningApplication.init(processIdentifier:))
+        appsInFront(windows(), on: display)
     }
 
-    static func isClear(on display: CGRect) -> Bool { appsInFront(on: display).isEmpty && isShowing(on: display) }
+    private static func appsInFront(_ list: [Window], on display: CGRect) -> [NSRunningApplication] {
+        var seen: Set<pid_t> = []
+        var apps: [NSRunningApplication] = []
+        for window in list {
+            let visible = window.bounds.intersection(display)
+            guard window.layer == 0, window.alpha > 0.01, window.pid != getpid(),
+                  visible.width > 60, visible.height > 60,
+                  seen.insert(window.pid).inserted,
+                  let app = NSRunningApplication(processIdentifier: window.pid)
+            else { continue }
+            apps.append(app)
+        }
+        return apps
+    }
+
+    /// One window enumeration, not two (isClear ran both helpers).
+    static func isClear(on display: CGRect) -> Bool {
+        let list = windows()
+        return appsInFront(list, on: display).isEmpty && isShowing(list, on: display)
+    }
 
     /// Differs between Spaces, so it tells when one has changed.
     static func windowNumbers() -> Set<Int> { Set(windows().filter { $0.layer <= 0 }.map(\.number)) }

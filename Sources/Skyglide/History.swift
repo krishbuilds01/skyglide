@@ -174,7 +174,7 @@ enum History {
     }
 
     static func list(count: Int = 20) -> String {
-        let rows = load().suffix(max(1, count)).reversed()
+        let rows = load().suffix(min(100, max(1, count))).reversed()
         if rows.isEmpty { return "No actions yet this session" }
         // Local time: at is ISO/UTC, slicing it showed IST users a clock
         // 5.5 hours behind the one on their wall (history.js parity).
@@ -199,6 +199,7 @@ enum History {
     static func restore(_ entry: Entry) {
         var entries = load()
         entries.append(entry)
+        if entries.count > 100 { entries = Array(entries.suffix(100)) }
         save(entries)
     }
 

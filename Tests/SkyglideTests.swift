@@ -1620,3 +1620,76 @@ import Testing
         #expect(settling.isDone(picture(100), at: 0.4))
     }
 }
+
+@Suite struct Cont11Tests {
+    @Test func classifyCodesAreWholeTokens() {
+        #expect(LiveFailure.classify("limit 1500 tokens") == .unknown)
+        #expect(LiveFailure.classify("used 4290 tokens") == .unknown)
+        #expect(LiveFailure.classify("HTTP 429 too many") == .billing)
+        #expect(LiveFailure.classify("error 500") == .unavailable)
+    }
+
+    @Test func sequencerSurvivesClockReset() {
+        var seq = ChunkSequencer()
+        #expect(seq.accept(start: 10000, duration: 0.05))
+        #expect(seq.accept(start: 10, duration: 0.05))
+        #expect(seq.accept(start: 10.05, duration: 0.05))
+        #expect(!seq.accept(start: 10.05, duration: 0.05))
+    }
+
+    @Test func expandNeverReexpandsValues() {
+        #expect(Routines.expand("Say {{a}}", params: "a={{a}}") == "Say {{a}}")
+        #expect(Routines.expand("Mail {{subject}}", params: "subject=Hi, there")
+                == "Mail Hi, there")
+        #expect(Routines.expand("a { { b }} {{x}}", params: "x=1") == "a { { b }} 1")
+        #expect(Routines.expand("{{a}} {{b}}", params: "a=1, b=2") == "1 2")
+    }
+
+    @Test func localBrainNormalises() {
+        #expect(LocalBrain.normalized("http://127.0.0.1:11434/").root == "http://127.0.0.1:11434")
+        #expect(LocalBrain.normalized("http://host:1234/api/").ollama)
+        #expect(LocalBrain.normalized("http://host:1234/api/").root == "http://host:1234")
+        #expect(LocalBrain.normalized("http://host:1234/v1").root == "http://host:1234")
+        #expect(!LocalBrain.normalized("http://host:1234/v1").ollama)
+        let reply = LocalBrain.parse(
+            #"{"say":123,"tools":[{"name":"click named","args":"{\"label\":\"Save\"}"}],"done":"True"}"#)
+        #expect(reply?.say == "123")
+        #expect(reply?.tools.first?.name == "click_named")
+        #expect(reply?.tools.first?.args["label"] as? String == "Save")
+        #expect(reply?.done == true)
+        #expect(LocalBrain.modelMatches("qwen2.5vl:latest", want: "qwen2.5vl"))
+        #expect(LocalBrain.modelMatches("Qwen2.5VL", want: "qwen2.5vl:latest"))
+        #expect(!LocalBrain.modelMatches("qwen2.5vl2", want: "qwen2.5vl"))
+    }
+
+    @Test func captionTailAndReading() {
+        #expect(Overlay.tail("short") == "short")
+        #expect(Overlay.tail("abcdef", limit: 3) == "…def")
+        #expect(Overlay.tail("abc", limit: 0) == "")
+        let cjk = String(repeating: "你好世界这是一个长回复", count: 6)
+        #expect(Overlay.readingSeconds(cjk) > 4)
+    }
+
+    @Test func tilingCenterShareAndUpdatePrerelease() {
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let center = Tiling.regions(for: "center_50%", in: area)
+        #expect(center == [CGRect(x: 250, y: 200, width: 500, height: 400)])
+        #expect(!Update.isNewer("v1.8.2-beta", than: "1.8.2"))
+        #expect(Update.isNewer("v1.8.3-beta", than: "1.8.2"))
+    }
+
+    @Test func liveParseSkipsEmptyAndNonAudio() {
+        let events = LiveClient.parse([
+            "serverContent": ["inputTranscription": ["text": ""],
+                              "modelTurn": ["parts": [
+                                  ["inlineData": ["mimeType": "image/jpeg", "data": "aGk="]],
+                                  ["inlineData": ["mimeType": "audio/pcm", "data": "aGk="]],
+                              ]]],
+            "toolCall": ["functionCalls": [["id": "1", "name": ""]]],
+        ])
+        #expect(events.count == 1)
+        var sawAudio = false
+        for event in events { if case .audio = event { sawAudio = true } }
+        #expect(sawAudio)
+    }
+}

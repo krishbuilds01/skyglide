@@ -6,12 +6,22 @@ enum Routines {
     private static var file: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".skyglide-memory.json")
     }
+    /// Cached by mtime+size: every get/list/peek re-read and re-parsed
+    /// the file on the main actor. External edits still land.
+    private static var cached: (stamp: String, all: [String: String])?
     private static func load() -> [String: String] {
-        guard let data = try? Data(contentsOf: file) else { return [:] }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: file.path)
+        let stamp = "\(attrs?[.modificationDate] as? Date ?? .distantPast)-\(attrs?[.size] as? Int ?? -1)"
+        if let cached, cached.stamp == stamp { return cached.all }
+        guard let data = try? Data(contentsOf: file) else {
+            cached = (stamp, [:]); return [:]
+        }
         // One corrupt value used to fail the whole cast: every routine
         // vanished, and the next save overwrote the file with just one.
         let raw = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        return raw.compactMapValues { $0 as? String }
+        let all = raw.compactMapValues { $0 as? String }
+        cached = (stamp, all)
+        return all
     }
     /// One key shape everywhere (Linux/Windows parity): flattened, capped,
     /// lowercased — a newline in the name forged list rows, and undo/
@@ -21,6 +31,7 @@ enum Routines {
             .joined(separator: " ").prefix(80)).lowercased()
     }
     private static func write(_ all: [String: String]) {
+        cached = nil
         if let data = try? JSONSerialization.data(withJSONObject: all) {
             try? data.write(to: file, options: .atomic)
             try? FileManager.default.setAttributes(
@@ -50,30 +61,53 @@ enum Routines {
     /// every recipient. Unfilled placeholders stay visible and are
     /// named, never silently dropped or guessed.
     static func expand(_ steps: String, params: String?) -> String {
+        // Pairs split on ", name=" only: a value holding a comma
+        // ("subject=Hi, there") used to truncate at the comma.
         var values: [String: String] = [:]
-        for pair in (params ?? "").split(separator: ",") {
-            let parts = pair.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2 else { continue }
+        let raw = params ?? ""
+        var pairStart = raw.startIndex
+        var scan = raw.startIndex
+        func takePair(_ slice: Substring) {
+            let parts = slice.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2 else { return }
             let name = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
             if !name.isEmpty {
                 values[name] = parts[1].trimmingCharacters(in: .whitespaces)
             }
         }
-        var out = steps
+        while scan < raw.endIndex {
+            if raw[scan] == "," {
+                let rest = raw[raw.index(after: scan)...]
+                    .drop(while: { $0 == " " })
+                let head = rest.prefix(while: { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
+                if !head.isEmpty, rest.dropFirst(head.count).first == "=" {
+                    takePair(raw[pairStart..<scan])
+                    pairStart = raw.index(after: scan)
+                }
+            }
+            scan = raw.index(after: scan)
+        }
+        takePair(raw[pairStart...])
+        // Single pass, values never re-scanned: a value containing
+        // {{itself}} looped forever, and "{ {" in real steps was
+        // rewritten to "{{" by the old marker trick.
+        var out = ""
         var unfilled: [String] = []
-        while let open = out.range(of: "{{"),
-              let close = out.range(of: "}}", range: open.upperBound..<out.endIndex) {
-            let name = out[open.upperBound..<close.lowerBound]
+        var rest = Substring(steps)
+        while let open = rest.range(of: "{{"),
+              let close = rest.range(of: "}}", range: open.upperBound..<rest.endIndex) {
+            out += rest[..<open.lowerBound]
+            let name = rest[open.upperBound..<close.lowerBound]
                 .trimmingCharacters(in: .whitespaces).lowercased()
             if let value = values[name] {
-                out.replaceSubrange(open.lowerBound..<close.upperBound, with: value)
+                out += value
             } else {
+                out += rest[open.lowerBound..<close.upperBound]
                 if !name.isEmpty && !unfilled.contains(name) { unfilled.append(name) }
-                // Keep the placeholder, step past it so the loop ends.
-                out.replaceSubrange(open.lowerBound..<open.upperBound, with: "{ {")
             }
+            rest = rest[close.upperBound...]
         }
-        out = out.replacingOccurrences(of: "{ {", with: "{{")
+        out += rest
         return unfilled.isEmpty ? out
             : out + "\n(unfilled: \(unfilled.map { "{{\($0)}}" }.joined(separator: ", ")) — ask the user, do not guess)"
     }
@@ -93,23 +127,35 @@ enum Routines {
         return "No routine named \(name). Saved: \(all.keys.sorted().joined(separator: ", "))"
     }
 
+    private static var tokenCache: [String: Set<String>] = [:]
     private static func nearest(_ query: String, in all: [String: String]) -> (key: String, value: String)? {
         guard !all.isEmpty else { return nil }
         // Word overlap first (works everywhere, no model needed).
+        // Token sets cached per routine: rebuilt from full steps per query.
         let queryWords = Set(query.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
         var scored: [(String, String, Double)] = all.map { key, value in
-            let words = Set((key + " " + value).lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+            let cacheKey = key + "\u{1}" + value
+            let words = tokenCache[cacheKey] ?? {
+                let made = Set((key + " " + value).lowercased()
+                    .split(whereSeparator: { !$0.isLetter }).map(String.init))
+                if tokenCache.count > 64 { tokenCache = [:] }
+                tokenCache[cacheKey] = made
+                return made
+            }()
             let overlap = Double(queryWords.intersection(words).count)
             return (key, value, overlap / Double(max(1, queryWords.count)))
         }
         // Sentence embeddings when available: meaning, not just shared words.
+        // Query norm once, not per routine.
         if let embedding = NLEmbedding.sentenceEmbedding(for: .english),
            let queryVector = embedding.vector(for: query) {
+            let queryNorm = sqrt(queryVector.map { $0 * $0 }.reduce(0, +))
             scored = scored.map { key, value, wordScore in
                 guard let vector = embedding.vector(for: key + ". " + value) else { return (key, value, wordScore) }
-                let dot = zip(queryVector, vector).map(*).reduce(0, +)
-                let norm = sqrt(queryVector.map { $0 * $0 }.reduce(0, +) * vector.map { $0 * $0 }.reduce(0, +))
-                let cosine = norm > 0 ? dot / norm : 0
+                var dot = 0.0, norm = 0.0
+                for (a, b) in zip(queryVector, vector) { dot += a * b; norm += b * b }
+                let denom = queryNorm * sqrt(norm)
+                let cosine = denom > 0 ? dot / denom : 0
                 return (key, value, max(wordScore, cosine))
             }
         }

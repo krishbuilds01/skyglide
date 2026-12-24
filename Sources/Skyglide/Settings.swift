@@ -109,18 +109,27 @@ enum Settings {
     /// an exact daily Live limit or an API to read it, so this counts the
     /// tokens Gemini reports against a conservative daily budget.
     static let dailyTokenBudget = 1_000_000
-    static var quotaLeft: Double {
+    /// Cached day/count: usage events re-read UserDefaults three times.
+    private static var quotaCache: (day: Double, tokens: Int)?
+    private static func quotaState() -> (day: Double, tokens: Int) {
         let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
-        guard defaults.double(forKey: "quotaDay") == today else { return 1 }
-        return max(0, 1 - Double(defaults.integer(forKey: "quotaTokens")) / Double(dailyTokenBudget))
+        if let quotaCache, quotaCache.day == today { return quotaCache }
+        let tokens = defaults.double(forKey: "quotaDay") == today
+            ? defaults.integer(forKey: "quotaTokens") : 0
+        quotaCache = (today, tokens)
+        return (today, tokens)
     }
-    static func addQuotaTokens(_ tokens: Int) {
-        let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
-        if defaults.double(forKey: "quotaDay") != today {
-            defaults.set(today, forKey: "quotaDay")
-            defaults.set(0, forKey: "quotaTokens")
-        }
-        defaults.set(defaults.integer(forKey: "quotaTokens") + tokens, forKey: "quotaTokens")
+    static var quotaLeft: Double {
+        max(0, 1 - Double(quotaState().tokens) / Double(dailyTokenBudget))
+    }
+    @discardableResult
+    static func addQuotaTokens(_ tokens: Int) -> Double {
+        let state = quotaState()
+        let total = state.tokens + max(0, tokens)
+        quotaCache = (state.day, total)
+        defaults.set(state.day, forKey: "quotaDay")
+        defaults.set(total, forKey: "quotaTokens")
+        return max(0, 1 - Double(total) / Double(dailyTokenBudget))
     }
 
     static var brain: Brain {

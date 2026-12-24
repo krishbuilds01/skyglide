@@ -158,7 +158,10 @@ final class Overlay {
     /// long text gets time to actually be read. Capped so nothing lingers.
     static func readingSeconds(_ text: String) -> Double {
         let words = text.split(whereSeparator: { $0.isWhitespace }).count
-        return min(11, max(2.5, 1.4 + Double(words) * 0.34))
+        // No-space scripts (CJK) counted as one word: a long reply
+        // vanished in 2.5 s. Characters stand in at ~6 per word.
+        let units = max(words, text.count / 6)
+        return min(11, max(2.5, 1.4 + Double(units) * 0.34))
     }
 
     // MARK: Caption
@@ -171,7 +174,11 @@ final class Overlay {
         let tail = Self.tail(trimmed)
         // Same words again (streamed chunks repeat): extend the stay,
         // skip the resize + fade restart per token.
-        if caption != nil, captionModel.text == tail {
+        if let caption, captionModel.text == tail {
+            // Revive too: mid fade-out the panel is ordered out under
+            // us, and extending the timer alone left it invisible.
+            caption.orderFrontRegardless()
+            Self.fade(caption, to: 1)
             hideCaption(after: seconds ?? Self.readingSeconds(tail))
             return
         }
@@ -193,7 +200,7 @@ final class Overlay {
 
     func hideCaption(after seconds: Double = 0) {
         hideCaptionTask?.cancel()
-        guard seconds > 0 else {
+        guard seconds > 0, seconds.isFinite else {
             if let caption { Self.fade(caption, to: 0) { caption.orderOut(nil) } }
             caption = nil
             if !showsPointer { stopFollowing() }
@@ -228,8 +235,12 @@ final class Overlay {
 
     /// Long replies scroll: keep the most recent words.
     static func tail(_ text: String, limit: Int = 280) -> String {
-        guard text.count > limit else { return text }
-        let end = text.suffix(limit)
+        guard limit > 0 else { return "" }
+        // Walk back from the end: text.count + suffix scanned the whole
+        // growing reply on every streamed token.
+        guard let start = text.index(text.endIndex, offsetBy: -limit, limitedBy: text.startIndex),
+              start > text.startIndex else { return text }
+        let end = text[start...]
         return "…" + (end.firstIndex(of: " ").map { String(end[end.index(after: $0)...]) } ?? String(end))
     }
 
@@ -260,10 +271,12 @@ final class Overlay {
         let view = WriteView(text: text, color: color, sizeName: sizeName)
         let size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)
-        // Keep the whole board on screen wherever the model puts it.
-        let mouse = NSEvent.mouseLocation
-        let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        // Keep the whole board on the display it was put on, not the
+        // one the mouse happens to be on (multi-monitor boards jumped).
         var origin = Screen.toAppKit(CGRect(origin: point, size: size)).origin
+        let area = (NSScreen.screens.first { $0.frame.contains(origin) }
+            ?? NSScreen.screens.first { $0.frame.intersects(CGRect(origin: origin, size: size)) }
+            ?? NSScreen.main)?.visibleFrame ?? .zero
         origin.x = max(area.minX, min(origin.x, area.maxX - size.width))
         origin.y = max(area.minY, min(origin.y, area.maxY - size.height))
         panel.setFrameOrigin(origin)
@@ -273,7 +286,7 @@ final class Overlay {
         writePanels.append(panel)
         if writePanels.count > 12 { writePanels.removeFirst().orderOut(nil) }
         Task { [weak self] in
-            let stay = seconds > 0 ? min(seconds, 120) : Self.readingSeconds(text)
+            let stay = seconds > 0 && seconds.isFinite ? min(seconds, 120) : Self.readingSeconds(text)
             try? await Task.sleep(nanoseconds: UInt64(stay * 1e9))
             guard !Task.isCancelled, let self else { return }
             Self.fade(panel, to: 0) { panel.orderOut(nil) }

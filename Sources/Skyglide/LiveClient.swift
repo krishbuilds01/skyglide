@@ -52,11 +52,15 @@ struct LiveFailure: Error {
 
     static func classify(_ raw: String) -> Kind {
         // Literal contains, same precedence: five regexes compiled
-        // from scratch on every close to match fixed phrases.
-        let text = raw.lowercased()
+        // from scratch on every close to match fixed phrases. Head
+        // only: a long detail was lowercased and scanned ~35 times.
+        let text = String(raw.prefix(512)).lowercased()
         func has(_ phrases: [String]) -> Bool {
             phrases.contains(where: text.contains)
         }
+        // Status codes as whole tokens: "1500 tokens" matched "500"
+        // and "4290" matched "429", mislabelling the close.
+        let codes = Set(text.split(whereSeparator: { !$0.isNumber }).map(String.init))
         if has(["api key not valid", "api_key not valid", "invalid api key",
                 "api_key_invalid", "api key expired", "api key not found",
                 "unauthenticated", "invalid authentication",
@@ -64,12 +68,13 @@ struct LiveFailure: Error {
         if has(["response modalit"]) { return .modalityRefused }
         if has(["rate limit", "too many requests", "per minute",
                 "requests per"]) { return .rateLimited }
-        if has(["quota", "resource exhausted", "resource_exhausted",
+        if codes.contains("429") || has(["quota", "resource exhausted", "resource_exhausted",
                 "billing", "credits", "prepayment", "free tier",
                 "free-tier", "free_tier", "freetier", "paid tier",
-                "paid-tier", "paid_tier", "paidtier", "429"]) { return .billing }
-        if has(["unavailable", "internal error", "try again later",
-                "deadline", "503", "500"]) { return .unavailable }
+                "paid-tier", "paid_tier", "paidtier"]) { return .billing }
+        if codes.contains("503") || codes.contains("500")
+            || has(["unavailable", "internal error", "try again later",
+                    "deadline"]) { return .unavailable }
         return .unknown
     }
 }
@@ -300,12 +305,16 @@ final class LiveClient: NSObject {
 
         if let content = message["serverContent"] as? [String: Any] {
             if content["interrupted"] as? Bool == true { events.append(.interrupted) }
-            if let text = (content["inputTranscription"] as? [String: Any])?["text"] as? String {
+            if let text = (content["inputTranscription"] as? [String: Any])?["text"] as? String,
+               !text.isEmpty {
                 events.append(.inputText(text))
             }
             let parts = (content["modelTurn"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
             for part in parts {
-                if let base64 = (part["inlineData"] as? [String: Any])?["data"] as? String,
+                // Audio only: an image part would otherwise play as PCM noise.
+                if let inline = part["inlineData"] as? [String: Any],
+                   (inline["mimeType"] as? String)?.hasPrefix("audio") != false,
+                   let base64 = inline["data"] as? String,
                    let pcm = Data(base64Encoded: base64) {
                     events.append(.audio(pcm))
                 }
@@ -313,17 +322,21 @@ final class LiveClient: NSObject {
                     events.append(.outputText(text))
                 }
             }
-            if let text = (content["outputTranscription"] as? [String: Any])?["text"] as? String {
+            if let text = (content["outputTranscription"] as? [String: Any])?["text"] as? String,
+               !text.isEmpty {
                 events.append(.outputText(text))
             }
             if content["turnComplete"] as? Bool == true { events.append(.turnComplete) }
         }
 
         if let calls = (message["toolCall"] as? [String: Any])?["functionCalls"] as? [[String: Any]] {
-            events.append(.toolCalls(calls.compactMap { call in
-                guard let id = call["id"] as? String, let name = call["name"] as? String else { return nil }
+            let parsed = calls.compactMap { call -> ToolCall? in
+                guard let id = call["id"] as? String, let name = call["name"] as? String,
+                      !name.isEmpty else { return nil }
                 return ToolCall(id: id, name: name, args: call["args"] as? [String: Any] ?? [:])
-            }))
+            }
+            // An empty batch still flipped taskRunning and queued a no-op.
+            if !parsed.isEmpty { events.append(.toolCalls(parsed)) }
         }
         if let ids = (message["toolCallCancellation"] as? [String: Any])?["ids"] as? [String] {
             events.append(.toolCallsCancelled(ids))

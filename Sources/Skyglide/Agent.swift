@@ -94,6 +94,7 @@ final class Agent: ObservableObject {
     private var sentFingerprint: [UInt8] = []
     private var lastFrameAt = Date.distantPast
     private var lastSpeechAt = Date.distantPast
+    private var lastMoodAt = Date.distantPast
 
     private var escapeMonitors: [Any] = []
     private var escapeKey = EscapeKey()
@@ -724,9 +725,8 @@ final class Agent: ObservableObject {
         case .usage(let total):
             // totalTokenCount is cumulative for the session; count the delta.
             if total > sessionTokens {
-                Settings.addQuotaTokens(total - sessionTokens)
+                quotaLeft = Settings.addQuotaTokens(total - sessionTokens)
                 sessionTokens = total
-                quotaLeft = Settings.quotaLeft
             }
         case .closed(let failure):
             connectionClosed(failure)
@@ -751,6 +751,10 @@ final class Agent: ObservableObject {
         // live or not at all, never queue a burst of it.
         if quiet {
             if phase == .ready { client?.sendAudio(pcm) }
+        } else if phase == .ready, micQueue.isEmpty, wakeAudio.isEmpty, let client {
+            // Hot path: push+drain allocated an array per 50 ms chunk
+            // just to hand the same chunk straight back.
+            client.sendAudio(pcm)
         } else {
             micQueue.push(pcm)
             flushMic()
@@ -770,7 +774,11 @@ final class Agent: ObservableObject {
             // cheaper, and the idle screen stays private.
             sendFrameSoon()
         }
-        updateMood()
+        // Mood at 10 Hz, not per chunk; speech still updates at once.
+        if detector.isSpeech || Date().timeIntervalSince(lastMoodAt) > 0.1 {
+            lastMoodAt = Date()
+            updateMood()
+        }
         reconnectIfDue()
     }
 

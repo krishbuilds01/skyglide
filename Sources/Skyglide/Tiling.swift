@@ -6,18 +6,31 @@ import AppKit
 /// model can only drag corners and gives up.
 enum Tiling {
     static func tile(layout: String, app name: String?) -> String {
-        let target = name.flatMap { wanted in
-            NSWorkspace.shared.runningApplications.first {
+        // Exact, then prefix, then contains. An empty name matched the
+        // first running app (contains "" is true) and tiled that instead.
+        let wanted = name?.trimmingCharacters(in: .whitespaces) ?? ""
+        let running = NSWorkspace.shared.runningApplications
+        let target = wanted.isEmpty ? NSWorkspace.shared.frontmostApplication
+            : running.first { ($0.localizedName ?? "").localizedCaseInsensitiveCompare(wanted) == .orderedSame }
+            ?? running.first { ($0.localizedName ?? "").lowercased().hasPrefix(wanted.lowercased()) }
+            ?? running.first {
                 let appName = $0.localizedName ?? ""
-                return appName.localizedCaseInsensitiveContains(wanted)
-                    || wanted.localizedCaseInsensitiveContains(appName)
+                return !appName.isEmpty
+                    && (appName.localizedCaseInsensitiveContains(wanted)
+                        || wanted.localizedCaseInsensitiveContains(appName))
             }
-        } ?? NSWorkspace.shared.frontmostApplication
         guard let target else { return "error: no app found to tile" }
         let axApp = AXUIElementCreateApplication(target.processIdentifier)
         var value: CFTypeRef?
         AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value)
-        guard let windows = value as? [AXUIElement], !windows.isEmpty else {
+        // Minimized windows ignore position/size; tiling one reported
+        // success while nothing moved.
+        let windows = (value as? [AXUIElement] ?? []).filter { window in
+            var minimized: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
+            return (minimized as? Bool) != true
+        }
+        guard !windows.isEmpty else {
             return "error: \(target.localizedName ?? "that app") has no windows to tile"
         }
         guard let screen = NSScreen.main else { return "error: no screen" }
@@ -60,7 +73,7 @@ enum Tiling {
         }
     }
 
-    private static func regions(for layoutIn: String, in area: CGRect) -> [CGRect] {
+    static func regions(for layoutIn: String, in area: CGRect) -> [CGRect] {
         // "left half of screen" / "top-left corner" (JS parity).
         var layout = layoutIn
         for tail in ["_of_the_screen", "_of_screen", "_of_the_window",
@@ -97,7 +110,7 @@ enum Tiling {
             }
             return baseLayout
         }()
-        for side in ["left", "right", "top", "bottom"]
+        for side in ["left", "right", "top", "bottom", "center", "centre", "middle"]
         where shareLayout.hasPrefix(side + "_") {
             let rest = String(shareLayout.dropFirst(side.count + 1))
             var share: CGFloat? = nil
@@ -119,6 +132,10 @@ enum Tiling {
                 let sw = (area.width * share).rounded(.down)
                 let sh = (area.height * share).rounded(.down)
                 switch side {
+                case "center", "centre", "middle":
+                    return [CGRect(x: area.minX + (area.width - sw) / 2,
+                                   y: area.minY + (area.height - sh) / 2,
+                                   width: sw, height: sh)]
                 case "left":
                     return [CGRect(x: area.minX, y: area.minY,
                                    width: sw, height: area.height)]

@@ -23,7 +23,8 @@ enum Update {
             // Leading v only, numeric head of each part: "v1.8.2-beta"
             // read as 1.8.0 before, so a prerelease never looked newer.
             let trimmed = s.hasPrefix("v") || s.hasPrefix("V") ? String(s.dropFirst()) : s
-            return trimmed.split(separator: ".").map { part in
+            // Empty segments kept: "v1..2" read as 1.2 before.
+            return trimmed.split(separator: ".", omittingEmptySubsequences: false).map { part in
                 Int(part.prefix { $0.isNumber }) ?? 0
             }
         }
@@ -32,6 +33,7 @@ enum Update {
             let (x, y) = (i < a.count ? a[i] : 0, i < b.count ? b[i] : 0)
             if x != y { return x > y }
         }
+        // Same numbers: a prerelease of the running version is not newer.
         return false
     }
 }
@@ -102,7 +104,10 @@ final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
         guard totalBytesExpectedToWrite > 0 else { return }
-        onPercent(Int(totalBytesWritten * 100 / totalBytesExpectedToWrite))
+        let percent = Int(totalBytesWritten * 100 / totalBytesExpectedToWrite)
+        guard percent != lastPercent else { return }
+        lastPercent = percent
+        onPercent(percent)
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {}

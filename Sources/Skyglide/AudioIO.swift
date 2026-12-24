@@ -282,7 +282,8 @@ final class AudioIO {
 
     func play(_ pcm: Data) {
         guard let player = running?.player, running?.engine.isRunning == true else {
-            if isStarting { early.append(pcm) }
+            // Bounded: a stuck engine start must not buffer a whole reply.
+            if isStarting { early.append(pcm); if early.count > 200 { early.removeFirst(early.count - 200) } }
             return
         }
         let count = pcm.count / 2
@@ -366,20 +367,28 @@ struct SpeechDetector {
     mutating func hear(_ pcm: Data) {
         let count = pcm.count / 2
         guard count > 0 else { return }
-        var sum: Float = 0
+        // Integer sum of squares, one divide+sqrt at the end: a Float
+        // divide per sample ran on every 50 ms chunk (bench/cont11-mac.js).
+        var sum: Int64 = 0
         pcm.withUnsafeBytes { raw in
             for sample in raw.bindMemory(to: Int16.self) {
-                let value = Float(sample) / 32768
+                let value = Int64(sample)
                 sum += value * value
             }
         }
         let duration = Double(count) / 16000
-        level = (sum / Float(count)).squareRoot()
+        level = Float((Double(sum) / Double(count)).squareRoot() / 32768)
         isSound = level > max(0.0025, floor * 2)
-        loudTime = level > max(0.008, floor * 3) ? loudTime + duration : 0
+        // Hangover, not reset: one quiet chunk between syllables used to
+        // zero loudTime, so barge-in/pre-move needed 150 ms all over again.
+        loudTime = level > max(0.008, floor * 3)
+            ? loudTime + duration : max(0, loudTime - duration * 2)
         isSpeech = loudTime >= 0.15
-        // Follow quiet at once and noise slowly, so steady noise stops counting.
-        floor = level < floor ? level : floor + (level - floor) * Float(min(1, duration * 0.1))
+        // Follow quiet at once and noise slowly, so steady noise stops
+        // counting. Floored: digital silence collapsed it to 0, after
+        // which any hiss counted as sound.
+        floor = max(0.001, level < floor ? level
+            : floor + (level - floor) * Float(min(1, duration * 0.1)))
     }
 }
 
@@ -447,6 +456,9 @@ struct ChunkSequencer {
     private var coveredUntil = -Double.infinity
 
     mutating func accept(start: Double, duration: Double) -> Bool {
+        // Host clock reset (sleep/device change): every later chunk sat
+        // behind coveredUntil and dropped, deaf until the clock caught up.
+        if start + duration < coveredUntil - 1 { coveredUntil = -Double.infinity }
         // A chunk starting inside covered audio is overlap, unless it
         // reaches well past it (then it is mostly new speech).
         guard start + duration > coveredUntil + 0.02 else { return false }
