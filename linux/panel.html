@@ -35,8 +35,8 @@ a{color:var(--accent);cursor:pointer}@keyframes spin{to{transform:rotate(360deg)
 <div class="card"><input id="key" type="password" placeholder="Free Gemini API key">
 <div style="font-size:12px;opacity:.7;margin-bottom:10px">Free key from <a id="aistudio">aistudio.google.com/apikey</a> — no billing.</div>
 <button class="primary" id="connect">Connect</button>
-<div class="row"><span class="lab"><span class="ico" style="background:#34c759">⬢</span><span>Brain<small id="brainName">Gemini Live voice</small></span></span>
-<select id="provider" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px">
+<div class="row"><span class="lab"><span class="ico" style="background:#34c759">⬢</span><span>Brain<small id="brainName">Voice</small></span></span>
+<select id="provider" style="background:var(--card);color:var(--text);border:.5px solid var(--line);border-radius:8px;padding:5px 8px;max-width:170px">
 <option value="gemini">Gemini Live (voice)</option>
 <option value="local">Local LLM (typed)</option>
 <option value="hybrid">Hybrid: Gemini voice + local typed</option></select></div>
@@ -305,7 +305,7 @@ function paintProvider(){
  const p=$('provider').value;
  localStorage.provider=p;
  $('localFields').style.display=p==='gemini'?'none':'block';
- $('brainName').textContent=p==='gemini'?'Gemini Live voice':p==='local'?'Local LLM, typed':'Gemini voice + local typed';
+ $('brainName').textContent=p==='gemini'?'Voice':p==='local'?'Typed, offline':'Voice + typed local';
 }
 $('provider').onchange=paintProvider;paintProvider();
 $('localUrl').onchange=()=>localStorage.localUrl=$('localUrl').value.trim();

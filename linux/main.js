@@ -341,12 +341,12 @@ process.on('uncaughtException', (e) => {
   try { dialog.showErrorBox('Skyglide hit a problem', String(e.message || e)); } catch {}
 });
 app.whenReady().then(() => {
-  panel = new BrowserWindow({ width: 340, height: 640, frame: false, transparent: true, resizable: false, show: false,
+  panel = new BrowserWindow({ width: 340, height: 740, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   panel.loadFile(path.join(__dirname, 'panel.html'));
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
   const d = screen.getPrimaryDisplay().workArea;
-  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - 660));
+  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - 760));
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
