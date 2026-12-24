@@ -196,3 +196,12 @@ test('find fragment is relative to root, separators normalised; read cut is surr
   assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(out), false);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('find fragment tolerates leading/trailing slashes', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'report.pdf'), 'x');
+  assert.match(files.find('/sub/report', dir), /report\.pdf/);
+  assert.match(files.find('sub/', dir), /sub$/m);
+  fs.rmSync(dir, { recursive: true });
+});

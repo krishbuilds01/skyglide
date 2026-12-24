@@ -62,7 +62,15 @@ enum Keys {
             .map { $0.count == 1 ? String($0) : $0.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "_", with: "") }
         // "+" itself is shift+= on a US layout.
         if text == "+" || text.hasSuffix("++") { names.append("plus") }
-        names = names.flatMap { $0 == "plus" ? ["shift", "="] : [aliases[$0] ?? $0] }
+        // Shifted symbols are shift+base ("cmd+!" = cmd+shift+1): they
+        // used to throw Unknown key while "+" alone already expanded.
+        names = names.flatMap { name -> [String] in
+            if name == "plus" { return ["shift", "="] }
+            if name.count == 1, let base = shifted[Character(name)] {
+                return ["shift", base]
+            }
+            return [aliases[name] ?? name]
+        }
         var combo = Combo()
         for name in names {
             if modifiers[name] != nil {

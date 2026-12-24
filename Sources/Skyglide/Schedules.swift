@@ -63,6 +63,9 @@ enum Schedules {
         // people say am/pm, rejecting it burned a turn teaching 24h.
         var parts = text.lowercased()
             .split(separator: " ").map(String.init).filter { $0 != "at" }
+        if parts == ["every", "hour"] || parts == ["hourly"] {
+            parts = ["every", "1h"] // "every hour" is how people say it
+        }
         if let last = parts.last, last == "am" || last == "pm", parts.count > 1 {
             parts[parts.count - 2] += last
             parts.removeLast()
@@ -98,10 +101,12 @@ enum Schedules {
                 if ampm == "pm", hour != 12 { hour += 12 }
                 if ampm == "am", hour == 12 { hour = 0 }
             } else {
-                // Bare "daily 9" is am or pm? Require minutes or am/pm;
-                // dot form needs am/pm too ("9.30" alone is a decimal).
-                guard bits.count == 2, !value.contains("."),
-                      (0...23).contains(hour) else { return nil }
+                // Bare "daily 9" is am or pm? Require minutes or am/pm,
+                // except 0 and 13-23 which can only be 24h ("daily 21").
+                // Dot form needs am/pm too ("9.30" alone is a decimal).
+                guard (0...23).contains(hour), !value.contains("."),
+                      bits.count == 2 || hour == 0 || hour > 12
+                else { return nil }
             }
             return (hour, minute)
         }

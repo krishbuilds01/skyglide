@@ -132,14 +132,34 @@ enum Browser {
         let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
         // A local dev server is http: https://localhost:3000 fails TLS.
         // LAN/mDNS hosts too (router/NAS), shared/perf.js parity.
-        let local = bare.range(of: "^(localhost|127(\\.\\d+){1,3}|0x7f[0-9a-f]*|0177(\\.\\d+){1,3}|10(\\.\\d+){1,3}|192\\.168(\\.\\d+){1,2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d+){1,2}|0(\\.0){0,3}|\\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\\.\\d+\\.\\d+\\.\\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\\]]*|fe[89ab][0-9a-f]:[^\\]]*)\\]|([a-z0-9-]+\\.)*localhost\\.?|[a-z0-9-]+\\.(local|lan|home|internal|intranet|corp|localdomain)\\.?)([:/?#]|$)",
+        let local = bare.range(of: "^(localhost|127(\\.\\d+){1,3}|0x7f[0-9a-f]*|0177(\\.\\d+){1,3}|10(\\.\\d+){1,3}|192\\.168(\\.\\d+){1,2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d+){1,2}|0(\\.0){0,3}|\\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\\.\\d+\\.\\d+\\.\\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\\]]*|fe[89ab][0-9a-f]:[^\\]]*)\\]|([a-z0-9-]+\\.)*localhost\\.?|[a-z0-9_-]+\\.(local|lan|home|internal|intranet|corp|localdomain|home\\.arpa)\\.?)([:/?#]|$)",
                                options: [.regularExpression, .caseInsensitive]) != nil
-        let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
+        var full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
             ? trimmed : (local ? "http://" : "https://") + bare
         // Embedded credentials would land in history summaries and logs.
         guard let url = URL(string: full), let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil,
               url.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        if !hasScheme, full.hasPrefix("https://") {
+            // Integer IPs ("2130706433" = 127.0.0.1) and private ranges
+            // the regex cannot see (100.64/10 Tailscale, link-local),
+            // plus single-label LAN names ("printer"): plain http.
+            var octets = host.split(separator: ".").compactMap { Int($0) }
+            if octets.count == 1, let n = UInt32(host) {
+                octets = [Int(n >> 24), Int(n >> 16 & 255),
+                          Int(n >> 8 & 255), Int(n & 255)]
+            }
+            let priv = octets.count == 4 && (octets[0] == 10 || octets[0] == 127
+                || octets[0] == 0
+                || (octets[0] == 172 && (16...31).contains(octets[1]))
+                || (octets[0] == 192 && octets[1] == 168)
+                || (octets[0] == 100 && (64...127).contains(octets[1]))
+                || (octets[0] == 169 && octets[1] == 254)
+                || (octets[0] == 198 && (18...19).contains(octets[1])))
+            if priv || (!host.contains(".") && !host.contains(":")) {
+                full = "http://" + String(full.dropFirst(8))
+            }
+        }
         return full
     }
 

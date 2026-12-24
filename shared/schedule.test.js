@@ -136,3 +136,13 @@ test('parseSpec natural phrasing: every monday/weekday, 9.30am, noon, seconds', 
   assert.equal(parseSpec('every 30s'), null); // under the 60s floor
   assert.equal(parseSpec('daily 9.30'), null); // dot form needs am/pm
 });
+
+test('bare 24h hour and every hour parse; bare 1-12 still ambiguous', () => {
+  assert.deepEqual(parseSpec('daily 21'), { kind: 'daily', h: 21, min: 0 });
+  assert.deepEqual(parseSpec('weekdays 18'), { kind: 'weekdays', h: 18, min: 0 });
+  assert.deepEqual(parseSpec('daily 0'), { kind: 'daily', h: 0, min: 0 });
+  assert.equal(parseSpec('daily 9'), null);
+  assert.equal(parseSpec('daily 12'), null);
+  assert.deepEqual(parseSpec('every hour'), { kind: 'every', ms: 3600000 });
+  assert.deepEqual(parseSpec('hourly'), { kind: 'every', ms: 3600000 });
+});

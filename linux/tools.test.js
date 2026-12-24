@@ -95,7 +95,7 @@ test('punctuation keys, plus key, dangling plus, odd tiling', () => {
   assert.equal(keyCombo('ctrl++'), 'ctrl+plus');
   assert.equal(keyCombo('ctrl+'), null);
   assert.equal(keyCombo('ctrl+;'), 'ctrl+semicolon');
-  assert.deepEqual(ydKeyArgs('ctrl++'), ['key', '29:1', '13:1', '13:0', '29:0']);
+  assert.deepEqual(ydKeyArgs('ctrl++'), ['key', '29:1', '42:1', '13:1', '13:0', '42:0', '29:0']); // plus needs shift, else ctrl+=
   assert.equal(ydKeyArgs('ctrl+'), null);
   const q = regions('quadrants', { x: 0, y: 0, width: 1365, height: 767 });
   assert.equal(q[0][2] + q[1][2], 1365);
@@ -155,4 +155,17 @@ test('ydotool rejects a+b and duplicate modifiers like xdotool', () => {
   assert.equal(ydKeyArgs('a+b'), null);
   assert.equal(ydKeyArgs('ctrl+ctrl+c'), null);
   assert.deepEqual(ydKeyArgs('ctrl+c'), ['key', '29:1', '46:1', '46:0', '29:0']);
+});
+
+test('shifted symbols are shift+base, never a silent modifier-only press', () => {
+  // xdotool key 'ctrl+!' ignores the '!' and presses ctrl alone (exit 0).
+  assert.equal(keyCombo('ctrl+!'), 'ctrl+shift+1');
+  assert.equal(keyCombo('ctrl+shift+!'), 'ctrl+shift+1');
+  assert.equal(keyCombo('ctrl+:'), 'ctrl+shift+semicolon');
+  assert.equal(keyCombo('ctrl+?'), 'ctrl+shift+slash');
+  assert.deepEqual(ydKeyArgs('ctrl+!'),
+    ['key', '29:1', '42:1', '2:1', '2:0', '42:0', '29:0']);
+  // ydotool plus==equal code: ctrl++ must press shift too, not ctrl+=.
+  assert.deepEqual(ydKeyArgs('ctrl++'),
+    ['key', '29:1', '42:1', '13:1', '13:0', '42:0', '29:0']);
 });

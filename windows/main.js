@@ -118,10 +118,16 @@ function vkKeys(text) {
   const t = String(text || '').trim().toLowerCase();
   const names = t.split('+').map((k) => k.trim());
   if (t === '+' || t.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
-  // plus expands to shift+equal; "shift+plus" already has the shift,
-  // and the duplicate check below rejected a perfectly good combo.
-  const keys = names.flatMap((k) => k === 'plus'
-    ? (names.includes('shift') ? [187] : [16, 187])
+  // plus/shifted symbols expand to shift+base (US layout, Mac/Linux
+  // parity): "ctrl+!" was an unknown key, "ctrl+shift+!" too. Shift
+  // already present is not added twice (duplicate check below).
+  const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
+    '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
+    '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
+  const baseVk = (k) => VK[k] || k.toUpperCase().charCodeAt(0); // digits have no VK entry
+  const keys = names.flatMap((k) => k === 'plus' || SHIFTED[k]
+    ? (names.includes('shift') ? [baseVk(SHIFTED[k] || '=')]
+      : [16, baseVk(SHIFTED[k] || '=')])
     : [VK[k] || (k.length === 1 && /[a-z0-9]/.test(k) ? k.toUpperCase().charCodeAt(0) : null)]);
   if (!keys.length || keys.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (Linux/Mac reject too).
@@ -476,7 +482,7 @@ async function toolInner(name, a) {
       const t = clipboard.readText();
       if (!t) return 'Clipboard has no text';
       // A copied book went to the model whole; cap like read_file.
-      return t.length > 8000 ? t.slice(0, 8000) + '\n[truncated, ' + t.length + ' chars total]' : t;
+      return t.length > 8000 ? t.slice(0, /[\uD800-\uDBFF]/.test(t[7999]) ? 7999 : 8000) + '\n[truncated, ' + t.length + ' chars total]' : t; // never split a surrogate pair
     }
     case 'set_clipboard':
       if (a.text == null) return 'error: set_clipboard needs text';

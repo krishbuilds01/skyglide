@@ -17,8 +17,11 @@ const DAYS = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2,
 // am/pm, and the model copies them into the spec: rejecting "daily 9am"
 // burned a turn teaching it 24h instead of just running the routine.
 function parseTime(h, min, ampm) {
-  if (min == null && !ampm) return null; // bare "daily 9" is am or pm?
+  const bare = min == null && !ampm;
   h = +h; min = +(min || 0);
+  // Bare "daily 9" is am or pm? But 0 and 13-23 can only be 24h, and
+  // rejecting "daily 21" burned a turn teaching ":00" for nothing.
+  if (bare && h >= 1 && h <= 12) return null;
   if (min > 59) return null;
   if (ampm) {
     if (h < 1 || h > 12) return null;
@@ -34,6 +37,7 @@ function parseSpec(spec) {
   // weekdays; "9.30am" and noon/midnight too. Normalise, then parse.
   const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ')
     .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:every hour|hourly)$/, 'every 1h')
     .replace(/^every (weekdays?|weekends?) /, '$1 ')
     .replace(/^every ([a-z]+) /, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
     .replace(/(\d{1,2})\.(\d{2})\s*(am|pm)$/, '$1:$2$3')

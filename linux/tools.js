@@ -22,6 +22,11 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   ';': 'semicolon', "'": 'apostrophe', '`': 'grave', '\\': 'backslash',
   '[': 'bracketleft', ']': 'bracketright' };
 for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
+// Shifted symbols are shift+base on a US layout (Mac Keys.shifted parity):
+// xdotool key 'ctrl+!' silently ignores the '!' and presses ctrl alone.
+const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
+  '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
+  '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
 
 // "ctrl+shift+t" -> "ctrl+shift+t" (xdotool key syntax), null if unknown.
 function keyCombo(keys) {
@@ -30,7 +35,10 @@ function keyCombo(keys) {
   // "ctrl++" is ctrl+plus; "ctrl+" alone is a typo, not ctrl by itself.
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !k)) return null;
-  const mapped = names.map((k) => KEY[k] || (k.length === 1 ? k : null));
+  // "ctrl+!" / "ctrl+shift+!" both mean ctrl+shift+1; add shift once.
+  const expanded = names.flatMap((k) => SHIFTED[k]
+    ? (names.includes('shift') ? [SHIFTED[k]] : ['shift', SHIFTED[k]]) : [k]);
+  const mapped = expanded.map((k) => KEY[k] || (k.length === 1 ? k : null));
   if (mapped.includes(null)) return null;
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (other platforms reject too).
   const mods = ['ctrl', 'alt', 'shift', 'super'];
@@ -170,8 +178,13 @@ function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();
   const names = text.split('+').map((k) => k.trim());
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
-  if (!names.length || names.some((k) => !EVDEV[k])) return null;
-  const codes = names.map((k) => EVDEV[k]);
+  // plus/shifted symbols need a real shift press: EVDEV plus==equal, so
+  // "ctrl++" used to send ctrl+= and "ctrl+!" was rejected outright.
+  const expanded = names.flatMap((k) => k === 'plus' || SHIFTED[k]
+    ? (names.includes('shift') ? [SHIFTED[k] || '='] : ['shift', SHIFTED[k] || '='])
+    : [k]);
+  if (!expanded.length || expanded.some((k) => !EVDEV[k])) return null;
+  const codes = expanded.map((k) => EVDEV[k]);
   // "a+b" / "ctrl+ctrl+c" are typos, not combos (keyCombo/Windows reject).
   const mods = [29, 42, 56, 125];
   if (codes.filter((c) => !mods.includes(c)).length > 1) return null;
@@ -181,7 +194,10 @@ function ydKeyArgs(keys) {
 }
 // Hold/release one key (key_down/key_up): evdev code with :1 or :0 only.
 function ydHoldArgs(keys, down) {
-  const names = String(keys || '').toLowerCase().split('+').map((k) => k.trim());
+  const raw = String(keys || '').toLowerCase().split('+').map((k) => k.trim());
+  const names = raw.flatMap((k) => k === 'plus' || SHIFTED[k]
+    ? (raw.includes('shift') ? [SHIFTED[k] || '='] : ['shift', SHIFTED[k] || '='])
+    : [k]);
   if (!names.length || names.some((k) => !EVDEV[k])) return null;
   const codes = names.map((k) => EVDEV[k]);
   return ['key', ...(down ? codes : codes.reverse()).map((c) => c + (down ? ':1' : ':0'))];

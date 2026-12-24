@@ -368,3 +368,16 @@ test('webUrl short-IP, mapped/ULA/link-local and router suffixes are http', () =
   assert.equal(p.webUrl('nas.home:5000'), 'http://nas.home:5000/');
   assert.equal(p.webUrl('example.lan.com'), 'https://example.lan.com/');
 });
+
+test('webUrl integer-IP, Tailscale, home.arpa and single-label LAN are http', () => {
+  assert.equal(p.webUrl('2130706433'), 'http://127.0.0.1/');
+  assert.equal(p.webUrl('3232235521:8080'), 'http://192.168.0.1:8080/');
+  assert.equal(p.webUrl('100.64.0.1'), 'http://100.64.0.1/'); // Tailscale
+  assert.equal(p.webUrl('169.254.1.1'), 'http://169.254.1.1/');
+  assert.equal(p.webUrl('printer'), 'http://printer/');
+  assert.equal(p.webUrl('my_host.local'), 'http://my_host.local/');
+  assert.equal(p.webUrl('router.home.arpa'), 'http://router.home.arpa/');
+  assert.equal(p.webUrl('https://printer'), 'https://printer/'); // explicit wins
+  assert.equal(p.webUrl('[2606:4700:4700::1111]'),
+    'https://[2606:4700:4700::1111]/'); // public IPv6 stays https
+});

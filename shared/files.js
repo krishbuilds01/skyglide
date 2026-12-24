@@ -65,7 +65,10 @@ function find(name, dir) {
   // matching the absolute path made "Downloads" (or the username, or
   // "tmp") hit every file under it and junk-cap at 50. Separators are
   // normalised so "sub/report" and "sub\\report" both work anywhere.
-  const frag = needle.replace(/[/\\]+/g, '/');
+  // "/sub/report" and "sub/" mean the same fragment as "sub/report":
+  // the leading slash never appears in a relative path, so it missed.
+  const frag = needle.replace(/[/\\]+/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!frag) return 'error: find needs a name'; // "/" alone matched everything
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
   const walk = (current, depth, rel) => {
@@ -92,7 +95,7 @@ function find(name, dir) {
       // relPath built only then (or for recursion), not per file.
       const relPath = frag.includes('/') || entry.isDirectory()
         ? (rel ? rel + '/' + entry.name : entry.name) : '';
-      if (entry.name.toLowerCase().includes(needle) ||
+      if (entry.name.toLowerCase().includes(frag) ||
           (frag.includes('/') && relPath.toLowerCase().includes(frag)))
         hits.push(full);
       if (entry.isDirectory() ||

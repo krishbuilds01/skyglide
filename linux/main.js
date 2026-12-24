@@ -525,7 +525,7 @@ async function toolInner(name, a) {
       const t = clipboard.readText();
       if (!t) return 'Clipboard has no text';
       // A copied book went to the model whole; cap like read_file.
-      return t.length > 8000 ? t.slice(0, 8000) + '\n[truncated, ' + t.length + ' chars total]' : t;
+      return t.length > 8000 ? t.slice(0, /[\uD800-\uDBFF]/.test(t[7999]) ? 7999 : 8000) + '\n[truncated, ' + t.length + ' chars total]' : t; // never split a surrogate pair
     }
     case 'set_clipboard':
       if (a.text == null) return 'error: set_clipboard needs text';

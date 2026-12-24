@@ -25,13 +25,13 @@ enum Files {
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
         let iso = DateFormatter() // one formatter, not one per row; local date, not UTC
         iso.dateFormat = "yyyy-MM-dd"
-        let rows = items.map { item -> (dir: Bool, line: String) in
+        let rows = items.map { item -> (dir: Bool, key: String, line: String) in
             let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let kind = v?.isDirectory == true ? "folder" : "\(v?.fileSize ?? 0) bytes"
             let date = v?.contentModificationDate.map { iso.string(from: $0) } ?? ""
-            return (v?.isDirectory == true,
+            return (v?.isDirectory == true, item.lastPathComponent.lowercased(),
                     "\(item.lastPathComponent) (\(kind), \(date))")
-        }.sorted { ($0.dir ? 0 : 1, $0.line) < ($1.dir ? 0 : 1, $1.line) }
+        }.sorted { ($0.dir ? 0 : 1, $0.key) < ($1.dir ? 0 : 1, $1.key) }
         if rows.isEmpty { return "Empty folder" }
         let more = rows.count > 100 ? "\n(+\(rows.count - 100) more — find_files to narrow)" : ""
         return rows.prefix(100).map(\.line).joined(separator: "\n") + more
@@ -58,12 +58,23 @@ enum Files {
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: hidden.union([.skipsPackageDescendants])) else { return "Cannot read \(path)" }
         var seen = 0, capped = false
+        // "sub\\report" / "/sub/report" / "sub/" are the same fragment
+        // as "sub/report" (JS find parity); a leading slash never
+        // appears in a relative path, so it matched nothing.
         let needle = name.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "\\", with: "/")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if needle.isEmpty { return "error: find needs a name" }
         for case let item as URL in walk {
             // Whole-home scan with no visit cap froze the app (JS parity).
             seen += 1
             if seen > 20000 { capped = true; break }
-            if item.path.contains("/Library/") { walk.skipDescendants(); continue }
+            // Skip ~/Library on a home scan (huge), but not when the
+            // user asked to search inside Library itself.
+            if item.path.contains("/Library/"),
+               !root.path.contains("/Library") {
+                walk.skipDescendants(); continue
+            }
             // "sub/report" is a path fragment: match the path RELATIVE
             // to the root — absolute matching made "Downloads" or the
             // username hit every file and junk-cap at 50 (JS parity).
@@ -155,14 +166,24 @@ enum Files {
         defer { try? handle.close() }
         var data = handle.readData(ofLength: 32000)
         if data.isEmpty { return "(empty file)" }
+        // Grapheme-heavy text (ZWJ emoji, combining marks) fits 32k
+        // bytes in under 8000 characters: the cut was silent.
+        let fileSize = (try? url(path).resourceValues(
+            forKeys: [.fileSizeKey]))?.fileSize ?? data.count
+        let note = fileSize > data.count
+            ? "\n[truncated, first 8000 characters]" : ""
+        func capped(_ text: String) -> String {
+            text.count > 8000
+                ? String(text.prefix(8000)) + "\n[truncated, first 8000 characters]"
+                : text + note
+        }
         // UTF-16 (Windows Notepad/PowerShell default): BOM decides, its
         // NUL bytes are not "binary" (shared/files.js parity).
         if data.count >= 2, (data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF) {
             let enc: String.Encoding = data[0] == 0xFF ? .utf16LittleEndian : .utf16BigEndian
             if let text = String(data: data.dropFirst(2), encoding: enc) {
                 let clean = String(text.drop(while: { $0 == "\u{FEFF}" }))
-                return clean.count > 8000
-                    ? String(clean.prefix(8000)) + "\n[truncated, first 8000 characters]" : clean
+                return capped(clean)
             }
         }
         if data.contains(0) {
@@ -180,8 +201,7 @@ enum Files {
                 : pairs > 4 && Double(even) > Double(pairs) * 0.7 && Double(odd) < Double(pairs) * 0.1
                 ? .utf16BigEndian : nil
             if let enc, let text = String(data: data, encoding: enc), !text.isEmpty {
-                return text.count > 8000
-                    ? String(text.prefix(8000)) + "\n[truncated, first 8000 characters]" : text
+                return capped(text)
             }
             throw ActionError("\(url(path).path) looks binary, not text")
         }
@@ -196,7 +216,6 @@ enum Files {
             throw ActionError("\(url(path).path) looks binary, not text")
         }
         let clean = String(text.drop(while: { $0 == "\u{FEFF}" }))
-        return clean.count > 8000
-            ? String(clean.prefix(8000)) + "\n[truncated, first 8000 characters]" : clean
+        return capped(clean)
     }
 }

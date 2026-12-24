@@ -304,14 +304,30 @@ function webUrl(text) {
   // Short IP forms browsers resolve too ("127.0.1", "192.168.1", bare
   // "0"), IPv4-mapped/ULA/link-local IPv6, and router suffixes (.lan /
   // .home / .internal) are LAN, not https sites.
-  const local = /^(localhost|127(\.\d+){1,3}|0x7f[0-9a-f]*|0177(\.\d+){1,3}|10(\.\d+){1,3}|192\.168(\.\d+){1,2}|172\.(1[6-9]|2\d|3[01])(\.\d+){1,2}|0(\.0){0,3}|\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\.\d+\.\d+\.\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\]]*|fe[89ab][0-9a-f]:[^\]]*)\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost\.?|localhost\.?|[a-z0-9-]+\.(local|lan|home|internal|intranet|corp|localdomain)\.?)([:\/?#]|$)/i.test(bare);
+  const local = /^(localhost|127(\.\d+){1,3}|0x7f[0-9a-f]*|0177(\.\d+){1,3}|10(\.\d+){1,3}|192\.168(\.\d+){1,2}|172\.(1[6-9]|2\d|3[01])(\.\d+){1,2}|0(\.0){0,3}|\[(::1|0:0:0:0:0:0:0:1|::ffff:(127\.\d+\.\d+\.\d+|7f[0-9a-f]{2}:[0-9a-f]+)|f[de][0-9a-f]{2}:[^\]]*|fe[89ab][0-9a-f]:[^\]]*)\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost\.?|localhost\.?|[a-z0-9_-]+\.(local|lan|home|internal|intranet|corp|localdomain|home\.arpa)\.?)([:\/?#]|$)/i.test(bare);
   const full = hasScheme ? t : (local ? 'http://' : 'https://') + bare;
   try {
     const u = new URL(full);
     // Embedded credentials would land in history summaries and logs.
     if (u.username || u.password) return null;
     if (u.port === '0') return null; // port 0 is not a place a browser can go
-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u.href : null;
+    if (!(u.protocol === 'http:' || u.protocol === 'https:') || !u.hostname) return null;
+    if (!hasScheme && u.protocol === 'https:') {
+      // URL normalises integer/hex IPs ("2130706433" -> 127.0.0.1) the
+      // regex above cannot see; a private address is plain http, and so
+      // is a single-label LAN name ("printer" has no https cert, ever).
+      // 100.64/10 is Tailscale, 169.254 link-local, 198.18 benchmarking.
+      const ip = u.hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+      const priv = ip && (+ip[1] === 10 || +ip[1] === 127 || +ip[1] === 0 ||
+        (+ip[1] === 172 && +ip[2] >= 16 && +ip[2] <= 31) ||
+        (+ip[1] === 192 && +ip[2] === 168) ||
+        (+ip[1] === 100 && +ip[2] >= 64 && +ip[2] <= 127) ||
+        (+ip[1] === 169 && +ip[2] === 254) ||
+        (+ip[1] === 198 && (+ip[2] === 18 || +ip[2] === 19)));
+      if (priv || (!u.hostname.includes('.') && !u.hostname.includes(':')))
+        u.protocol = 'http:';
+    }
+    return u.href;
   } catch { return null; }
 }
 

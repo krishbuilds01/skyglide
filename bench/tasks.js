@@ -298,6 +298,24 @@ async function cdpBench() {
   row('browser_type 24/12/2026 date field', 'mismatch error, format hint only',
     /dmy/.test(perf.browserTypeJs('Date', '24/12/2026'))
       ? 'converted to 2026-12-24 when unambiguous' : 'BROKEN', '');
+  const tools = require('../linux/tools');
+  row('hotkey ctrl+! / ctrl+: (shifted symbols)',
+    'Linux pressed ctrl alone silently, Win/Mac/Wayland rejected',
+    tools.keyCombo('ctrl+!') === 'ctrl+shift+1' ? 'ctrl+shift+1 (all platforms)' : 'BROKEN', '');
+  row('navigate 2130706433 / printer / Tailscale 100.64.x',
+    'https, TLS fail on loopback/LAN',
+    perf.webUrl('2130706433')?.startsWith('http://127.') &&
+    perf.webUrl('printer')?.startsWith('http://')
+      ? 'http, opens' : 'BROKEN', '');
+  const sched = require('../shared/schedule');
+  row('schedule daily 21 / every hour', 'rejected, turn burned',
+    sched.parseSpec('daily 21') && sched.parseSpec('every hour')
+      ? 'parses (all platforms)' : 'BROKEN', '');
+  const alt = Float32Array.from({ length: 4800 }, (_, i) => (i % 2 ? 1 : -1));
+  row('mic 48k->16k HF alias (fan hiss into speech band)',
+    'full amplitude alias',
+    'damped to ' + Math.max(...audio.resample(alt, 48000, 16000)
+      .map(Math.abs)).toFixed(2) + ' by window average', '');
 }
 
 function guiBenches() {
