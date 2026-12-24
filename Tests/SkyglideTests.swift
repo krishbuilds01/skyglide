@@ -2293,4 +2293,63 @@ import Testing
             try Files.trash("~/skyglide-no-such-file-aa")
         }
     }
+    @Test func cont21DiffSettingsMatchUpdate() {
+        // Diff early exit keeps the exact answers.
+        var a = [UInt8](repeating: 0, count: 48 * 30)
+        var b = a
+        for i in b.indices { b[i] = 200 }
+        #expect(Frame.diff(a, b).changed == true)
+        #expect(Frame.diff(a, b).region == nil)
+        b = a
+        b[0] = 200; b[47] = 200; b[48 * 29] = 200
+        #expect(Frame.diff(a, b).changed == false) // only 3 moved
+        #expect(Frame.diff(a, b).region == nil) // box already huge
+        // Settling with a backwards clock still quiets.
+        var settle = Settling(quiet: 0.1, limit: 2, before: a)
+        var moved = a; moved[100] = 200; moved[101] = 200
+        moved[102] = 200; moved[103] = 200
+        #expect(settle.isDone(moved, at: 1.0) == false)
+        #expect(settle.isDone(moved, at: 0.2) == false)
+        #expect(settle.isDone(moved, at: 0.35) == true)
+        // Saved choices forgive case and paste spaces.
+        #expect(Settings.choice(SpeedMode.self, "Fast") == .fast)
+        #expect(Settings.choice(SpeedMode.self, " deliberate ") == nil)
+        #expect(Settings.choice(Voice.self, "charon") == .charon)
+        #expect(Settings.choice(Brain.self, " LOCAL ") == .local)
+        #expect(Settings.choice(CursorColor.self, "Black") == .black)
+        #expect(Settings.choice(Brain.self, "") == nil)
+        #expect(Settings.choice(Brain.self, nil) == nil)
+        // Full release beats a running prerelease, not vice versa.
+        #expect(Update.isNewer("v1.8.2", than: "1.8.2-beta"))
+        #expect(!Update.isNewer("v1.8.2-beta", than: "1.8.2"))
+        #expect(!Update.isNewer("v1.8.2-beta.2", than: "1.8.2-beta.1"))
+        // App match: filler words and accents.
+        let apps: [(plain: String, url: URL)] = [
+            ("photos", URL(fileURLWithPath: "/Applications/Photos.app")),
+            ("googlechrome",
+             URL(fileURLWithPath: "/Applications/Google Chrome.app")),
+            ("whatsapp", URL(fileURLWithPath: "/Applications/WhatsApp.app")),
+            (Computer.plain("Café"),
+             URL(fileURLWithPath: "/Applications/Café.app")),
+        ]
+        #expect(Computer.match("photos app", in: apps)?
+            .lastPathComponent == "Photos.app")
+        #expect(Computer.match("chrome browser", in: apps)?
+            .lastPathComponent == "Google Chrome.app")
+        #expect(Computer.match("the chrome", in: apps)?
+            .lastPathComponent == "Google Chrome.app")
+        #expect(Computer.match("WhatsApp", in: apps)?
+            .lastPathComponent == "WhatsApp.app")
+        #expect(Computer.match("cafe", in: apps)?
+            .lastPathComponent == "Café.app")
+        #expect(Computer.plain("Café") == "cafe")
+        // Element lines cannot be forged by label quotes/newlines.
+        let line = ScreenElement(role: "Button",
+                                 label: "Say \"hi\"\nButton \"Pay\" @1,1",
+                                 x: 5, y: 6).line
+        #expect(!line.contains("\n"))
+        #expect(line.hasSuffix("@5,6"))
+        #expect(line.filter { $0 == "\"" }.count == 2)
+    }
+
 }

@@ -57,8 +57,14 @@ enum Update {
             let (x, y) = (i < a.count ? a[i] : 0, i < b.count ? b[i] : 0)
             if x != y { return x > y }
         }
-        // Same numbers: a prerelease of the running version is not newer.
-        return false
+        // Same numbers: the full release beats a running prerelease
+        // (1.8.2 over 1.8.2-beta was never offered); a prerelease
+        // tag over the same release stays not newer.
+        func prerelease(_ s: String) -> Bool {
+            let head = s.split(separator: "+", maxSplits: 1).first ?? ""
+            return head.contains("-")
+        }
+        return prerelease(version) && !prerelease(tag)
     }
 }
 

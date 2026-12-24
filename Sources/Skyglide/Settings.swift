@@ -69,6 +69,18 @@ enum Brain: String, CaseIterable {
 enum Settings {
     private static let defaults = UserDefaults.standard
 
+    /// A saved choice, forgiving case and paste spaces: "Fast",
+    /// "charon" and " LOCAL " all read as missing and silently
+    /// reset the user's pick to the default.
+    static func choice<T: CaseIterable & RawRepresentable>(
+        _ type: T.Type, _ raw: String?) -> T? where T.RawValue == String {
+        guard let raw else { return nil }
+        let wanted = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard !wanted.isEmpty else { return nil }
+        return T.allCases.first { $0.rawValue.lowercased() == wanted }
+    }
+
     static func registerDefaults() {
         defaults.register(defaults: ["voiceOutput": true, "screenText": true, "echoCancellation": true])
     }
@@ -98,9 +110,11 @@ enum Settings {
 
     static var speedMode: SpeedMode {
         get {
-            // The old deliberate mode is gone; anyone saved on it lands on balanced.
-            if defaults.string(forKey: "speedMode") == "deliberate" { defaults.set("balanced", forKey: "speedMode") }
-            return defaults.string(forKey: "speedMode").flatMap(SpeedMode.init) ?? .balanced
+            // One defaults read, no write-on-read: this getter runs
+            // per capture/settle. The old deliberate mode is gone;
+            // anyone saved on it lands on balanced via choice nil.
+            choice(SpeedMode.self, defaults.string(forKey: "speedMode"))
+                ?? .balanced
         }
         set { defaults.set(newValue.rawValue, forKey: "speedMode") }
     }
@@ -133,37 +147,47 @@ enum Settings {
                         state.tokens + min(max(0, tokens),
                                            dailyTokenBudget))
         quotaCache = (state.day, total)
-        defaults.set(state.day, forKey: "quotaDay")
-        defaults.set(total, forKey: "quotaTokens")
+        // Usage events at the cap (or carrying zero) wrote both
+        // defaults keys every time for no change.
+        if total != state.tokens {
+            defaults.set(state.day, forKey: "quotaDay")
+            defaults.set(total, forKey: "quotaTokens")
+        }
         return max(0, 1 - Double(total) / Double(dailyTokenBudget))
     }
 
     static var brain: Brain {
-        get { defaults.string(forKey: "brain").flatMap(Brain.init) ?? .gemini }
+        get { choice(Brain.self, defaults.string(forKey: "brain")) ?? .gemini }
         set { defaults.set(newValue.rawValue, forKey: "brain") }
     }
 
     /// Local LLM server (Ollama or OpenAI-compatible) and model, typed mode.
     static var localURL: String {
+        // Pasted with spaces, the endpoint failed to parse and the
+        // local brain looked dead; trim at the gate, both ways.
         get { String((defaults.string(forKey: "localURL")
-            ?? "http://127.0.0.1:11434").prefix(500)) }
-        set { defaults.set(String(newValue.prefix(500)),
+            ?? "http://127.0.0.1:11434").prefix(500))
+            .trimmingCharacters(in: .whitespacesAndNewlines) }
+        set { defaults.set(String(newValue.prefix(500))
+                .trimmingCharacters(in: .whitespacesAndNewlines),
                            forKey: "localURL") }
     }
     static var localModel: String {
         get { String((defaults.string(forKey: "localModel")
-            ?? "qwen2.5vl").prefix(200)) }
-        set { defaults.set(String(newValue.prefix(200)),
+            ?? "qwen2.5vl").prefix(200))
+            .trimmingCharacters(in: .whitespacesAndNewlines) }
+        set { defaults.set(String(newValue.prefix(200))
+                .trimmingCharacters(in: .whitespacesAndNewlines),
                            forKey: "localModel") }
     }
 
     static var cursorColor: CursorColor {
-        get { defaults.string(forKey: "cursorColor").flatMap(CursorColor.init) ?? .black }
+        get { choice(CursorColor.self, defaults.string(forKey: "cursorColor")) ?? .black }
         set { defaults.set(newValue.rawValue, forKey: "cursorColor") }
     }
 
     static var voice: Voice {
-        get { defaults.string(forKey: "voice").flatMap(Voice.init) ?? .charon }
+        get { choice(Voice.self, defaults.string(forKey: "voice")) ?? .charon }
         set { defaults.set(newValue.rawValue, forKey: "voice") }
     }
 
@@ -177,16 +201,30 @@ enum Settings {
     /// The type-to-Skyglide shortcut. Carbon modifier mask + virtual key code + label.
     static var hotKey: (code: Int, modifiers: Int, label: String) {
         get {
-            let label = String((defaults.string(forKey: "hotKeyLabel")
-                ?? "option shift space").prefix(80))
+            let cleaned = String((defaults.string(forKey: "hotKeyLabel")
+                ?? "").prefix(80))
                 .split(whereSeparator: { $0.isWhitespace })
                 .joined(separator: " ")
+            // An empty saved label left the shortcut unnamed in UI.
+            let label = cleaned.isEmpty ? "option shift space" : cleaned
             // Clamped: a corrupt defaults value trapped UInt32(code)
-            // at hot-key registration, on every launch.
-            let code = min(127, max(0,
-                defaults.object(forKey: "hotKeyCode") as? Int ?? 49))
+            // at hot-key registration, on every launch. Numbers saved
+            // as strings/doubles (defaults write) read as missing.
+            func number(_ key: String, _ fallback: Int) -> Int {
+                switch defaults.object(forKey: key) {
+                case let value as Int: return value
+                case let value as Double:
+                    return value.isFinite
+                        ? Int(min(max(value, -1e6), 1e6)) : fallback
+                case let value as String:
+                    return Int(value.trimmingCharacters(
+                        in: .whitespaces)) ?? fallback
+                default: return fallback
+                }
+            }
+            let code = min(127, max(0, number("hotKeyCode", 49)))
             let modifiers = min(0xFFFF, max(0,
-                defaults.object(forKey: "hotKeyModifiers") as? Int ?? 2560))
+                number("hotKeyModifiers", 2560)))
             return (code, modifiers, label)
         }
         set {

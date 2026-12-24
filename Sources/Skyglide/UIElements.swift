@@ -23,7 +23,16 @@ struct ScreenElement: Sendable, Equatable, Hashable {
 
     /// Compact, because up to a hundred of these go out after every action.
     var line: String {
-        "\(role) \"\(label)\"\(enabled ? "" : " (disabled)") @\(x),\(y)"
+        // A quote or newline in a label (OCR, icon grounding) forged
+        // extra element lines for the model. AX labels are already
+        // flattened; this is the one gate every source passes.
+        let safe = label.contains(where: { $0 == "\"" || $0.isNewline })
+            ? String(label.map {
+                $0 == "\"" ? Character("'")
+                    : $0.isNewline ? Character(" ") : $0
+              })
+            : label
+        return "\(role) \"\(safe)\"\(enabled ? "" : " (disabled)") @\(x),\(y)"
     }
 }
 
@@ -315,9 +324,17 @@ enum UIElements {
             // Verbatim first (the usual case): stripping whitespace
             // and lowercasing a whole document to find typed text
             // was the verify cost on text areas (bench/cont8-mac.js).
-            if value.range(of: text, options: .caseInsensitive) != nil { return true }
+            // Autocorrect turns typed cafe into café in the field;
+            // case-only matching called that a failed type.
+            if value.range(of: text,
+                           options: [.caseInsensitive,
+                                     .diacriticInsensitive]) != nil {
+                return true
+            }
             func plain(_ s: String) -> String {
-                s.filter { !$0.isWhitespace }.lowercased()
+                s.filter { !$0.isWhitespace }
+                    .folding(options: [.diacriticInsensitive,
+                                       .caseInsensitive], locale: nil)
             }
             let wanted = plain(String(text.prefix(4096)))
             // Whitespace-only text plain()s to "", and contains("")

@@ -61,8 +61,22 @@ struct Frame: @unchecked Sendable { // CGImage is immutable
         for y in 0..<30 { for x in 0..<48 {
             if abs(Int(a[y * 48 + x]) - Int(b[y * 48 + x])) > 10 {
                 moved += 1
+                let expanded = x < minX || x > maxX
+                    || y < minY || y > maxY
                 minX = min(minX, x); maxX = max(maxX, x)
                 minY = min(minY, y); maxY = max(maxY, y)
+                // The padded box only grows: once it covers 60% and
+                // enough moved, the answer is fixed (full frame).
+                // An app switch paid the whole 1440-cell scan anyway.
+                // Checked only when the box grew, or the check itself
+                // ate the saving (bench/cont21-mac.js).
+                if expanded, moved >= 4 {
+                    let w = min(47, maxX + 3) - max(0, minX - 3) + 1
+                    let h = min(29, maxY + 3) - max(0, minY - 3) + 1
+                    if Double(w * h) >= 0.6 * 48 * 30 {
+                        return (true, nil)
+                    }
+                }
             }
         } }
         guard maxX >= 0 else { return (false, nil) }
@@ -153,6 +167,10 @@ struct Settling {
     /// `time` counts from the end of the action.
     mutating func isDone(_ glimpse: [UInt8], at time: Double) -> Bool {
         guard time.isFinite else { return true }
+        // A backwards clock put lastChange in the future and the
+        // screen never counted as quiet until the limit.
+        let time = max(0, time)
+        if lastChange > time { lastChange = time }
         if Frame.changed(glimpse, last) { (last, lastChange) = (glimpse, time) }
         // Once reacted, the before-scan can never change the answer;
         // most polls run in that state and paid both scans anyway.
@@ -224,7 +242,7 @@ enum Screen {
     @MainActor private static var filters: [CGDirectDisplayID: (filter: SCContentFilter, bounds: CGRect)] = [:]
     /// Concurrent asks for the same picture (diff frame + observe racing)
     /// share one capture instead of paying SCScreenshotManager twice.
-    @MainActor private static var inFlight: [String: Task<CGImage, Error>] = [:]
+    @MainActor private static var inFlight: [String: (UUID, Task<CGImage, Error>)] = [:]
 
     @MainActor private static func picture(of display: CGDirectDisplayID, area: CGRect? = nil, maxSide: CGFloat, showsCursor: Bool) async throws -> CGImage {
         // Cheap integer key: debugDescription of the rect per capture
@@ -237,12 +255,19 @@ enum Screen {
             return String(Int(min(max((v * 2).rounded(), -2_000_000), 2_000_000)))
         }
         let key = "\(display)|\(part(area?.minX)),\(part(area?.minY)),\(part(area?.width))x\(part(area?.height))|\(part(maxSide.isFinite ? maxSide : nil))|\(showsCursor)"
-        if let running = inFlight[key] { return try await running.value }
+        if let running = inFlight[key] { return try await running.1.value }
+        let token = UUID()
         let task = Task { // inherits MainActor isolation
-            try await takePicture(of: display, area: area, maxSide: maxSide, showsCursor: showsCursor)
+            // Leave the table before returning: a caller arriving
+            // after completion but before the creator resumes used
+            // to join the finished capture and get a stale frame
+            // (or a stale error) instead of a fresh picture.
+            defer {
+                if inFlight[key]?.0 == token { inFlight[key] = nil }
+            }
+            return try await takePicture(of: display, area: area, maxSide: maxSide, showsCursor: showsCursor)
         }
-        inFlight[key] = task
-        defer { inFlight[key] = nil }
+        inFlight[key] = (token, task)
         return try await task.value
     }
 

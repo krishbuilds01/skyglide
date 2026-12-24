@@ -682,7 +682,11 @@ final class Computer {
             }
             return out
         }
-        return name.lowercased().filter { $0.isLetter || $0.isNumber }
+        // Fold accents: "cafe" never matched an app called Café,
+        // and a spoken "café" never matched Cafe.
+        return name.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                            locale: nil)
+            .filter { $0.isLetter || $0.isNumber }
     }
 
     /// Spoken/Windows names for Mac apps, built once not per open_app.
@@ -707,7 +711,20 @@ final class Computer {
         // that merely contain it.
         // A book-length name lowercased/filtered whole per open_app.
         let capped = String(name.prefix(200))
-        let base = capped.lowercased().hasSuffix(".app") ? String(capped.dropLast(4)) : capped
+        var base = capped.lowercased().hasSuffix(".app") ? String(capped.dropLast(4)) : capped
+        // "photos app", "chrome browser", "the chrome": the filler
+        // word made plain() longer than any installed name. Only
+        // whole words go, so WhatsApp keeps its tail.
+        var words = base.split(whereSeparator: { $0.isWhitespace })
+            .map { $0.lowercased() }
+        if words.count > 1, words.first == "the" { words.removeFirst() }
+        if words.count > 1,
+           ["app", "application", "browser"].contains(words.last ?? "") {
+            words.removeLast()
+        }
+        if words.count > 1 || base.contains(where: { $0.isWhitespace }) {
+            base = words.joined(separator: " ")
+        }
         let wanted = plain(base)
         guard !wanted.isEmpty else { return nil }
         // Spoken/Windows names for Mac apps, and "code" is VS Code,
