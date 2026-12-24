@@ -33,6 +33,7 @@ enum Desktop {
 
     private static func isShowing(_ list: [Window], on display: CGRect) -> Bool {
         guard display.origin.x.isFinite, display.origin.y.isFinite,
+              display.width.isFinite, display.height.isFinite,
               display.width > 0, display.height > 0,
               let finder = finder?.processIdentifier else { return false }
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))

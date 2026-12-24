@@ -2352,4 +2352,92 @@ import Testing
         #expect(line.filter { $0 == "\"" }.count == 2)
     }
 
+    @Test func cont22PleaseTiersKeysWake() throws {
+        // Trailing politeness is not part of the command/target.
+        #expect(Instant.parseIntents("scroll down please")
+            .map(\.key) == ["cmd:scroll:down:"])
+        #expect(Instant.parseIntents("open youtube please")
+            .map(\.key) == ["nav:https://www.youtube.com"])
+        #expect(Instant.parseIntents("open youtube website page please")
+            .map(\.key) == ["nav:https://www.youtube.com"])
+        #expect(Instant.parseIntents("search cats on youtube please")
+            .map(\.key) == ["search:youtube:cats"])
+        #expect(Instant.isStop("stop please"))
+        // Dev/LAN/port domains open with the right scheme.
+        #expect(Instant.parseIntents("open localhost:3000")
+            .first?.args["url"] == "http://localhost:3000")
+        #expect(Instant.parseIntents("open example.com:8080")
+            .first?.args["url"] == "http://example.com:8080")
+        #expect(Instant.parseIntents("open example.com:8443")
+            .first?.args["url"] == "https://example.com:8443")
+        #expect(Instant.parseIntents("open 192.168.1.5:8080/admin")
+            .first?.args["url"] == "http://192.168.1.5:8080/admin")
+        // Dupe: www/bare host, full app name, Bool is not times 1.
+        let now = Date()
+        #expect(Instant.isDupe(
+            ToolCall(id: "1", name: "browser_open",
+                     args: ["url": "https://youtube.com/feed"]),
+            fired: ["nav:https://www.youtube.com": now], now: now))
+        #expect(Instant.isDupe(
+            ToolCall(id: "1", name: "open_app",
+                     args: ["name": "Google Chrome"]),
+            fired: ["open_app:chrome": now], now: now))
+        #expect(!Instant.isDupe(
+            ToolCall(id: "1", name: "system_key",
+                     args: ["key": "volume_up", "times": true]),
+            fired: ["cmd:system_key:volume_up:1": now], now: now))
+        // Messaging gate covers the work defaults.
+        for app in ["Microsoft Teams", "Signal", "Microsoft Outlook",
+                    "Messenger", "Google Chat"] {
+            #expect(Tiers.isMessagingApp(app), "\(app)")
+        }
+        #expect(!Tiers.isMessagingApp("Mailbox"))
+        #expect(Tiers.classify(ToolCall(
+            id: "1", name: "type",
+            args: ["text": "hi", "press_enter": true]),
+            frontApp: "Microsoft Teams") == .confirm)
+        // Dangerous labels and rm spellings.
+        for label in ["Sign out", "Restart", "Install", "Allow",
+                      "Clear history", "Close account"] {
+            #expect(Tiers.isDangerous(label), "\(label)")
+        }
+        #expect(!Tiers.isDangerous("Allowed sites"))
+        #expect(!Tiers.isDangerous("Payment methods"))
+        func scriptTier(_ script: String) -> Tier {
+            Tiers.classify(ToolCall(id: "1", name: "apple_script",
+                                    args: ["script": script]))
+        }
+        #expect(scriptTier("rm -vrf /tmp/x") == .never)
+        #expect(scriptTier("rm --force --recursive /tmp/x") == .never)
+        #expect(scriptTier("/bin/rm -Rf /tmp/x") == .never)
+        #expect(scriptTier("rm -r /tmp/x") == .confirm)
+        #expect(scriptTier("set send2 to 1") == .reversible)
+        // Endpoint: dangling prepositions, quoted endings.
+        #expect(Endpoint.score("open chrome and search for") < 0.3)
+        #expect(Endpoint.score("tell me about") < 0.3)
+        #expect(Endpoint.score("\"open chrome.\"") > 0.9)
+        #expect(Endpoint.score("ho gaya") > 0.8)
+        // Keys said with spaces/underscores, symbol names.
+        #expect(try Keys.parse("cmd shift t")
+            == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("cmd_shift_t")
+            == Keys.parse("cmd+shift+t"))
+        #expect(try Keys.parse("page down") == Keys.parse("pagedown"))
+        #expect(try Keys.parse("left arrow") == Keys.parse("left"))
+        #expect(try Keys.parse("cmd+greaterthan")
+            == Keys.parse("cmd+shift+."))
+        // Wake variants.
+        #expect(WakeListener.wordsAfterCall(in: "hey skylide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(in: "bhai skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(in: "hey sky light open chrome")
+            == ["open", "chrome"])
+        // Settings route + JXA marker paste dust.
+        #expect(Programmatic.route("wifi settings please") != nil)
+        #expect(Programmatic.isJXA("\u{FEFF}//jxa 1"))
+        #expect(Programmatic.isJXA("// jxa 1"))
+        #expect(!Programmatic.isJXA("//javascript 1"))
+    }
+
 }

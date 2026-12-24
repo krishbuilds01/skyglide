@@ -409,7 +409,7 @@ enum Instant {
     private static let mergeVerbs = ["search ", "google ", "look up ", "play "]
 
     private static let domain = try! NSRegularExpression(
-        pattern: "^[a-z0-9-]+(\\.[a-z]{2,})+(/\\S*)?$")
+        pattern: "^((localhost|[a-z0-9-]+(\\.[a-z]{2,})+|[0-9]{1,3}(\\.[0-9]{1,3}){3})(:[0-9]{1,5})?)(/\\S*)?$")
     private static let boundary = try! NSRegularExpression(
         pattern: "\\s+(?:and then|then|and)\\s+|,\\s+|\\s+(?=(?:go|search|play)\\s+\\w)")
 
@@ -471,11 +471,28 @@ enum Instant {
         segmentIntent(cleaned: clean(raw), complete: complete, opened: opened)
     }
 
+    /// "scroll down please" / "open youtube for me": politeness at
+    /// the end is not part of the command or the target. One suffix
+    /// check per form, only when the segment can end with one.
+    private static let tailForms = [" please", " pleasee", " pls",
+                                    " for me", " thank you", " thanks"]
+    private static func stripTail(_ seg: String) -> String {
+        var seg = seg
+        var stripped = true
+        while stripped {
+            stripped = false
+            for tail in tailForms where seg.hasSuffix(tail) {
+                seg = String(seg.dropLast(tail.count)); stripped = true
+            }
+        }
+        return seg
+    }
+
     /// Segment already through clean(): parseIntents cleans once for the
     /// whole partial, re-cleaning every segment was repeat work on the
     /// partial hot path (bench/cont5-mac.js).
     static func segmentIntent(cleaned raw: String, complete: Bool, opened: String = "") -> Intent? {
-        let seg = stripPrefixes(raw)
+        let seg = stripTail(stripPrefixes(raw))
         guard !seg.isEmpty, !isBlocked(seg) else { return nil }
         // Exact commands first: "naya tab kholo" is a command, not an
         // open target named "naya tab".
@@ -501,14 +518,30 @@ enum Instant {
         for verb in openVerbs where seg.hasPrefix(verb) {
             var target = String(seg.dropFirst(verb.count))
             if target.hasPrefix("the ") { target = String(target.dropFirst(4)) }
-            for suffix in targetSuffixes where target.hasSuffix(suffix) {
-                target = String(target.dropLast(suffix.count))
+            // "youtube website page": one pass left "youtube website".
+            var stripped = true
+            while stripped {
+                stripped = false
+                for suffix in targetSuffixes where target.hasSuffix(suffix) {
+                    target = String(target.dropLast(suffix.count))
+                    stripped = true
+                }
             }
             if let url = sitePhrases[target] { return nav(url, target) }
             if let url = sites[target] { return nav(url, target) }
             if domain.firstMatch(in: target,
                                  range: NSRange(target.startIndex..., in: target)) != nil {
-                return nav("https://\(target)", target)
+                // Dev/LAN hosts and non-TLS ports are http, like
+                // Browser.webURL: https://localhost:3000 fails TLS.
+                let hostPart = target.split(separator: "/").first.map(String.init) ?? target
+                let port = hostPart.split(separator: ":").last
+                    .flatMap { hostPart.contains(":") ? Int($0) : nil }
+                let local = hostPart.hasPrefix("localhost")
+                    || hostPart.hasPrefix("127.") || hostPart.hasPrefix("192.168.")
+                    || hostPart.hasPrefix("10.")
+                let scheme = local || (port != nil && port != 443 && port != 8443)
+                    ? "http" : "https"
+                return nav("\(scheme)://\(target)", target)
             }
             if apps.contains(target) {
                 return Intent(tool: "open_app", args: ["name": target],
@@ -723,7 +756,7 @@ enum Instant {
 
     /// Bare stop while working = barge-in, not a task for the model.
     static func isStop(_ text: String, cleaned preCleaned: String? = nil) -> Bool {
-        stopPhrases.contains(preCleaned ?? clean(text))
+        stopPhrases.contains(stripTail(preCleaned ?? clean(text)))
     }
 
     /// Model tool call that repeats a fast-path fire within the window:
@@ -736,16 +769,25 @@ enum Instant {
         // whole numbers so the dupe check can actually match.
         func whole(_ v: Any?) -> String? {
             if let s = v as? String { return s }
-            if let n = v as? NSNumber {
-                let d = n.doubleValue
-                return d.isFinite && abs(d) < 1_000_000 && d == d.rounded()
-                    ? String(Int(d)) : n.stringValue
+            // Bool bridges to NSNumber 1: times:true is not times 1.
+            if let d = Toolbox.parseNumber(v) {
+                return abs(d) < 1_000_000 && d == d.rounded()
+                    ? String(Int(d)) : String(d)
             }
             return nil
         }
         let extra = whole(call.args["times"]) ?? whole(call.args["amount"]) ?? ""
         let cmdKey = "cmd:\(call.name):\(clean(mark)):\(extra)"
-        let appKey = "open_app:\(clean(call.args["name"] as? String ?? ""))"
+        // Model says "Google Chrome", instant fired "chrome".
+        var appName = clean(call.args["name"] as? String ?? "")
+        if appName.hasSuffix(" app") { appName = String(appName.dropLast(4)) }
+        appName = ["google chrome": "chrome", "mozilla firefox": "firefox",
+                   "microsoft edge": "edge", "visual studio code": "vscode",
+                   "vs code": "vscode", "apple mail": "mail",
+                   "apple music": "music", "microsoft word": "word",
+                   "microsoft excel": "excel",
+                   "microsoft powerpoint": "powerpoint"][appName] ?? appName
+        let appKey = "open_app:\(appName)"
         let rawURL = call.args["url"] as? String ?? ""
         let url = rawURL.hasSuffix("/") ? String(rawURL.dropLast()) : rawURL
         // Host/path/query by string scan, once: URL(string:) +
@@ -799,8 +841,13 @@ enum Instant {
         }
         if host.isEmpty { return nil }
         // Already-lowercase hosts are the norm; lowercased() copied.
-        return host.utf8.contains(where: { $0 >= 65 && $0 <= 90 })
+        var name = host.utf8.contains(where: { $0 >= 65 && $0 <= 90 })
             ? host.lowercased() : String(host)
+        // www./m. is the same site we just opened, not a new visit.
+        for prefix in ["www.", "m."] where name.hasPrefix(prefix) {
+            name = String(name.dropFirst(prefix.count)); break
+        }
+        return name
     }
 
     private static func path(of url: String) -> String {

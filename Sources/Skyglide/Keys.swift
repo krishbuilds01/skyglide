@@ -32,6 +32,7 @@ enum Keys {
         "command": "cmd", "meta": "cmd", "super": "cmd", "opt": "option", "alt": "option", "control": "ctrl",
         "return": "enter", "delete": "backspace", "esc": "escape", "space": " ", "spacebar": " ",
         "arrowleft": "left", "arrowright": "right", "arrowdown": "down", "arrowup": "up",
+        "leftarrow": "left", "rightarrow": "right", "downarrow": "down", "uparrow": "up",
         "minus": "-", "equal": "=", "equals": "=", "comma": ",", "period": ".", "slash": "/",
         "semicolon": ";", "apostrophe": "'", "grave": "`", "backslash": "\\",
         "bracketleft": "[", "bracketright": "]", "win": "cmd",
@@ -116,7 +117,13 @@ enum Keys {
             "openparen": "(", "rightparen": ")", "closeparen": ")",
             "leftbrace": "{", "rightbrace": "}",
             "leftbracket": "[", "rightbracket": "]",
-            "dot": ".", "fullstop": ".", "hyphen": "-", "dash": "-"]
+            "dot": ".", "fullstop": ".", "hyphen": "-", "dash": "-",
+            "greaterthan": ">", "lessthan": "<", "questionmark": "?",
+            "exclamationmark": "!", "atsign": "@", "hashsign": "#",
+            "dollarsign": "$", "percentsign": "%", "openbracket": "[",
+            "closebracket": "]", "squarebracketleft": "[",
+            "squarebracketright": "]", "curlybraceleft": "{",
+            "curlybraceright": "}"]
 
     /// Parses "cmd+shift+t", "enter" or "cmd++".
     static func parse(_ rawText: String) throws -> Combo {
@@ -139,8 +146,22 @@ enum Keys {
             return Combo(modifiers: ["shift"], key: bare.lowercased())
         }
         var names: [String] = []
-        for raw in text.lowercased()
-            .split(separator: "+", omittingEmptySubsequences: true) {
+        // "cmd shift t" said with spaces is the same combo; a
+        // joined name that is itself a key ("page down") wins.
+        let lowered = text.lowercased()
+        let words = lowered.split(whereSeparator: { $0.isWhitespace || $0 == "_" })
+            .map(String.init)
+        let joined = words.joined()
+        let spaceCombo = !lowered.contains("+") && words.count > 1
+            && codes[joined] == nil && aliases[joined] == nil
+            && symbolNames[joined] == nil
+            && words.dropLast().allSatisfy {
+                modifiers[aliases[$0] ?? $0] != nil
+            }
+        let pieces = spaceCombo ? words
+            : lowered.split(separator: "+",
+                            omittingEmptySubsequences: true).map(String.init)
+        for raw in pieces {
             // One strip pass (was three replacingOccurrences copies
             // per name, bench/cont17-mac.js); newlines strip too, so
             // "page\ndown" parses like "page down".

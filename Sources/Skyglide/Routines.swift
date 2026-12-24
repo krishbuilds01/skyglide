@@ -157,14 +157,20 @@ enum Routines {
         guard !all.isEmpty else { return nil }
         // Word overlap first (works everywhere, no model needed).
         // Token sets cached per routine: rebuilt from full steps per query.
-        let queryWords = Set(query.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+        // Numbers count: "routine 2" and "routine 3" scored the
+        // same when digits were split away, and the tie broke by
+        // dictionary hash order.
+        let queryWords = Set(query.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init))
         var scored: [(String, String, Double)] = all.map { key, value in
             // Hash, not the full steps: the cache key copied and
             // hashed up to 4000 chars per routine per query.
             let cacheKey = key + "\u{1}" + String(value.hashValue)
             let words = tokenCache[cacheKey] ?? {
                 let made = Set((key + " " + value).lowercased()
-                    .split(whereSeparator: { !$0.isLetter }).map(String.init))
+                    .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                    .map(String.init))
                 if tokenCache.count > 64 { tokenCache = [:] }
                 tokenCache[cacheKey] = made
                 return made
@@ -188,7 +194,10 @@ enum Routines {
                 return (key, value, max(wordScore, cosine))
             }
         }
-        guard let best = scored.max(by: { $0.2 < $1.2 }), best.2 > 0.35 else { return nil }
+        // Ties break by name, not dictionary hash order.
+        guard let best = scored.max(by: {
+            ($0.2, $1.0) < ($1.2, $0.0)
+        }), best.2 > 0.35 else { return nil }
         return (best.0, best.1)
     }
     /// Current steps for a routine, for history/undo capture.

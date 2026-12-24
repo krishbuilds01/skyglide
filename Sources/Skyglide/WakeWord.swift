@@ -113,9 +113,9 @@ final class WakeListener {
 
     // "Play" is what the recognizer makes of "hey" in some American voices.
     private nonisolated static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "he", "hay", "oh", "are", "arre", "arey", "play", "oye", "suno", "suniye", "please", "heyy", "hii", "yo",
-        "namaste", "um", "uh", "erm", "okayy"]
+        "namaste", "um", "uh", "erm", "okayy", "hallo", "eh", "aey", "bhai"]
     /// Spelled another way, it has to come right after a greeting.
-    private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde"]
+    private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide"]
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
@@ -164,8 +164,9 @@ final class WakeListener {
         var index = 0
         while index < raw.count {
             // "sky glides" / "sky glyde" are the name split in two.
+            // "sky light" is what some voices make of the name.
             if raw[index] == "sky", index + 1 < raw.count,
-               ["glide", "glides", "glyde", "glydes"].contains(raw[index + 1]) {
+               ["glide", "glides", "glyde", "glydes", "light"].contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
                 words.append(raw[index]); index += 1

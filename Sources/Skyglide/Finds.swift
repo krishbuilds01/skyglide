@@ -33,6 +33,8 @@ enum Endpoint {
         "is", "are", "was", "were", "will", "would", "can", "could",
         "should", "shall", "may", "might", "has", "have", "had",
         "usse", "isse", "unko", "inke", "unke",
+        "about", "into", "onto", "from", "by", "as", "than", "over",
+        "under", "between", "through", "during", "per", "via",
     ]
     private static let completeEndings: Set<Substring> = [
         "now", "please", "thanks", "ok", "okay", "done", "it", "that",
@@ -41,7 +43,8 @@ enum Endpoint {
         "lagao", "dabao", "banao", "dikhao",
         "sunao", "rakho", "abhi", "jaldi", "turant", "yaar", "bhai",
         "pleasee", "plz", "pls", "hai", "hoga", "chahiye", "bas",
-        "theek", "thik", "gaya", "gayi", "khatam",
+        "theek", "thik", "gaya", "gayi", "khatam", "hogaya",
+        "shukriya", "dhanyavaad", "thankyou",
     ]
 
     /// 0 = clearly mid-sentence, 1 = clearly finished.
@@ -73,7 +76,12 @@ enum Endpoint {
         // "open chrome and." ends on a dangling word, period or not.
         if dangling.contains(last) { return 0.1 }
         if completeEndings.contains(last) { return 0.85 }
-        if let lastChar = trimmed.last, ".!?".contains(lastChar) {
+        // Quoted/bracketed endings: "\"open chrome.\"" is finished.
+        var tail = trimmed
+        while let last = tail.last, "\"')]}".contains(last) {
+            tail = tail.dropLast()
+        }
+        if let lastChar = tail.last, ".!?".contains(lastChar) {
             return 0.95
         }
         // Two words or fewer (tabs/newlines count too): only a
@@ -194,6 +202,11 @@ enum Tiers {
         "cancel subscription", "confirm booking", "book now",
         "remove account", "sign up", "pay now", "order now",
         "place your order", "place an order", "confirm your order",
+        "sign out", "log out", "close account", "deactivate account",
+        "clear history", "clear browsing data", "reset settings",
+        "shut down", "restart", "shutdown", "install", "uninstall",
+        "allow", "authorize", "authorise", "grant access",
+        "approve payment", "confirm purchase", "delete everything",
     ]
     /// Whole-word / whole-phrase sets: checking 14 labels x 3 affix
     /// forms (42 prefix/suffix/contains scans) per click to answer
@@ -224,6 +237,11 @@ enum Tiers {
     private static let neverWords = ["shutdown", "restart"]
     private static let messagingApps = [
         "mail", "messages", "whatsapp", "telegram", "slack", "discord",
+        // Type+enter sends in these too; missing them left the
+        // send ungated (Teams/Outlook are the work defaults).
+        "teams", "microsoft teams", "signal", "messenger", "outlook",
+        "microsoft outlook", "google chat", "thunderbird", "skype",
+        "wechat", "line", "viber", "spark", "airmail", "mimestream",
     ]
 
     /// "Send message" / "Delete account" / "Pay now" gate like "Send";
@@ -275,11 +293,16 @@ enum Tiers {
     static func hasWord(_ text: String, _ word: String) -> Bool {
         var search = text[...]
         while let range = search.range(of: word) {
-            let beforeOK = range.lowerBound == text.startIndex
-                || !text[text.index(before: range.lowerBound)]
-                    .isLetter
-            let afterOK = range.upperBound == text.endIndex
-                || !text[range.upperBound].isLetter
+            // Digits bind too: "send2"/"2send" is an identifier,
+            // not the send command.
+            let before = range.lowerBound == text.startIndex
+                ? nil : text[text.index(before: range.lowerBound)]
+            let after = range.upperBound == text.endIndex
+                ? nil : text[range.upperBound]
+            let beforeOK = before == nil
+                || (!before!.isLetter && !before!.isNumber)
+            let afterOK = after == nil
+                || (!after!.isLetter && !after!.isNumber)
             if beforeOK && afterOK { return true }
             search = text[range.upperBound...]
         }
@@ -306,7 +329,28 @@ enum Tiers {
                 || neverWords.contains(where: { Self.hasWord(script, $0) }) {
                 return .never
             }
-            if confirmScript.contains(where: script.contains)
+            // rm flag spellings the substring list cannot hold:
+            // "rm -vrf", "rm --force --recursive", "/bin/rm -Rf".
+            // Recursive+force never runs; recursive alone confirms.
+            var recursive = false
+            let tokens = script.split(separator: " ")
+            for (index, token) in tokens.enumerated()
+            where token == "rm" || token.hasSuffix("/rm") {
+                var force = false, deep = false
+                for flag in tokens.dropFirst(index + 1) {
+                    guard flag.hasPrefix("-") else { break }
+                    if flag == "--recursive" { deep = true }
+                    else if flag == "--force" { force = true }
+                    else if !flag.hasPrefix("--") {
+                        if flag.contains("r") { deep = true }
+                        if flag.contains("f") { force = true }
+                    }
+                }
+                if deep && force { return .never }
+                if deep { recursive = true }
+            }
+            if recursive
+                || confirmScript.contains(where: script.contains)
                 || confirmWords.contains(where: { Self.hasWord(script, $0) }) {
                 return .confirm
             }
@@ -671,6 +715,9 @@ enum Programmatic {
     /// "wifi settings" / "bluetooth" -> settings pane URL, else nil.
     static func route(_ name: String) -> URL? {
         var key = Instant.clean(String(name.prefix(120)))
+        for tail in [" please", " pls"] where key.hasSuffix(tail) {
+            key = String(key.dropLast(tail.count))
+        }
         if key == "system settings" || key == "settings" { key = "general" }
         // "wifi settings preferences": strip until none is left.
         var stripped = true
@@ -689,10 +736,13 @@ enum Programmatic {
         // Head only: trimming + lowercasing a whole script to read
         // five characters (bench/cont16-mac.js).
         var rest = script[...]
-        while let first = rest.first, first.isWhitespace {
+        // BOM and "// jxa" are the same marker said with paste dust.
+        while let first = rest.first,
+              first.isWhitespace || first == "\u{FEFF}" {
             rest = rest.dropFirst()
         }
-        return rest.prefix(5).lowercased() == "//jxa"
+        let head = rest.prefix(6).lowercased()
+        return head.hasPrefix("//jxa") || head.hasPrefix("// jxa")
     }
 
     /// An app is scriptable when its bundle carries an .sdef (the
