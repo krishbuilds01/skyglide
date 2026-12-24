@@ -166,9 +166,11 @@ final class Overlay {
         // word: characters stand in at ~6 per word.
         var words = 0, chars = 0, inWord = false
         for character in text {
+            // Whitespace is not reading: 174 spaces held a caption
+            // for the full 11 s cap.
+            if character.isWhitespace { inWord = false; continue }
             chars += 1
-            if character.isWhitespace { inWord = false }
-            else if !inWord { words += 1; inWord = true }
+            if !inWord { words += 1; inWord = true }
             if words >= 29 || chars >= 174 { return 11 }
         }
         let units = max(words, chars / 6)
@@ -277,7 +279,13 @@ final class Overlay {
         guard let start = text.index(text.endIndex, offsetBy: -limit, limitedBy: text.startIndex),
               start > text.startIndex else { return text }
         let end = text[start...]
-        return "…" + (end.firstIndex(of: " ").map { String(end[end.index(after: $0)...]) } ?? String(end))
+        // Word-boundary trim only when the boundary is early: a
+        // first space near the end threw away most of the tail.
+        if let space = end.firstIndex(of: " "),
+           end.distance(from: end.startIndex, to: space) <= limit / 2 {
+            return "…" + String(end[end.index(after: space)...])
+        }
+        return "…" + String(end)
     }
 
     // MARK: Highlight
@@ -322,8 +330,11 @@ final class Overlay {
         let text = String(String(text.prefix(2000))
             .trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
         guard !text.isEmpty, point.x.isFinite, point.y.isFinite else { return }
-        let color = String(color.prefix(16)).lowercased()
-        let sizeName = String(sizeName.prefix(16)).lowercased()
+        // " mint " / " large" missed every switch case untrimmed.
+        let color = String(color.prefix(16))
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        let sizeName = String(sizeName.prefix(16))
+            .trimmingCharacters(in: .whitespaces).lowercased()
         let view = WriteView(text: text, color: color, sizeName: sizeName)
         var size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)

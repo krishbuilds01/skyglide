@@ -75,7 +75,10 @@ enum Settings {
     static func choice<T: CaseIterable & RawRepresentable>(
         _ type: T.Type, _ raw: String?) -> T? where T.RawValue == String {
         guard let raw else { return nil }
-        let wanted = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Cap first: speedMode reads this per capture, and a corrupt
+        // book-length defaults string was trimmed+lowercased whole.
+        let wanted = String(raw.prefix(64))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         guard !wanted.isEmpty else { return nil }
         return T.allCases.first { $0.rawValue.lowercased() == wanted }

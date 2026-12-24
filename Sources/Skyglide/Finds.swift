@@ -447,7 +447,9 @@ enum ToolResult {
         // "Failed to click…", "Access denied" ran the batch on.
         "error ", "failed ", "failure ", "access denied",
         "not available", "not permitted", "operation not permitted",
-        "no window", "no display", "unsupported", "invalid "]
+        "no window", "no display", "unsupported", "invalid ",
+        // Local brain unreachable ran the batch on as if it worked.
+        "no local server"]
 
     static func failed(_ raw: String) -> Bool {
         // Head only: this runs on every tool result, and trimming +
@@ -520,7 +522,10 @@ enum Observation {
                     // A huge first line was kept whole past the budget
                     // (one 50k AX title blew the observation).
                     if kept.isEmpty {
-                        kept.append(String(line.prefix(budget)))
+                        // Byte budget: prefix(budget) graphemes of
+                        // emoji blew it several times over.
+                        kept.append(String(decoding:
+                            line.utf8.prefix(budget), as: UTF8.self))
                         used = budget
                     }
                     continue
@@ -539,7 +544,12 @@ enum Observation {
 /// clickable set (+added / -gone) instead of re-sending every label.
 enum CDPDiff {
     static func labels(in readOutput: String) -> [String] {
-        guard let range = readOutput.range(of: "Clickable: ") else { return [] }
+        // Anchored to its own line: page text containing
+        // "Clickable: " earlier forged the label set.
+        let range = readOutput.range(of: "\nClickable: ")
+            ?? (readOutput.hasPrefix("Clickable: ")
+                ? readOutput.range(of: "Clickable: ") : nil)
+        guard let range else { return [] }
         // Substring walk: components + trim + filter copied every
         // label twice on every browser_read.
         var out: [String] = []

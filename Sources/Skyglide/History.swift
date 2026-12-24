@@ -70,7 +70,11 @@ enum History {
                 e.tool = String(e.tool.prefix(64))
                     .split(whereSeparator: { $0.isWhitespace })
                     .joined(separator: " ")
+                // Raw at printed in list() fallback: newline/bidi
+                // in a hand-edited log forged extra history rows.
                 e.at = String(e.at.prefix(40))
+                    .split(whereSeparator: { $0.isWhitespace })
+                    .joined(separator: " ")
                 // Undo fields were trusted whole: a hand-edited log
                 // carried megabyte paths into move/trash undo.
                 e.undoName = e.undoName.map { String($0.prefix(200)) }
@@ -131,8 +135,16 @@ enum History {
         // One line, capped (history.js parity): a label/path with newlines
         // forged extra history rows in the list the model reads back.
         func clean(_ value: String) -> String {
-            // Cap before splitting (bench/cont15-mac.js).
-            String(value.prefix(500).split(whereSeparator: { $0.isWhitespace })
+            // Cap before splitting (bench/cont15-mac.js). Bidi and
+            // control forgers are not whitespace: they survived the
+            // split and reordered the row the model reads back.
+            String(String(value.prefix(500).map {
+                ($0.unicodeScalars.first.map {
+                    $0.value < 0x20 || $0.value == 0x7F
+                        || (0x2028...0x202E).contains($0.value)
+                        || (0x2066...0x2069).contains($0.value)
+                } ?? false) ? Character(" ") : $0
+            }).split(whereSeparator: { $0.isWhitespace })
                 .joined(separator: " ").prefix(80))
         }
         switch name {
@@ -235,10 +247,11 @@ enum History {
                 }
             } else if Toolbox.flagValue(args["press_enter"])
                 || (args["text"] as? String)?.utf8.contains(
-                    where: { $0 == 10 || $0 == 13 }) == true {
+                    where: { $0 == 10 || $0 == 13 || $0 == 9 }) == true {
                 // Submitted/sent (a newline in the text sends in
-                // a chat box too): backspacing now eats whatever
-                // the field held before, not the text that left it.
+                // a chat box too; a tab moves to the next field):
+                // backspacing now eats whatever the field held
+                // before, not the text that left it.
             } else {
                 entry.undoKind = "backspace"
                 // No +1 for press_enter (history.js parity): single-line

@@ -26,10 +26,17 @@ struct ScreenElement: Sendable, Equatable, Hashable {
         // A quote or newline in a label (OCR, icon grounding) forged
         // extra element lines for the model. AX labels are already
         // flattened; this is the one gate every source passes.
-        let safe = label.contains(where: { $0 == "\"" || $0.isNewline })
+        // Tab/bidi/control forge lines too, not just quote/newline.
+        func forger(_ character: Character) -> Bool {
+            character == "\"" || character.unicodeScalars.first.map {
+                $0.value < 0x20 || $0.value == 0x7F
+                    || (0x2028...0x202E).contains($0.value)
+                    || (0x2066...0x2069).contains($0.value)
+            } ?? false
+        }
+        let safe = label.contains(where: forger)
             ? String(label.map {
-                $0 == "\"" ? Character("'")
-                    : $0.isNewline ? Character(" ") : $0
+                $0 == "\"" ? Character("'") : forger($0) ? Character(" ") : $0
               })
             : label
         return "\(role) \"\(safe)\"\(enabled ? "" : " (disabled)") @\(x),\(y)"

@@ -303,6 +303,8 @@ final class Computer {
 
     func mouseUp(at point: CGPoint) {
         isHoldingMouse = false
+        // mouseDown guarded NaN, mouseUp posted it.
+        guard point.x.isFinite, point.y.isFinite else { return }
         postMouse(.leftMouseUp, at: point, button: .left)
     }
 
@@ -350,7 +352,11 @@ final class Computer {
 
     private func tap(_ combo: Keys.Combo) async {
         var flags = heldFlags
-        for name in combo.modifiers {
+        // Modifiers already held via key_down stay held: posting
+        // their up here released the user's Cmd while heldKeys
+        // still claimed it (key_down cmd, then press cmd+t).
+        let fresh = combo.modifiers.filter { !heldKeys.contains($0) }
+        for name in fresh {
             flags.insert(Keys.modifiers[name]!.flag)
             postKey(Keys.modifiers[name]!.code, down: true, flags: flags)
         }
@@ -359,7 +365,7 @@ final class Computer {
             await hold(0.008)
             postKey(Keys.codes[key]!, down: false, flags: flags)
         }
-        for name in combo.modifiers.reversed() {
+        for name in fresh.reversed() {
             flags.remove(Keys.modifiers[name]!.flag)
             postKey(Keys.modifiers[name]!.code, down: false, flags: flags.union(heldFlags))
         }
@@ -375,7 +381,9 @@ final class Computer {
 
     func keyUp(_ text: String) throws {
         let combo = try Keys.parse(text)
-        for name in combo.modifiers + [combo.key].compactMap({ $0 }) {
+        // Key first, modifiers after: releasing Cmd before the key
+        // it modified read as a stray keypress in some apps.
+        for name in [combo.key].compactMap({ $0 }) + combo.modifiers.reversed() {
             // Only release what is held: a stray key_up posted a key
             // release into whatever app happened to be front.
             guard heldKeys.contains(name) else { continue }
@@ -693,6 +701,7 @@ final class Computer {
     private static let appAliases: [String: [String]] = [
         "code": ["visualstudiocode", "vscode"],
         "vscode": ["visualstudiocode", "vscode"],
+        "vs": ["visualstudiocode", "vscode"],
         "files": ["finder"], "explorer": ["finder"],
         "fileexplorer": ["finder"],
         "settings": ["systemsettings"], "controlpanel": ["systemsettings"],
@@ -710,7 +719,10 @@ final class Computer {
         // ".app" only as a suffix: replacing it anywhere mangled names
         // that merely contain it.
         // A book-length name lowercased/filtered whole per open_app.
+        // Trim first: " Chrome.app " kept its suffix, plain() made
+        // "chromeapp", and no installed name matched it.
         let capped = String(name.prefix(200))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         var base = capped.lowercased().hasSuffix(".app") ? String(capped.dropLast(4)) : capped
         // "photos app", "chrome browser", "the chrome": the filler
         // word made plain() longer than any installed name. Only
@@ -736,17 +748,21 @@ final class Computer {
                 }
             }
         }
+        // Fuzzy needs 3+ chars: "open a" prefix-matched the shortest
+        // app starting with A and opened it. Exact/alias still find
+        // one-letter apps (X).
+        let fuzzy = wanted.count >= 3
         // One pass tracking the shortest prefix/contains hit, instead
         // of filter+min over the whole list twice (bench/cont6-mac.js).
         var prefixHit: (plain: String, url: URL)?
         var containsHit: (plain: String, url: URL)?
         for app in apps {
             if app.plain == wanted { return app.url }
-            if app.plain.hasPrefix(wanted) {
+            if fuzzy, app.plain.hasPrefix(wanted) {
                 if prefixHit == nil || app.plain.count < prefixHit!.plain.count {
                     prefixHit = app
                 }
-            } else if app.plain.contains(wanted) {
+            } else if fuzzy, app.plain.contains(wanted) {
                 if containsHit == nil || app.plain.count < containsHit!.plain.count {
                     containsHit = app
                 }

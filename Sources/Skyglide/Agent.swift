@@ -855,12 +855,16 @@ final class Agent: ObservableObject {
         lastFrameAt = Date()
         // Region zoom the model asked for: send that crop upscaled by the
         // model-side resize, even if the screen itself did not change.
-        if client != nil, let zoom = toolbox.takePendingRegion(),
-           let jpeg = await Task.detached { frame.jpeg(crop: zoom) }.value {
-            sentFingerprint = frame.fingerprint
-            client?.sendText("[Zoomed region: x \(Int(zoom.minX * 999))...\(Int(zoom.maxX * 999)), y \(Int(zoom.minY * 999))...\(Int(zoom.maxY * 999)) of the full screen. Coordinates for click/type are still full-screen 0-999.]")
-            client?.sendFrame(jpeg)
-            return
+        if client != nil, let zoom = toolbox.takePendingRegion() {
+            if let jpeg = await Task.detached { frame.jpeg(crop: zoom) }.value {
+                sentFingerprint = frame.fingerprint
+                client?.sendText("[Zoomed region: x \(Int(zoom.minX * 999))...\(Int(zoom.maxX * 999)), y \(Int(zoom.minY * 999))...\(Int(zoom.maxY * 999)) of the full screen. Coordinates for click/type are still full-screen 0-999.]")
+                client?.sendFrame(jpeg)
+                return
+            }
+            // Encode failed: zoom stays queued for the next frame,
+            // and this turn still gets the diff picture below.
+            toolbox.restorePendingRegion(zoom)
         }
         // The same picture again would only add tokens that every later turn pays for.
         let fingerprint = frame.fingerprint

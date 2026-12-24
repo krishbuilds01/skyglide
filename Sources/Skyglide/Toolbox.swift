@@ -80,6 +80,12 @@ final class Toolbox {
         defer { pendingRegion = nil }
         return pendingRegion
     }
+
+    /// Zoom encode failed: the region goes back for the next frame
+    /// instead of being consumed by a picture that never sent.
+    func restorePendingRegion(_ region: CGRect) {
+        if pendingRegion == nil { pendingRegion = region }
+    }
     private var currentApp = ""
 
     // Built once: cacheKey runs per element on every observe/prefetch
@@ -760,6 +766,9 @@ final class Toolbox {
                 ? number.boolValue : number.doubleValue == 1
         }
         guard let text = value as? String else { return false }
+        // Longest flag word is 4 chars; a book-length string was
+        // trimmed+lowercased whole to learn it is not one.
+        guard text.utf8.count <= 16 else { return false }
         return ["true", "yes", "1", "on", "y"].contains(
             text.trimmingCharacters(in: .whitespaces).lowercased())
     }
@@ -875,19 +884,33 @@ final class Toolbox {
             switch entry.undoKind {
             case "clipboard":
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(entry.undoText ?? "", forType: .string)
+                // Checked: an unchecked failure still reported "undid".
+                if let text = entry.undoText, !text.isEmpty,
+                   !NSPasteboard.general.setString(text, forType: .string) {
+                    throw ActionError("couldn't put the old clipboard back")
+                }
             case "routine":
                 Routines.restore(entry.undoName ?? "", steps: entry.undoText)
             case "restore_text":
                 let saved = NSPasteboard.general.string(forType: .string)
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(entry.undoText ?? "", forType: .string)
+                // Checked: unchecked, cmd+v pasted the user's old
+                // clipboard into the field and called it undo.
+                guard NSPasteboard.general.setString(
+                    entry.undoText ?? "", forType: .string) else {
+                    throw ActionError("couldn't put the replaced text on the clipboard")
+                }
+                let ours = NSPasteboard.general.changeCount
                 try await press("cmd+a")
                 try await press("cmd+v")
                 try await computer.pause(0.06)
-                NSPasteboard.general.clearContents()
-                if let saved {
-                    NSPasteboard.general.setString(saved, forType: .string)
+                // Only restore over our own paste: a copy the user
+                // made during the wait is theirs, not ours to clobber.
+                if NSPasteboard.general.changeCount == ours {
+                    NSPasteboard.general.clearContents()
+                    if let saved {
+                        NSPasteboard.general.setString(saved, forType: .string)
+                    }
                 }
             case "backspace":
                 // Computer.press caps one call at 50; typed text can be
@@ -1496,8 +1519,10 @@ final class Toolbox {
 
     private func type(_ args: [String: Any]) async throws {
         let value = try text(args, "text")
-        // Char-by-char typing of a book took minutes (Win/Linux cap too).
-        guard value.count <= 10000 else {
+        // Char-by-char typing of a book took minutes (Win/Linux cap
+        // too). Prefix, not count: counting a book to refuse it was
+        // a full grapheme scan.
+        guard value.prefix(10001).count <= 10000 else {
             throw ActionError("error: type text too long (max 10000 chars) — use set_clipboard and paste")
         }
         if optionalPoint(args) != nil {

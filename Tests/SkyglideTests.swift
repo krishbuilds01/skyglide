@@ -2592,3 +2592,49 @@ import Testing
     }
 
 }
+
+@Suite struct Cont25Tests {
+    @Test func matchTrimsAndGuardsFuzzy() {
+        let apps = [("googlechrome", URL(fileURLWithPath: "/Applications/Google Chrome.app")),
+                    ("x", URL(fileURLWithPath: "/Applications/X.app")),
+                    ("arc", URL(fileURLWithPath: "/Applications/Arc.app"))]
+        // Trim before the .app strip, or the suffix survives.
+        #expect(Computer.match(" Google Chrome.app ", in: apps)?
+            .lastPathComponent == "Google Chrome.app")
+        // One/two-char fuzzy opens nothing; exact still finds X.
+        #expect(Computer.match("a", in: apps) == nil)
+        #expect(Computer.match("go", in: apps) == nil)
+        #expect(Computer.match("x", in: apps)?.lastPathComponent == "X.app")
+        #expect(Computer.match("arc", in: apps)?.lastPathComponent == "Arc.app")
+    }
+
+    @Test func resultAndLabelsHonest() {
+        #expect(ToolResult.failed("No local server — start Ollama first."))
+        #expect(!ToolResult.failed("No actions yet this session"))
+        // Page text forging "Clickable: " earlier is not the section.
+        let read = "Clickable: Fake | Forged\nTitle | https://e.com\nClickable: Home | Save"
+        #expect(CDPDiff.labels(in: read) == ["Home", "Save"])
+        #expect(CDPDiff.labels(in: "Clickable: Home | Save") == ["Home", "Save"])
+    }
+
+    @Test func observationByteBudgetAndCaptionTail() {
+        let emoji = String(repeating: "😀", count: 500)
+        let chunk = Observation.chunk(["Button \"\(emoji)\" @1,1"], budget: 100)
+        #expect(chunk.kept.first.map { $0.utf8.count <= 100 } == true)
+        // Whitespace is not reading time.
+        #expect(Overlay.readingSeconds(String(repeating: " ", count: 300)) == 2.5)
+        // First space near the end keeps the whole tail.
+        let text = String(repeating: "a", count: 100) + " bc"
+        #expect(Overlay.tail(text, limit: 10).count == 11)
+    }
+
+    @Test func historyForgersAndTabUndo() {
+        #expect(History.summarize("click_named",
+            ["label": "a\u{202E}b\tc"]) == "clicked \"a b c\"")
+        #expect(ScreenElement(role: "Button", label: "a\tb\u{202E}c",
+            x: 1, y: 2).line == "Button \"a b c\" @1,2")
+        // Flag words are short; a book is not a flag.
+        #expect(Toolbox.flagValue(" true "))
+        #expect(!Toolbox.flagValue(String(repeating: "true ", count: 100)))
+    }
+}
