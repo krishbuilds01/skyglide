@@ -523,7 +523,15 @@ async function toolInner(name, a) {
         'microsoft teams': 'ms-teams', teams: 'ms-teams',
         'windows terminal': 'wt', terminal: 'wt', paint: 'mspaint',
         'task manager': 'taskmgr', 'control panel': 'control' }[name.toLowerCase()] || name;
-      const r = await ps(`Start-Process '${esc(alias)}'`);
+      // Store apps (Spotify, WhatsApp) are not on PATH or in App Paths,
+      // so Start-Process by name fails where Mac opens by name. Fall back
+      // to the Start menu's app list, shortest (closest) name first.
+      const r = await ps(
+        `try { Start-Process '${esc(alias)}' } catch { ` +
+        `$a = Get-StartApps | Where-Object { $_.Name.IndexOf('${esc(name)}', ` +
+        `[StringComparison]::OrdinalIgnoreCase) -ge 0 } | ` +
+        `Sort-Object { $_.Name.Length } | Select-Object -First 1; ` +
+        `if ($a) { Start-Process ('shell:AppsFolder\\' + $a.AppID) } else { throw } }`);
       return r.startsWith('error:')
         ? 'error: could not open "' + name + '" — try its exe name, or navigate for web apps'
         : 'opening ' + name;

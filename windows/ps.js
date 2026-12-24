@@ -1,15 +1,51 @@
 // One long-lived PowerShell instead of a fresh one per tool call.
 // Spawning powershell + Add-Type compile cost several hundred ms on every
 // click; this pays it once, then each call is just stdin -> marker on stdout.
+//
+// NOT `powershell -Command -`: that pseudo-interactive stdin reader never
+// submits a multi-line command without a following blank line, so every
+// try{...}catch{...} tool script (and the multi-line INIT here-string)
+// sat unexecuted until the 10 s timeout killed the process — voice
+// replies worked, nothing ever opened (PowerShell issue #3223). Instead
+// the process runs a real bootstrap script (-EncodedCommand) that reads
+// one base64 line per call from stdin and executes it as a scriptblock:
+// no continuation parsing, no quoting, no codepage mangling of unicode.
 const { spawn } = require('child_process');
+
+function bootstrap(init) {
+  return [
+    '[Console]::InputEncoding = [Text.Encoding]::UTF8',
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+    // Init failure (Add-Type blocked) must not kill the loop: open_app and
+    // friends still work, [In] tools then error honestly per call.
+    'try {', init, '} catch { [Console]::Error.WriteLine(\'init: \' + $_.Exception.Message) }',
+    'while ($true) {',
+    '  $line = [Console]::In.ReadLine()',
+    '  if ($null -eq $line) { break }',
+    '  $i = $line.IndexOf(\' \')',
+    '  $marker = $line.Substring(0, $i)',
+    '  try {',
+    '    $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring($i + 1)))',
+    // & scriptblock, not Invoke-Expression: a top-level `return` in a tool
+    // script (tile_windows) must end that script, not this loop.
+    '    & ([ScriptBlock]::Create($code))',
+    '  } catch { Write-Output (\'__SKY_ERR__\' + $_.Exception.Message) }',
+    '  Write-Output $marker',
+    '  [Console]::Out.Flush()',
+    '}',
+  ].join('\n');
+}
 
 function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
   let proc = null, pending = null, buf = '', seq = 0, queue = Promise.resolve(), resolvedAt = 0;
 
   function start() {
-    const mine = spawnFn('powershell', ['-NoProfile', '-NoLogo', '-Command', '-'], { windowsHide: true });
+    const encoded = Buffer.from(bootstrap(init), 'utf16le').toString('base64');
+    const mine = spawnFn('powershell',
+      ['-NoProfile', '-NoLogo', '-EncodedCommand', encoded], { windowsHide: true });
     proc = mine;
     buf = '';
+    mine.stdout.setEncoding('utf8');
     mine.stdout.on('data', (d) => { if (proc === mine) {
       buf += d;
       if (buf.length > 1048576) buf = buf.slice(-262144); // flood guard
@@ -27,7 +63,6 @@ function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
     };
     mine.on('exit', () => dead('exited'));
     mine.on('error', (e) => dead('failed to start: ' + e.message));
-    if (init) mine.stdin.write(init + '\n');
   }
 
   function drain() {
@@ -41,8 +76,8 @@ function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
     p.resolve(clean(out, p.err));
   }
 
-  // Strip the interactive prompt and turn our error line into a plain result
-  // the model can read and retry from, instead of a fake "done".
+  // Turn our error line into a plain result the model can read and retry
+  // from, instead of a fake "done".
   function clean(out, err) {
     const lines = out.split(/\r?\n/).map((l) => l.replace(/^PS [^>]*>\s?/, '').trim()).filter(Boolean);
     const bad = lines.find((l) => l.startsWith('__SKY_ERR__'));
@@ -65,8 +100,9 @@ function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
           resolve('error: timed out');
         }, timeoutMs),
       };
-      const wrapped = `try {\n${script}\n} catch { Write-Output ('__SKY_ERR__' + $_.Exception.Message) }\nWrite-Output '${marker}'\n`;
-      try { proc.stdin.write(wrapped); } catch (e) {
+      const wrapped = `try {\n${script}\n} catch { Write-Output ('__SKY_ERR__' + $_.Exception.Message) }`;
+      const line = marker + ' ' + Buffer.from(wrapped, 'utf8').toString('base64') + '\n';
+      try { proc.stdin.write(line); } catch (e) {
         const p = pending; pending = null; clearTimeout(p.timer);
         resolve('error: PowerShell write failed: ' + e.message);
       }
@@ -83,4 +119,4 @@ function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
   return run;
 }
 
-module.exports = { createPs };
+module.exports = { createPs, bootstrap };

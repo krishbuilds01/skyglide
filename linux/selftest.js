@@ -147,12 +147,14 @@ async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-selftest-'));
   fs.mkdirSync(path.join(home, 'Downloads')); // headless Chrome won't create it
   const chrome = findChrome();
-  let pathEnv = process.env.PATH;
-  if (chrome && !chrome.system) { // shim cached Chromium as google-chrome
-    fs.mkdirSync(path.join(home, 'bin'));
+  fs.mkdirSync(path.join(home, 'bin'));
+  // Fake app for the Gemini toolCall open_app check: proves the dispatch
+  // really spawned something, via the marker file it writes.
+  fs.writeFileSync(path.join(home, 'bin', 'skyglide-fakeapp'),
+    '#!/bin/sh\ntouch "$HOME/fakeapp-opened"\n', { mode: 0o755 });
+  let pathEnv = path.join(home, 'bin') + ':' + process.env.PATH;
+  if (chrome && !chrome.system) // shim cached Chromium as google-chrome
     fs.symlinkSync(chrome.bin, path.join(home, 'bin', 'google-chrome'));
-    pathEnv = path.join(home, 'bin') + ':' + pathEnv;
-  }
   console.log('info chrome: ' + (chrome ? chrome.bin : 'none found'));
   await new Promise((r) => counterMock.listen(0, '127.0.0.1', r));
   const counterUrl = 'http://127.0.0.1:' + counterMock.address().port + '/ping';
@@ -260,6 +262,28 @@ async function main() {
     }
     check('toolCall runs and replies toolResponse', /toolResponse/.test(toolResp) &&
       (await inv('get_clipboard', {})) === 'gemini-clip');
+    // The Windows failure shape: voice reply, nothing opening. One fake
+    // Gemini batch — open_app + click + browser_open — must really act:
+    // fake app spawned (marker file), click sent, page text read back,
+    // all reported in the single toolResponse.
+    const sentMark = await ev("window.__sockets[1].sent.length");
+    await ev("window.__sockets[1].msg({toolCall:{functionCalls:[" +
+      "{id:'a1',name:'open_app',args:{name:'skyglide-fakeapp'}}," +
+      "{id:'a2',name:'click',args:{x:500,y:500}}," +
+      "{id:'a3',name:'browser_open',args:{url:'http://127.0.0.1:11434/results?search_query=lofi'}}]}})");
+    let batchResp = '';
+    for (let i = 0; i < 75 && !/a3/.test(batchResp); i++) {
+      await sleep(200);
+      batchResp = await ev(`window.__sockets[1].sent.slice(${sentMark}).join(' ')`);
+    }
+    check('gemini batch open_app really spawns the app',
+      fs.existsSync(path.join(home, 'fakeapp-opened')) &&
+      /opening skyglide-fakeapp/.test(batchResp), batchResp.slice(0, 160));
+    check('gemini batch click executes', /clicked/.test(batchResp),
+      batchResp.slice(0, 160));
+    check('gemini batch browser_open reads the page back',
+      chrome ? /Lo-fi beats to focus to/.test(batchResp)
+        : /error: no Chrome/.test(batchResp), batchResp.slice(0, 200));
     const sentBefore = await ev("window.__sockets[1].sent.length");
     await ev("window.__sockets[1].msg({toolCall:{functionCalls:[" +
       "{id:'2',name:'wait',args:{seconds:1}},{id:'3',name:'set_clipboard',args:{text:'cancelled-clip'}}]}});" +

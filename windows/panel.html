@@ -423,6 +423,16 @@ const perf=(()=>{try{return require('./shared/perf');}catch{try{return require('
 const audioMod=(()=>{try{return require('./shared/audio');}catch{try{return require('../shared/audio');}catch{return null;}}})();
 const SETTLE={open_app:250,navigate:250,scroll:70,wait:0}; // fallback if perf missing
 let batchGen=0,batchRunning=0,batchQueue=Promise.resolve();
+// A hung main-process handler must never wedge the batch queue: the model
+// would get no toolResponse and every later toolCall would queue behind
+// it forever (voice replies, nothing opening). confirm waits for the
+// user, so it alone gets no timeout.
+const invokeTool=(name,args)=>name==='confirm'
+ ?ipcRenderer.invoke('tool',name,args)
+ :Promise.race([ipcRenderer.invoke('tool',name,args),
+   new Promise(r=>setTimeout(()=>r('error: tool timed out — try again'),45000))]);
+const invokeObserve=opts=>Promise.race([ipcRenderer.invoke('observe',opts),
+ new Promise(r=>setTimeout(()=>r({text:'',shot:null}),20000))]);
 // Serialise batches: two toolCalls must never interleave clicks.
 function maybeGoAway(){if(goAwayPending&&batchRunning===0&&connected&&!userStopped){goAwayPending=false;ws?.close();}}
 function runBatch(calls){const gen=batchGen;batchRunning++;
@@ -441,7 +451,7 @@ async function runBatchInner(calls,gen){
   const result=hangUp?'error: not done, because the call ended'
    :failed?'error: not done, because the step before it failed'
    :call.name==='end_call'?(hangUp=true,'Hanging up now. If you already said goodbye, say nothing more.')
-   :await ipcRenderer.invoke('tool',call.name,call.args||{});
+   :await invokeTool(call.name,call.args||{});
   // Cancelled confirm / not found / ambiguous: later steps must not run.
   if(!failed&&!hangUp&&(perf?perf.toolFailed(result):String(result).startsWith('error:'))){
    failed=true;if(result!=='cancelled')failedName=call.name;}
@@ -457,7 +467,7 @@ async function runBatchInner(calls,gen){
   :([...calls].reverse().find(c=>!NO_SHOT.includes(c.name))||{}).name;
  if(actingName){
   await new Promise(r=>setTimeout(r,perf?perf.settleMs(actingName,localStorage.speed||'balanced'):(SETTLE[actingName]??80)*speedScale()));
-  const obs=await ipcRenderer.invoke('observe',{force:actingName==='look_again'||failed,acted:actingName});
+  const obs=await invokeObserve({force:actingName==='look_again'||failed,acted:actingName});
   const lastResp=responses[responses.length-1];
   if(obs.text)lastResp.response.result+='\n'+obs.text;
   if(obs.shot)lastResp.parts=[{inlineData:{mimeType:'image/jpeg',data:obs.shot}}];}
@@ -590,7 +600,7 @@ async function runLocal(task){
    // tools the text result is enough and the shot is pure wait + tokens.
    // No observe at all after a self-verifying batch: screenshot+AT-SPI
    // in main was paid even when the picture was then thrown away.
-   const obs=needShot?await ipcRenderer.invoke('observe',{shot:true}):{text:'',shot:null};
+   const obs=needShot?await invokeObserve({shot:true}):{text:'',shot:null};
    if(obs.text)messages.push({role:'user',content:String(obs.text).slice(0,4000)});
    if(messages.length>12)messages.splice(2,messages.length-10);
    const reply=parseLocalReply(await localChat(messages,obs.shot));
@@ -609,7 +619,7 @@ async function runLocal(task){
    for(let i=0;i<reply.tools.length;i++){const t=reply.tools[i];
     if(localStop)break;
     if(t.name==='end_call'){endLocal=true;results.push('end_call: hanging up');break;}
-    const r=await ipcRenderer.invoke('tool',t.name,t.args||{});
+    const r=await invokeTool(t.name,t.args||{});
     results.push(t.name+': '+String(r).slice(0,4000));
     if(perf&&perf.toolFailed(r)){cancelled=r==='cancelled';if(!cancelled)failedName=t.name;break;}
     const gap=i<reply.tools.length-1&&perf?perf.stepSettleMs(t.name,t.args,localStorage.speed||'balanced'):0;
