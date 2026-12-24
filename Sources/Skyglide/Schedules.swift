@@ -202,7 +202,10 @@ enum Schedules {
         "pradosh": "evening", "nishitha": "night",
         // Iftar/taraweeh/chandni, said plainly.
         "iftar": "evening", "taraweeh": "night",
-        "chandni": "night", "raatbhar": "night"]
+        "chandni": "night", "raatbhar": "night",
+        // Dhuhr/tahajjud/iftaar, said plainly.
+        "dhuhr": "afternoon", "tahajjud": "night",
+        "iftaar": "evening", "taraaveeh": "night"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -253,7 +256,9 @@ enum Schedules {
         // Adityavaara/bhaumavaar, said plainly.
         "adityavaara", "adityavaar", "bhaumavaar",
         "saumyavaar", "bhriguvaar", "sthirvaar",
-        "mandvaar", "angarakvaar"]
+        "mandvaar", "angarakvaar",
+        // Somavaar/mangalavaar, said plainly.
+        "somavaar", "mangalavaar", "budhavaara"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -290,7 +295,9 @@ enum Schedules {
         "adityavaara": 1, "adityavaar": 1,
         "bhaumavaar": 3, "saumyavaar": 4,
         "bhriguvaar": 6, "sthirvaar": 7,
-        "mandvaar": 7, "angarakvaar": 3]
+        "mandvaar": 7, "angarakvaar": 3,
+        "somavaar": 2, "mangalavaar": 3,
+        "budhavaara": 4]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
@@ -314,7 +321,8 @@ enum Schedules {
         "disambhar": 12, "julaee": 7, "agasth": 8,
         "aktobar": 10, "navambhar": 11, "janvarii": 1,
         "farvarii": 2, "pharvarii": 2, "julaaii": 7,
-        "janvariii": 1, "farvariii": 2]
+        "janvariii": 1, "farvariii": 2,
+        "maarchi": 3, "agasta": 8]
     private static let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30,
                                  31, 30, 31]
     private static let nthMap = ["first": 1, "1st": 1, "second": 2,

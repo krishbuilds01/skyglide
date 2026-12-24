@@ -4824,4 +4824,57 @@ import Testing
         #expect(Schedules.parse(
             "har saal 9 janvariii subah 9 baje") != nil)
     }
+
+    @Test func cont59ParnaanaKholoDabaaDijiyeSomavaar() throws {
+        // Parnaana/nanadji/aacharya prefix and tail.
+        #expect(Instant.parseIntents("parnaana youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("nanadji scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("aacharya youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down saasji")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down paadri")
+            .first?.args["direction"] == "down")
+        // Pageup dabaa dijiye/dena, instantdb, unreal.
+        #expect(Instant.parseIntents("pageup dabaa dijiye")
+            .first?.args["key"] == "pageup")
+        #expect(Instant.parseIntents("pagedown dabaa dijiye")
+            .first?.args["key"] == "pagedown")
+        #expect(Instant.parseIntents("insert dabaa dena")
+            .first?.args["key"] == "insert")
+        #expect(Instant.parseIntents("open instantdb")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open read ai")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open unreal")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open godot")
+            .first?.tool == "open_app")
+        // Wake parnaana/nanadji, skygladdiii, sky gladdiii split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "parnaana skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "nanadji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skygladdiii open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky gladdiii open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky gladdiii is on") == nil)
+        // Schedules: somavaar, dhuhr, maarchi.
+        #expect(Schedules.parse(
+            "har somavaar subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har mangalavaar subah 9 baje") != nil)
+        #expect(Schedules.parse("roz dhuhr 1 baje") != nil)
+        #expect(Schedules.parse("roz tahajjud 4 baje") != nil)
+        #expect(Schedules.parse(
+            "har saal 9 maarchi subah 9 baje") != nil)
+    }
 }
