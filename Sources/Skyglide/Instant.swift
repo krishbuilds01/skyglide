@@ -662,6 +662,16 @@ enum Instant {
         "capacitor": "https://capacitorjs.com",
         "drupal": "https://www.drupal.org",
         "joomla": "https://www.joomla.org",
+        // MariaDB/Cassandra/Algolia/Chroma, said plainly.
+        "mariadb": "https://mariadb.org",
+        "cassandra": "https://cassandra.apache.org",
+        "dynamodb": "https://aws.amazon.com/dynamodb",
+        "algolia": "https://www.algolia.com",
+        "typesense": "https://typesense.org",
+        "meilisearch": "https://www.meilisearch.com",
+        "chroma": "https://www.trychroma.com",
+        "milvus": "https://milvus.io",
+        "llamaindex": "https://www.llamaindex.ai",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -841,6 +851,12 @@ enum Instant {
         "tailwind css": "https://tailwindcss.com",
         "spring boot": "https://spring.io/projects/spring-boot",
         "ruby on rails": "https://rubyonrails.org",
+        "maria db": "https://mariadb.org",
+        "dynamo db": "https://aws.amazon.com/dynamodb",
+        "type sense": "https://typesense.org",
+        "meili search": "https://www.meilisearch.com",
+        "llama index": "https://www.llamaindex.ai",
+        "apache cassandra": "https://cassandra.apache.org",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2623,7 +2639,21 @@ enum Instant {
             restarted.append(words[..<split]
                 .joined(separator: " "))
         }
-        for marker in [["strike", "that"], ["cancel", "that"],
+        // Filler inside the command ("open um youtube",
+        // "scroll uh down", "youtube hmm kholo", trailing
+        // "open youtube um"): leading filler is stripped in
+        // clean(), middle/trailing was not. Pure thinking
+        // sounds only; a matched search is never rewritten.
+        let defillered = words.filter {
+            !["um", "uh", "erm", "hmm"].contains($0)
+        }
+        if defillered.count < words.count, !defillered.isEmpty {
+            restarted.append(defillered.joined(separator: " "))
+        }
+        for marker in [["not", "that"], ["change", "that"],
+                       ["wrong", "one"], ["wrong"],
+                       ["galat", "bola"], ["nahi", "yaar"],
+                       ["strike", "that"], ["cancel", "that"],
                        ["never", "mind"], ["nevermind"],
                        ["meri", "galti"], ["galat"], ["nope"],
                        ["nah"], ["arre", "yaar"],

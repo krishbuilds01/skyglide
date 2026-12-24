@@ -5514,4 +5514,51 @@ import Testing
             "kal subah strike that parso shaam 6 baje") != nil)
         #expect(Schedules.parse("whenever strike that") == nil)
     }
+
+    @Test func cont72FillerInsideNotThatMariadb() throws {
+        // Filler inside/trailing the command, miss only.
+        #expect(Instant.deduped("open um youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("open um youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll uh down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("youtube hmm kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open youtube um")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open erm mariadb")
+            .first?.tool == "browser_open")
+        // A matched search keeps its filler word.
+        #expect(Instant.parseIntents("search um cats")
+            .first?.label == "um cats")
+        // New correction markers retry on a miss only.
+        #expect(Instant.parseIntents(
+            "open react not that open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open chrome change that open cassandra")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("wrong open algolia")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("galat bola open llama index")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("nahi yaar open meili search")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open dynamo db")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("not that ruk jao"))
+        // Wake: hmm is a greeting like um/uh/erm.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hmm skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide hmm is on") == nil)
+        // Schedules filler/correction on a miss only.
+        #expect(Schedules.parse(
+            "kal um subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "kal subah not that parso shaam 6 baje") != nil)
+        #expect(Schedules.parse("whenever not that") == nil)
+    }
 }
