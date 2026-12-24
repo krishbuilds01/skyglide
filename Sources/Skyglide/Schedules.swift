@@ -58,7 +58,25 @@ enum Schedules {
         "unchaas": "49", "ikyaavan": "51", "bavan": "52",
         "tirpan": "53", "chauvan": "54", "pachpan": "55",
         "chhappan": "56", "sattaavan": "57", "athavan": "58",
-        "unsath": "59"]
+        "unsath": "59",
+        // Past sixty said whole: "iksath minute baad".
+        "iksath": "61", "basath": "62", "tirsath": "63",
+        "chausath": "64", "painsath": "65",
+        "chhiyasath": "66", "sarsath": "67",
+        "arsath": "68", "unhattar": "69",
+        "ikhattar": "71", "bahattar": "72",
+        "tihattar": "73", "chauhattar": "74",
+        "pachhattar": "75", "chhihattar": "76",
+        "sathattar": "77", "athhattar": "78",
+        "unasi": "79", "ikyasi": "81", "bayasi": "82",
+        "tirasi": "83", "chaurasi": "84",
+        "pachasi": "85", "chhiyasi": "86",
+        "sattasi": "87", "athasi": "88", "nawasi": "89",
+        "ikyanve": "91", "banve": "92", "tiranve": "93",
+        "chauranve": "94", "pachanve": "95",
+        "chhiyanve": "96", "sattanve": "97",
+        "athanve": "98", "ninyanve": "99",
+        "hundred": "100"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -341,11 +359,16 @@ enum Schedules {
                                 "night"].contains(last) {
                     // "somvaar ko subah 9 baje": ko is grammar.
                 } else if ["saade", "sava", "paune"].contains(part),
-                          index + 2 < parts.count,
+                          index + 1 < parts.count,
                           let n = Int(Self.wordNums[parts[index + 1]]
                                       ?? parts[index + 1]),
                           (1...12).contains(n),
-                          ["baje", "bajey"].contains(parts[index + 2]) {
+                          // "kal subah saade nau" said without
+                          // baje is still the clock; "saade nau
+                          // ghante baad" is a duration, not 9:30.
+                          index + 2 == parts.count
+                            || ["baje", "bajey"].contains(
+                                parts[index + 2]) {
                     // "saade nau baje" 9:30, "sava nau" 9:15,
                     // "paune das" 9:45: the spoken Hinglish clock.
                     let hour = part == "paune"
@@ -354,10 +377,30 @@ enum Schedules {
                         : part == "sava" ? "15" : "45"
                     mapped.append("\(hour):\(minute)")
                     index += 1
+                } else if ["saade", "sava", "paune"].contains(part),
+                          index + 2 < parts.count,
+                          let n = Int(Self.wordNums[parts[index + 1]]
+                                      ?? parts[index + 1]),
+                          ["ghante", "ghanta", "minute", "din",
+                           "hafte", "hafta", "mahine", "mahina"]
+                            .contains(parts[index + 2]) {
+                    // "saade nau ghante baad" is 9.5 hours,
+                    // not the 9:30 clock.
+                    // Paune das is 9.75, a quarter short of ten.
+                    mapped.append(part == "paune"
+                        ? "\(n - 1).75"
+                        : "\(n)." + (part == "saade" ? "5" : "25"))
+                    index += 1
                 } else if ["dedh", "dhai"].contains(part),
                           index + 1 < parts.count,
                           ["baje", "bajey"].contains(parts[index + 1]) {
                     // "dedh baje" is 1:30, not 1.5 of anything.
+                    mapped.append(part == "dedh" ? "1:30" : "2:30")
+                } else if ["dedh", "dhai"].contains(part),
+                          index + 1 == parts.count,
+                          let last = mapped.last,
+                          Self.daypartTime[last] != nil {
+                    // "kal dopahar dedh" is 1:30, daypart last.
                     mapped.append(part == "dedh" ? "1:30" : "2:30")
                 } else if part == "dedh" {
                     mapped.append("1.5") // dedh ghanta = 90 minutes
@@ -412,9 +455,29 @@ enum Schedules {
                 } else if part == "ke",
                           let last = mapped.last,
                           ["morning", "afternoon", "evening", "night",
-                           "monthly"].contains(last) {
+                           "monthly", "week"].contains(last) {
                     // "subah ke 9 baje" / "mahine ke aakhri din":
                     // ke is grammar there.
+                } else if let nth = ["pehle": "first",
+                                     "pehla": "first",
+                                     "doosre": "second",
+                                     "dusre": "second",
+                                     "doosra": "second",
+                                     "dusra": "second",
+                                     "teesre": "third",
+                                     "teesra": "third",
+                                     "tisre": "third",
+                                     "tisra": "third",
+                                     "chauthe": "fourth",
+                                     "chauthhe": "fourth",
+                                     "chautha": "fourth",
+                                     "aakhri": "last",
+                                     "akhri": "last"][part],
+                          index + 1 < parts.count,
+                          Self.dayNames.contains(parts[index + 1]) {
+                    // "mahine ke pehle somvaar" / "aakhri
+                    // shukravaar" is monthlyDay, said Hinglish.
+                    mapped.append(nth)
                 } else if ["aakhri", "akhri"].contains(part),
                           index + 1 < parts.count,
                           parts[index + 1] == "din" {
@@ -1017,6 +1080,8 @@ enum Schedules {
                 || rest.first == "monthly" {
                 rest = Array(rest.dropFirst(rest.first == "monthly" ? 1 : 2))
             }
+            // "pehle somvaar har mahine subah 9": cadence last.
+            rest = rest.filter { $0 != "monthly" }
             if rest.first == "every" { rest.removeFirst() }
             if rest.count >= 3, let nth = Self.nthMap[rest[0]],
                let day = Self.dayMap[rest[1]],
@@ -1115,14 +1180,18 @@ enum Schedules {
                 toks += part.split(whereSeparator: { $0 == "," || $0 == "/" })
                     .map(String.init)
             }
-            toks = toks.filter { $0 != "every" && $0 != "and" && !$0.isEmpty }
+            // "har somvaar aur budhvaar" / "somvaar se
+            // shukravaar": weekly/aur grammar, se is the range.
+            toks = toks.filter { $0 != "every" && $0 != "and"
+                && $0 != "weekly" && $0 != "aur" && !$0.isEmpty }
             var days: [Int] = []
             var ok = !toks.isEmpty
             var i = 0
             while ok && i < toks.count {
                 let range = toks[i].split(separator: "-").map(String.init)
                 let isRange = range.count == 2
-                let to = i + 2 < toks.count && toks[i + 1] == "to"
+                let to = i + 2 < toks.count
+                    && ["to", "se"].contains(toks[i + 1])
                 let a = isRange ? range[0] : toks[i]
                 let b: String? = isRange ? range[1] : (to ? toks[i + 2] : nil)
                 guard let da = Self.dayMap[a],
