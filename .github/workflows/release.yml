@@ -62,11 +62,13 @@ jobs:
         with: { node-version: 20 }
       - name: Build Windows exes (64-bit and 32-bit)
         working-directory: windows
+        shell: bash
         run: |
           npm install
           npm version $(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g') --no-git-tag-version --allow-same-version
           npx electron-builder --win portable --x64 --ia32
           version=$(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
+          rm -f "dist/Skyglide-Windows-$version.exe"
           mv "dist/Skyglide-Windows-$version-x64.exe" "dist/Skyglide-Windows-$version-64bit.exe"
           mv "dist/Skyglide-Windows-$version-ia32.exe" "dist/Skyglide-Windows-$version-32bit.exe"
           ls -la dist/
