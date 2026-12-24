@@ -1,5 +1,5 @@
 // Skyglide for Windows: same voice agent, same tools, Windows input via PowerShell.
-const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, globalShortcut, shell, clipboard, dialog } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { createPs } = require('./ps');
@@ -14,6 +14,13 @@ public class In {
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);
  [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ public delegate bool EnumProc(IntPtr h, IntPtr l);
+ [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
 }
 "@
 Add-Type -AssemblyName System.Windows.Forms
@@ -85,6 +92,10 @@ async function tool(name, a) {
       return done(await ps(`[In]::SetCursorPos(${X(a.x ?? 500)},${Y(a.y ?? 500)}); Start-Sleep -m 10; ` +
         `[In]::mouse_event(${horiz ? 4096 : 2048},0,0,${sign * amount},0)`), 'scrolled');
     }
+    case 'tile_windows': {
+      const r = await ps(tileScript(String(a.layout || 'quadrants').toLowerCase(), String(a.app || '')));
+      return r.startsWith('error:') ? r : (r || 'tiled');
+    }
     case 'open_app':
       spawn('cmd', ['/c', 'start', '', String(a.name)], { detached: true, windowsHide: true });
       return 'opening ' + a.name;
@@ -143,6 +154,56 @@ function cdpRun(url, expr) {
       cdpPending.clear();
     };
   });
+}
+
+// Split screen: tile an app's real windows into quadrants/halves/corners
+// with SetWindowPos, like Mac. "Split Chrome into 4" needs this; dragging
+// corners with the mouse is how the model used to give up.
+function tileScript(layout, app) {
+  return `
+$app = '${esc(app)}'; $layout = '${esc(layout)}'
+$fgPid = 0
+if ($app -eq '') { [In]::GetWindowThreadProcessId([In]::GetForegroundWindow(), [ref]$fgPid) | Out-Null }
+$script:wins = @()
+$cb = [In+EnumProc]{ param($h, $l)
+  if ([In]::IsWindowVisible($h) -and [In]::GetWindowTextLength($h) -gt 0) {
+    $wpid = 0; [In]::GetWindowThreadProcessId($h, [ref]$wpid) | Out-Null
+    $p = Get-Process -Id $wpid -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -ne 'Skyglide' -and (($app -ne '' -and $p.ProcessName -like "*$app*") -or ($app -eq '' -and $wpid -eq $fgPid))) {
+      $script:wins += ,$h
+    }
+  }
+  return $true }
+[In]::EnumWindows($cb, [IntPtr]::Zero) | Out-Null
+if ($script:wins.Count -eq 0) { Write-Output 'error: no windows found to tile'; return }
+$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$hw = [int]($wa.Width / 2); $hh = [int]($wa.Height / 2)
+$tl = @($wa.X, $wa.Y, $hw, $hh); $tr = @(($wa.X + $hw), $wa.Y, $hw, $hh)
+$bl = @($wa.X, ($wa.Y + $hh), $hw, $hh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $hw, $hh)
+$regions = switch ($layout) {
+  'quadrants' { @($tl, $tr, $bl, $br) }
+  'halves' { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $hw, $wa.Height) ) }
+  'left' { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
+  'right' { @( @(($wa.X + $hw), $wa.Y, $hw, $wa.Height) ) }
+  'top' { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
+  'bottom' { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $hh) ) }
+  'top_left' { @($tl) } 'top_right' { @($tr) }
+  'bottom_left' { @($bl) } 'bottom_right' { @($br) }
+  'full' { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
+  default { @() }
+}
+if ($regions.Count -eq 0) { Write-Output "error: unknown layout $layout"; return }
+$n = [Math]::Min($script:wins.Count, $regions.Count)
+for ($i = 0; $i -lt $n; $i++) {
+  $r = $regions[$i]
+  [In]::ShowWindow($script:wins[$i], 9) | Out-Null
+  [In]::SetWindowPos($script:wins[$i], [IntPtr]::Zero, $r[0], $r[1], $r[2], $r[3], 0x0040) | Out-Null
+}
+if ($n -lt $regions.Count) {
+  Write-Output "partial: tiled $n window(s) into $layout; $($regions.Count - $n) more window(s) needed - open them (ctrl+n, or copy a tab address into a new window) and tile again"
+} else {
+  Write-Output "tiled $n window(s): $layout"
+}`;
 }
 
 // Chrome DevTools Protocol, same as Mac.
@@ -339,24 +400,33 @@ ipcMain.handle('shot', () => screenshot());
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('openExternal', (_, url) => shell.openExternal(url));
 
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (panel && !panel.isDestroyed()) panel.show(); });
+process.on('uncaughtException', (e) => {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'launch.log'), new Date().toISOString() + ' ' + e.stack + '\n'); } catch {}
+  try { dialog.showErrorBox('Skyglide hit a problem', String(e.message || e)); } catch {}
+});
 app.whenReady().then(() => {
   panel = new BrowserWindow({ width: 340, height: 560, frame: false, transparent: true, resizable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
-  panel.loadFile('panel.html');
+  panel.loadFile(path.join(__dirname, 'panel.html'));
   panel.on('close', (e) => { if (!app.quitting) { e.preventDefault(); panel.hide(); } });
   const d = screen.getPrimaryDisplay().workArea;
-  panel.setPosition(d.x + d.width - 360, d.y + d.height - 580);
+  panel.setPosition(Math.max(d.x, d.x + d.width - 360), Math.max(d.y, d.y + d.height - 580));
   overlay = new BrowserWindow({ fullscreen: true, frame: false, transparent: true, alwaysOnTop: true, focusable: false, show: false,
     webPreferences: { nodeIntegration: true, contextIsolation: false } });
   overlay.setIgnoreMouseEvents(true);
-  overlay.loadFile('overlay.html');
+  overlay.loadFile(path.join(__dirname, 'overlay.html'));
   overlay.on('close', (e) => { if (!app.quitting) { e.preventDefault(); overlay.hide(); } });
-  tray = new Tray(path.join(__dirname, 'icon.png'));
-  tray.setToolTip('Skyglide');
-  tray.on('click', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
-  globalShortcut.register('Alt+Shift+Space', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
   panel.show();
+  panel.focus();
+  try {
+    tray = new Tray(path.join(__dirname, 'icon.png'));
+    tray.setToolTip('Skyglide');
+    tray.on('click', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); });
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Show Skyglide', click: () => panel.show() }, { label: 'Quit', click: () => { app.quitting = true; app.quit(); } }]));
+  } catch {}
+  try { globalShortcut.register('Alt+Shift+Space', () => { if (!panel || panel.isDestroyed()) return; panel.isVisible() ? panel.hide() : panel.show(); }); } catch {}
   ps('1').catch(() => {});
 });
 app.on('window-all-closed', () => {});
