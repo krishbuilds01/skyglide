@@ -18,9 +18,14 @@ enum LocalBrain {
         // Port/path parsed for real: "contains 11434" matched any URL
         // containing those digits anywhere.
         guard let url = URL(string: base) else {
-            return base.lowercased().hasSuffix("/api")
+            let low = base.lowercased()
+            return low.hasSuffix("/api") || low.hasSuffix("/api/")
+                || low.hasSuffix("/api/chat")
         }
-        return url.port == 11434 || url.path.lowercased().hasSuffix("/api")
+        if url.port == 11434 { return true }
+        let path = url.path.lowercased()
+        return path.hasSuffix("/api") || path.hasSuffix("/api/")
+            || path.hasSuffix("/api/chat") || path.hasSuffix("/api/tags")
     }
 
     /// One normalised root + flavour: trailing slashes and a pasted
@@ -29,8 +34,15 @@ enum LocalBrain {
     /// (…:1234/api) stays Ollama after its suffix is stripped.
     static func normalized(_ raw: String) -> (root: String, ollama: Bool) {
         var url = String(raw.prefix(500))
-            .trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if url.isEmpty { url = "http://127.0.0.1:11434" }
+        // Pasted query/fragment broke root+path (…/?x/api/chat);
+        // a bare host:port has no scheme for URLSession to use.
+        if let cut = url.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+            url = String(url[..<cut])
+        }
+        if url.isEmpty { url = "http://127.0.0.1:11434" }
+        if !url.contains("://") { url = "http://" + url }
         // Index scan, not dropLast copies: a pasted run of slashes
         // was quadratic (bench/cont15-mac.js).
         func stripSlashes(_ s: String) -> String {
@@ -43,14 +55,41 @@ enum LocalBrain {
         }
         url = stripSlashes(url)
         let ollama = isOllama(url)
-        // Pasted "/API" or "/V1" doubled up like the lowercase forms.
+        // Pasted "/API" or "/V1" doubled up like the lowercase forms,
+        // and a pasted full endpoint (…/api/chat, …/v1/chat/completions,
+        // …/api/tags, …/v1/models) doubled its whole tail.
         let lowered = url.lowercased()
-        if lowered.hasSuffix("/api") { url = String(url.dropLast(4)) }
-        else if lowered.hasSuffix("/v1") { url = String(url.dropLast(3)) }
+        for suffix in ["/api/chat", "/v1/chat/completions", "/api/tags",
+                       "/v1/models", "/api", "/v1"]
+        where lowered.hasSuffix(suffix) {
+            url = String(url.dropLast(suffix.count))
+            break
+        }
         return (stripSlashes(url), ollama)
     }
 
     static var base: String { normalized(Settings.localURL).root }
+
+    /// "click  named", "clickNamed" and "click.named" are the same
+    /// tool; double separators made a double underscore no tool has.
+    static func toolName(_ raw: String) -> String {
+        var out = ""
+        var lastWasSep = true // also trims leading separators
+        for ch in String(raw.prefix(64)) {
+            if ch == " " || ch == "-" || ch == "." || ch == "_" || ch == "\t" {
+                if !lastWasSep { out.append("_"); lastWasSep = true }
+            } else if ch.isUppercase {
+                if !lastWasSep, out.last?.isLowercase == true { out.append("_") }
+                out.append(contentsOf: ch.lowercased())
+                lastWasSep = false
+            } else {
+                out.append(contentsOf: ch.lowercased())
+                lastWasSep = false
+            }
+        }
+        while out.hasSuffix("_") { out.removeLast() }
+        return out
+    }
 
     /// Parse one reply into say/tools/done. Models wrap JSON in prose or
     /// code fences; take the outermost {...} and validate tool shapes.
@@ -93,17 +132,17 @@ enum LocalBrain {
         // One tool as a bare object, not a list, is a common small-
         // model shape; prefix before compactMap so a 5000-tool reply
         // is not normalised whole to keep 20.
+        // tools:["wait"] is a shape small models emit too.
         let rawTools = (object["tools"] as? [[String: Any]])
-            ?? (object["tools"] as? [String: Any]).map { [$0] } ?? []
+            ?? (object["tools"] as? [String: Any]).map { [$0] }
+            ?? (object["tools"] as? [String]).map { $0.map { ["name": $0] } }
+            ?? []
         let tools = Array(rawTools.prefix(64)
             .compactMap { tool -> ToolCall? in
             let rawName = (tool["name"] as? String)
                 ?? (tool["tool"] as? String)
                 ?? (tool["function"] as? String) ?? ""
-            let name = String(rawName.prefix(64))
-                .trimmingCharacters(in: .whitespaces).lowercased()
-                .replacingOccurrences(of: " ", with: "_")
-                .replacingOccurrences(of: "-", with: "_")
+            let name = Self.toolName(rawName)
             guard !name.isEmpty else { return nil }
             // OpenAI-shaped replies say arguments/parameters/input;
             // dropping them ran the tool with empty args.
@@ -122,15 +161,17 @@ enum LocalBrain {
             CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0
         }
         let sayRaw = (object["say"] as? String)
-            ?? sayNumber.map { "\($0)" } ?? ""
+            ?? sayNumber.map { "\($0)" }
+            ?? (object["say"] == nil ? "" : contentText(object["say"]))
         let say = String(sayRaw.prefix(2000))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let doneText = (object["done"] as? String)?
             .trimmingCharacters(in: .whitespaces).lowercased()
         return Reply(say: String(say.prefix(1000)), tools: tools,
                      done: (object["done"] as? Bool ?? false)
-                        || ["true", "yes", "1", "done"].contains(doneText ?? "")
-                        || (object["done"] as? NSNumber)?.intValue == 1)
+                        || ["true", "yes", "1", "done", "finished",
+                            "complete", "completed"].contains(doneText ?? "")
+                        || ((object["done"] as? NSNumber)?.intValue ?? 0) > 0)
     }
 
     /// Built once: sorting every tool's keys per typed task was pure wait.
@@ -155,9 +196,16 @@ enum LocalBrain {
     static func contentText(_ value: Any?) -> String {
         if let text = value as? String { return text }
         if let parts = value as? [[String: Any]] {
-            return parts.prefix(16).compactMap {
-                ($0["text"] as? String) ?? ($0["content"] as? String)
-            }.joined()
+            // Stop at the parse cap: joining 16 huge parts whole
+            // allocated megabytes parse() then threw away.
+            var out = ""
+            for part in parts.prefix(16) {
+                guard let piece = (part["text"] as? String)
+                    ?? (part["content"] as? String) else { continue }
+                out += piece.prefix(65536 - out.count)
+                if out.count >= 65536 { break }
+            }
+            return out
         }
         if let part = value as? [String: Any] {
             return (part["text"] as? String)

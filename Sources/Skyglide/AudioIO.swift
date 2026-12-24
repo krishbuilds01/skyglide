@@ -15,7 +15,7 @@ final class AudioIO {
     /// A PCM16 chunk, and what the local detector made of it.
     var onChunk: ((Data, SpeechDetector) -> Void)?
 
-    var isPlaying: Bool { pendingBuffers > 0 || !early.isEmpty }
+    var isPlaying: Bool { pendingBuffers > 0 || early.count - earlyHead > 0 }
     /// An engine is capturing right now (maybe the wake one, mid-handoff).
     var isListening: Bool { running != nil }
     /// Loudness of the last mic chunk, 0 to 1.
@@ -59,6 +59,7 @@ final class AudioIO {
     private var isStarting = false
     /// Arrived before the engine was up.
     private var early: [Data] = []
+    private var earlyHead = 0
     private var earlyBytes = 0
     private var pendingBuffers = 0
     private var generation = 0
@@ -134,8 +135,8 @@ final class AudioIO {
                 self.restart(for: purpose, attempts: 5)
             }
         }
-        let waiting = early
-        early = []; earlyBytes = 0
+        let waiting = earlyHead < early.count ? Array(early[earlyHead...]) : []
+        early = []; earlyHead = 0; earlyBytes = 0
         waiting.forEach(play)
     }
 
@@ -143,7 +144,7 @@ final class AudioIO {
         _ = bumpLatest()
         isStarting = false
         wanted = nil
-        early = []; earlyBytes = 0
+        early = []; earlyHead = 0; earlyBytes = 0
         mutedRing = []; mutedHead = 0
         mutedBytes = 0
         sequencer = ChunkSequencer()
@@ -304,9 +305,12 @@ final class AudioIO {
             // buffered a whole reply (and more) during a stuck start.
             if isStarting {
                 early.append(pcm); earlyBytes += pcm.count
-                while earlyBytes > 48000 * 30, early.count > 1 {
-                    earlyBytes -= early.removeFirst().count
+                // Head index, not removeFirst shifting per chunk.
+                while earlyBytes > 48000 * 30, early.count - earlyHead > 1 {
+                    earlyBytes -= early[earlyHead].count
+                    earlyHead += 1
                 }
+                if earlyHead > 128 { early.removeFirst(earlyHead); earlyHead = 0 }
             }
             return
         }
@@ -335,7 +339,7 @@ final class AudioIO {
     func stopPlayback() {
         generation += 1
         pendingBuffers = 0
-        early = []; earlyBytes = 0
+        early = []; earlyHead = 0; earlyBytes = 0
         running?.player?.stop()
         if running?.engine.isRunning == true { running?.player?.play() }
     }
@@ -460,6 +464,10 @@ struct MicGate {
     mutating func pass(_ chunk: Data, isSound: Bool) -> Action {
         // Empty chunks never aged the lead-in ring: it grew forever.
         guard chunk.count >= 2 else { return .nothing }
+        // One giant chunk was kept whole as lead-in and sent whole;
+        // the last second is all the gate ever replays.
+        let chunk = chunk.count > 32000
+            ? Data(chunk.suffix(32000)) : chunk
         let duration = Double(chunk.count / 2) / 16000
         quietTime = isSound ? 0 : quietTime + duration
         if isOpen {
@@ -510,7 +518,9 @@ struct ChunkSequencer {
         // A chunk starting inside covered audio is overlap, unless it
         // reaches well past it (then it is mostly new speech).
         guard start + duration > coveredUntil + 0.02 else { return false }
-        coveredUntil = max(coveredUntil, start + duration)
+        // A malformed giant duration covered the next hour: every
+        // real chunk dropped as a duplicate, deaf until it passed.
+        coveredUntil = max(coveredUntil, start + min(duration, 2))
         return true
     }
 }

@@ -30,7 +30,11 @@ struct Takeover {
         if now < lastMove || now - lastMove > Self.pause { offset = (0, 0) }
         lastMove = now
         guard now >= countsFrom else { return false }
-        offset = (offset.x + x, offset.y + y)
+        // One glitch event (desk bump, sensor spike) is not a reach:
+        // cap each event so takeover needs sustained movement.
+        let cap = 25.0
+        offset = (offset.x + min(max(x, -cap), cap),
+                  offset.y + min(max(y, -cap), cap))
         return (offset.x * offset.x + offset.y * offset.y).squareRoot() >= Self.distance
     }
 
@@ -71,7 +75,7 @@ struct Halt {
         // Answered ids are removed; unanswered ones from long-dead
         // batches must not accumulate for the whole call.
         if calls.count > 256 { calls.removeAll() }
-        for id in ids.prefix(256) { calls[id] = reason }
+        for id in ids.prefix(256) where !id.isEmpty { calls[id] = reason }
     }
 
     /// The mic picked up speech.
@@ -79,8 +83,11 @@ struct Halt {
 
     /// Words arrived. Only ones spoken after the stop are a new request.
     mutating func heardWords(at now: Double) {
-        if userSpoke || (now.isFinite && now >= stoppedAt
-            && now - stoppedAt > Self.transcriptDelay) { reason = nil }
+        // Clock reset backwards past the delay also ends it; the
+        // halt otherwise waited for a time that already passed.
+        if userSpoke || (now.isFinite
+            && abs(now - stoppedAt) > Self.transcriptDelay
+            && stoppedAt != .infinity) { reason = nil }
     }
 
     /// The model has answered to the stop, or the user typed something new.

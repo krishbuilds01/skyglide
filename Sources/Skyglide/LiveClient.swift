@@ -70,7 +70,8 @@ struct LiveFailure: Error {
         if has(["rate limit", "too many requests", "per minute",
                 "requests per"]) { return .rateLimited }
         // Bare 401 retry-looped forever; only the user can fix it.
-        if codes.contains("401") { return .invalidKey }
+        // Bare 403 is PERMISSION_DENIED for a key; retrying looped.
+        if codes.contains("401") || codes.contains("403") { return .invalidKey }
         if codes.contains("429") || has(["quota", "resource exhausted", "resource_exhausted",
                 "billing", "credits", "prepayment", "free tier",
                 "free-tier", "free_tier", "freetier", "paid tier",
@@ -217,7 +218,8 @@ final class LiveClient: NSObject {
 
     static func historyMessage(_ exchanges: [Exchange]) -> [String: Any] {
         let turns = exchanges.suffix(40).flatMap { [(role: "user", text: $0.heard), (role: "model", text: $0.said)] }
-            .filter { !$0.text.isEmpty }
+            // Whitespace-only turns are empty turns to the API.
+            .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map { ["role": $0.role,
                     "parts": [["text": String($0.text.prefix(2000))]]] as [String: Any] }
         return ["clientContent": ["turns": turns, "turnComplete": false] as [String: Any]]
@@ -321,7 +323,8 @@ final class LiveClient: NSObject {
                 // Raw PCM only: an image part, or a WAV header, would
                 // otherwise play as noise. Missing mime no longer passes.
                 if let inline = part["inlineData"] as? [String: Any],
-                   let mime = (inline["mimeType"] as? String)?.lowercased(),
+                   let mime = (inline["mimeType"] as? String)?
+                    .trimmingCharacters(in: .whitespaces).lowercased(),
                    mime.hasPrefix("audio/pcm") || mime.hasPrefix("audio/l16"),
                    let base64 = inline["data"] as? String,
                    // ~60 s of 24 kHz PCM; bigger was decoded whole
@@ -348,8 +351,11 @@ final class LiveClient: NSObject {
                 guard let id = call["id"] as? String, !id.isEmpty,
                       id.count <= 128,
                       seen.insert(id).inserted,
-                      let name = call["name"] as? String,
-                      !name.isEmpty, name.count <= 64 else { return nil }
+                      let rawName = call["name"] as? String,
+                      rawName.count <= 64 else { return nil }
+                // " Click " named no tool and the batch stalled.
+                let name = LocalBrain.toolName(rawName)
+                guard !name.isEmpty else { return nil }
                 // Args as a JSON string ran the tool with empty
                 // args (a click at 0,0); parse them like LocalBrain.
                 var args = call["args"] as? [String: Any] ?? [:]
@@ -365,8 +371,11 @@ final class LiveClient: NSObject {
             if !parsed.isEmpty { events.append(.toolCalls(parsed)) }
         }
         if let ids = (message["toolCallCancellation"] as? [String: Any])?["ids"] as? [String] {
-            events.append(.toolCallsCancelled(
-                ids.prefix(64).filter { $0.count <= 128 }))
+            var seenIDs: Set<String> = []
+            let clean = ids.prefix(64).filter {
+                !$0.isEmpty && $0.count <= 128 && seenIDs.insert($0).inserted
+            }
+            if !clean.isEmpty { events.append(.toolCallsCancelled(clean)) }
         }
         if let update = message["sessionResumptionUpdate"] as? [String: Any],
            update["resumable"] as? Bool == true,
@@ -384,10 +393,28 @@ final class LiveClient: NSObject {
 
     // MARK: Key check
 
+    /// Pasted from a terminal/.env: quotes, backticks and a
+    /// GEMINI_API_KEY= / GOOGLE_API_KEY= prefix are not the key.
+    static func cleanedKey(_ key: String) -> String {
+        var clean = String(key.prefix(4096)).filter { !$0.isWhitespace }
+        for prefix in ["EXPORTGEMINI_API_KEY=", "EXPORTGOOGLE_API_KEY=", "GEMINI_API_KEY=", "GOOGLE_API_KEY=", "API_KEY="]
+        where clean.uppercased().hasPrefix(prefix) {
+            clean = String(clean.dropFirst(prefix.count))
+            break
+        }
+        while let first = clean.first, first == "\"" || first == "'" || first == "`" {
+            clean.removeFirst()
+        }
+        while let last = clean.last, last == "\"" || last == "'" || last == "`"
+                || last == ";" || last == "," {
+            clean.removeLast()
+        }
+        return clean
+    }
+
     /// Returns a problem to show the user, or nil when the key looks usable.
     static func checkKey(_ key: String) async -> String? {
-        // Interior whitespace/newlines break the header downstream.
-        let clean = key.filter { !$0.isWhitespace }
+        let clean = cleanedKey(key)
         guard !clean.isEmpty, clean.count <= 200 else {
             return "Paste your Gemini API key first."
         }

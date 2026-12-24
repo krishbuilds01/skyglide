@@ -126,8 +126,10 @@ struct APIKeyView: View {
 
     /// Pasted keys arrive with line breaks inside; keys have no spaces.
     private var trimmed: String {
-        // A pasted book filtered whole on every render.
-        String(key.prefix(512)).filter { !$0.isWhitespace }
+        // Same cleaning checkKey uses: a quoted/env-prefixed paste
+        // passed the check but was saved raw and failed every call.
+        // Cap inside cleanedKey, not prefix-512-of-spaces here.
+        LiveClient.cleanedKey(key)
     }
 
     var body: some View {

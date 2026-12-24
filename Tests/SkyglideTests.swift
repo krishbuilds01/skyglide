@@ -2638,3 +2638,82 @@ import Testing
         #expect(!Toolbox.flagValue(String(repeating: "true ", count: 100)))
     }
 }
+
+@Suite struct Cont26Tests {
+    @Test func localEndpointPastes() {
+        #expect(LocalBrain.normalized("\n127.0.0.1:11434\n").root == "http://127.0.0.1:11434")
+        #expect(LocalBrain.normalized("http://host:1234/api/chat").root == "http://host:1234")
+        #expect(LocalBrain.normalized("http://host:1234/api/chat").ollama)
+        #expect(LocalBrain.normalized("http://host:1234/v1/chat/completions").root == "http://host:1234")
+        #expect(!LocalBrain.normalized("http://host:1234/v1/chat/completions").ollama)
+        #expect(LocalBrain.normalized("http://host:1234/api/tags?x=1").root == "http://host:1234")
+        #expect(LocalBrain.normalized("http://host:1234/v1/models#y").root == "http://host:1234")
+        #expect(LocalBrain.normalized("http://host/ollama/api").root == "http://host/ollama")
+        #expect(LocalBrain.isOllama("http://host:1234/api/"))
+        #expect(LocalBrain.isOllama("http://host:1234/api/chat"))
+    }
+
+    @Test func localToolNamesAndShapes() {
+        #expect(LocalBrain.toolName("click  named") == "click_named")
+        #expect(LocalBrain.toolName("clickNamed") == "click_named")
+        #expect(LocalBrain.toolName("click.named") == "click_named")
+        #expect(LocalBrain.toolName(" Click ") == "click")
+        let reply = LocalBrain.parse(#"{"say":[{"text":"hi "},{"text":"there"}],"tools":["wait"],"done":"finished"}"#)
+        #expect(reply?.say == "hi there")
+        #expect(reply?.tools.first?.name == "wait")
+        #expect(reply?.done == true)
+        #expect(LocalBrain.parse(#"{"done":2}"#)?.done == true)
+        let big = LocalBrain.contentText((0..<16).map { _ in ["text": String(repeating: "a", count: 10000)] })
+        #expect(big.count == 65536)
+    }
+
+    @Test func liveParseAndKeyPaste() {
+        #expect(LiveFailure.classify("403 Forbidden") == .invalidKey)
+        #expect(LiveClient.cleanedKey("export GEMINI_API_KEY=\"abc123\";") == "abc123")
+        #expect(LiveClient.cleanedKey("`abc123`") == "abc123")
+        #expect(LiveClient.cleanedKey(" abc 123 ") == "abc123")
+        let message = LiveClient.historyMessage([Exchange(heard: "   ", said: "hi")])
+        let turns = (message["clientContent"] as? [String: Any])?["turns"] as? [[String: Any]]
+        #expect(turns?.count == 1)
+        let events = LiveClient.parse(["toolCall": ["functionCalls": [
+            ["id": "1", "name": " Click ", "args": [String: Any]()],
+        ]]])
+        if case .toolCalls(let calls) = events.first {
+            #expect(calls.first?.name == "click")
+        } else { Issue.record("expected toolCalls") }
+        let cancelled = LiveClient.parse(["toolCallCancellation": ["ids": ["", "a", "a", "b"]]])
+        if case .toolCallsCancelled(let ids) = cancelled.first {
+            #expect(ids == ["a", "b"])
+        } else { Issue.record("expected cancellation") }
+    }
+
+    @Test func audioGateSequencerTakeoverHalt() {
+        var gate = MicGate()
+        let giant = Data(repeating: 1, count: 200000)
+        if case .send(let chunks) = gate.pass(giant, isSound: true) {
+            #expect(chunks.first?.count == 32000)
+        } else { Issue.record("expected send") }
+        var seq = ChunkSequencer()
+        #expect(seq.accept(start: 100, duration: 3600))
+        #expect(seq.accept(start: 103, duration: 0.05))
+        var mouse = Takeover()
+        mouse.taskStarted(at: 10)
+        #expect(!mouse.moved(x: 500, y: 0, at: 11))
+        #expect(mouse.moved(x: 500, y: 0, at: 11.05))
+        var halt = Halt()
+        halt.stop(.escape, calls: ["", "1"], at: 100)
+        #expect(halt.reason(for: "") == .escape) // general halt still applies
+        halt.heardWords(at: 90) // clock reset backwards
+        #expect(halt.reason == nil)
+        #expect(halt.reason(for: "1") == .escape)
+    }
+
+    @Test func marksGridDedupe() {
+        func el(_ label: String, _ x: Int, _ y: Int) -> ScreenElement {
+            ScreenElement(role: "Button", label: label, x: x, y: y)
+        }
+        let marks = Marks.select([el("A", 100, 100), el("B", 106, 106),
+                                  el("C", 107, 100), el("D", 500, 500)])
+        #expect(marks.map(\.element.label) == ["A", "C", "D"])
+    }
+}

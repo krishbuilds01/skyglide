@@ -136,6 +136,9 @@ final class LocalPartials {
             chunk = chunk.dropLast()
         }
         guard !chunk.isEmpty else { return }
+        // A giant chunk allocated a giant recognizer buffer; the
+        // last two seconds carry the command being spoken.
+        if chunk.count > 64000 { chunk = Data(chunk.suffix(64000)) }
         seconds += Double(chunk.count) / 32000
         let frames = AVAudioFrameCount(chunk.count / 2)
         guard frames > 0,
