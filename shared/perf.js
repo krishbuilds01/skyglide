@@ -5,10 +5,35 @@
 // between two equally-good targets, never click a corner for a bad coord.
 
 // Unicode-aware: CJK/accented labels must survive ("設定", "Café" = "cafe"),
-// "&" reads as "and" ("Save & close" = "save and close").
-const norm = (s) => String(s ?? '').toLowerCase()
-  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// "&" reads as "and" ("Save & close" = "save and close"). NFKC folds
+// ligatures/fullwidth ("ﬁle", "Ｓａｖｅ"); ß/æ/œ/ø/đ/ł have no decomposition,
+// so fold them by hand ("Straße" = "strasse"). Cached: the same control
+// labels are normed on every observe/match, and norm is the hot path.
+const normCache = new Map();
+const norm = (s) => {
+  const key = String(s ?? '');
+  let v = normCache.get(key);
+  if (v == null) {
+    if (normCache.size > 512) normCache.clear();
+    v = key.toLowerCase().normalize('NFKC').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
+      .replace(/ø/g, 'o').replace(/đ/g, 'd').replace(/ł/g, 'l')
+      .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    normCache.set(key, v);
+  }
+  return v;
+};
+// A prefix/word match must end at a word boundary (ASCII): "like" must
+// never match Likes, "delete" never Deleted, "option 1" never Option 10 —
+// those are status/counts, clicking them is the opposite action. CJK has
+// no spaces, so a non-ASCII next char still counts as a boundary.
+const bound = (c, i) => !c[i] || c[i] === ' ' || !/[a-z0-9]/.test(c[i]);
+const wordHit = (c, q) => {
+  for (let i = c.indexOf(q); i >= 0; i = c.indexOf(q, i + 1))
+    if ((i === 0 || c[i - 1] === ' ') && bound(c, i + q.length)) return true;
+  return false;
+};
 
 // 0 = no match. Exact beats prefix beats word-start; shorter candidates win
 // ties inside a band (via the length penalty). No mid-word contains band:
@@ -22,10 +47,10 @@ function scoreNormed(c, q) {
   if (c === q) return 100;
   if (c.replace(/ /g, '') === q.replace(/ /g, '')) return 98; // fullscreen = full screen
   const pen = Math.min(9, (c.length - q.length) / 12);
-  if (c.startsWith(q)) return 84 - pen;
-  if ((' ' + c).includes(' ' + q)) return 72 - pen;
+  if (c.startsWith(q) && bound(c, q.length)) return 84 - pen;
+  if (wordHit(c, q)) return 72 - pen;
   const words = q.split(' ');
-  if (words.length > 1 && words.every((w) => (' ' + c).includes(' ' + w))) return 42;
+  if (words.length > 1 && words.every((w) => wordHit(c, w))) return 42;
   return 0;
 }
 
@@ -311,6 +336,14 @@ function webUrl(text) {
     // Embedded credentials would land in history summaries and logs.
     if (u.username || u.password) return null;
     if (u.port === '0') return null; // port 0 is not a place a browser can go
+    // URL accepts "example..com" / "-bad.com" and the browser then fails:
+    // reported "opening" for a host that can never resolve. Labels must
+    // be non-empty (one trailing dot is a real FQDN), not start/end with
+    // a hyphen, and fit DNS limits. Underscore stays (LAN names use it).
+    if (!u.hostname.includes(':') && (u.hostname.length > 253 ||
+        u.hostname.replace(/\.$/, '').split('.').some((l) =>
+          !l || l.length > 63 || l.startsWith('-') || l.endsWith('-'))))
+      return null;
     if (!(u.protocol === 'http:' || u.protocol === 'https:') || !u.hostname) return null;
     if (!hasScheme && u.protocol === 'https:') {
       // URL normalises integer/hex IPs ("2130706433" -> 127.0.0.1) the
@@ -391,7 +424,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();`;
+const NORM_JS = `const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}
@@ -405,9 +438,9 @@ function browserClickJs(label) {
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
-    if(c.startsWith(w))return 84-p;
-    if((' '+c).includes(' '+w))return 72-p;
-    const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
+    if(c.startsWith(w)&&bd(c,w.length))return 84-p;
+    if(wh(c,w))return 72-p;
+    const ws=w.split(' ');return ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
   // Names: aria-label, aria-labelledby, associated <label> (checkbox/radio/
   // select have no text of their own), visible text, value, title. textContent
   // not innerText: innerText forces layout per element (~150ms on rich pages).
@@ -541,8 +574,8 @@ function browserTypeJs(field, text) {
     const scored=collect('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]')
       .filter(e=>editable(e)||e.type==='password'||(e.tagName==='SELECT'&&!e.disabled))
       .map(e=>{const s=Math.max(0,...lab(e).map(n=>
-          n===w?100:n.startsWith(w)?84-Math.min(9,(n.length-w.length)/12)
-          :(' '+n).includes(' '+w)?72:0));
+          n===w?100:n.startsWith(w)&&bd(n,w.length)?84-Math.min(9,(n.length-w.length)/12)
+          :wh(n,w)?72:0));
         return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
     // Two equally-good fields (billing vs shipping Email): typing into a
     // guessed one is worse than saying so, like ambiguous browser_click.
@@ -570,7 +603,7 @@ function browserTypeJs(field, text) {
     const opts=[...f.options].filter(o=>!o.disabled);
     const t=norm(text);
     const scored=opts.map(o=>{const n=norm(o.text),v=norm(o.value);
-      const s=n===t||v===t?100:n.startsWith(t)&&t?84:(' '+n).includes(' '+t)&&t?72:0;
+      const s=n===t||v===t?100:t&&n.startsWith(t)&&bd(n,t.length)?84:t&&wh(n,t)?72:0;
       return{o,s};}).filter(x=>x.s>=72).sort((a,b)=>b.s-a.s);
     if(!scored.length)
       return 'error: no option "'+text+'" — options: '+

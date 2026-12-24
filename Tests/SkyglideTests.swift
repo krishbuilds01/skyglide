@@ -648,3 +648,18 @@ import Testing
         #expect(Browser.webURL("example.com:0") == nil)
     }
 }
+
+@Suite struct WorkerAQTests {
+    @Test func compoundTomorrowAndBadHosts() {
+        #expect(Schedules.parse("in 1h30m") != nil)
+        #expect(Schedules.parse("every 2 hours 30 minutes") != nil)
+        #expect(Schedules.parse("tomorrow 9am") != nil)
+        #expect(Schedules.parse("tomorrow 9") == nil)
+        #expect(Schedules.parse("in 1x") == nil)
+        #expect(Browser.webURL("example..com") == nil)
+        #expect(Browser.webURL("-bad.com") == nil)
+        #expect(Browser.webURL("example.com.") == "https://example.com.")
+        #expect(Files.url("$HOME/Downloads").path.hasSuffix("/Downloads"))
+        #expect(!Files.url("$HOME/Downloads").path.contains("$HOME"))
+    }
+}

@@ -69,6 +69,11 @@ test('expand handles tilde', () => {
   assert.equal(files.expand('~'), os.homedir());
   assert.equal(files.expand('~/Downloads'), path.join(os.homedir(), 'Downloads'));
   assert.equal(files.expand('/tmp/x'), '/tmp/x');
+  assert.equal(files.expand('$HOME/Downloads'),
+    path.join(os.homedir(), 'Downloads'));
+  assert.equal(files.expand('%USERPROFILE%\\Downloads'),
+    path.join(os.homedir(), 'Downloads'));
+  assert.equal(files.expand('${HOME}'), os.homedir());
 });
 
 test('existing folder, binary read, missing find root are honest errors', () => {

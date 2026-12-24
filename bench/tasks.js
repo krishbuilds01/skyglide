@@ -311,6 +311,15 @@ async function cdpBench() {
   row('schedule daily 21 / every hour', 'rejected, turn burned',
     sched.parseSpec('daily 21') && sched.parseSpec('every hour')
       ? 'parses (all platforms)' : 'BROKEN', '');
+  row('click like vs Likes/Deleted status', 'prefix match, clicked status',
+    perf.scoreLabel('Likes', 'like') === 0 &&
+    perf.scoreLabel('Deleted', 'delete') === 0 &&
+    perf.scoreLabel('ﬁle', 'file') === 100
+      ? 'word-boundary only, unicode folds' : 'BROKEN', '');
+  row('schedule in 1h30m / tomorrow 9am', 'rejected, turn burned',
+    sched.parseSpec('in 1h30m') && sched.parseSpec('tomorrow 9am') &&
+    perf.webUrl('example..com') === null
+      ? 'parses; unresolvable host honest error' : 'BROKEN', '');
   const alt = Float32Array.from({ length: 4800 }, (_, i) => (i % 2 ? 1 : -1));
   row('mic 48k->16k HF alias (fan hiss into speech band)',
     'full amplitude alias',

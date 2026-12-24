@@ -12,6 +12,10 @@ function expand(p) {
   if (s === '~') return os.homedir();
   if (s.startsWith('~/') || s.startsWith('~\\'))
     return path.join(os.homedir(), s.slice(2));
+  // "$HOME/Downloads" / "%USERPROFILE%\\Downloads" is how shells and the
+  // model write home; as a literal folder name it never exists.
+  const homeVar = s.match(/^(?:\$HOME|\$\{HOME\}|%USERPROFILE%|%HOME%)(?:[/\\](.*))?$/i);
+  if (homeVar) return homeVar[1] ? path.join(os.homedir(), homeVar[1]) : os.homedir();
   // "Downloads/report.pdf" means the user's Downloads, not a folder
   // inside the app install dir (the process cwd).
   return path.isAbsolute(s) ? s : path.join(os.homedir(), s);

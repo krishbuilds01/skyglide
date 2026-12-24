@@ -3,7 +3,7 @@
 // by a 30 s timer in the app, fired through the same command path as the
 // type box. Specs (local time):
 //   daily 09:00 | weekdays 09:30 | weekends 10:00 | weekly mon 18:00 | every 2h
-//   in 30m | in 2h | in 2d   (one-shot)
+//   in 30m | in 1h30m | in 2d | tomorrow 09:00   (one-shot)
 // Only routines the user already saved can be scheduled, and the usual
 // confirm gate still applies to send/pay/delete steps when they run.
 const fs = require('fs');
@@ -59,10 +59,25 @@ function parseSpec(spec) {
     if (!t) return null;
     return { kind: 'weekly', day: DAYS[m[1]], h: t[0], min: t[1] };
   }
-  if ((m = s.match(/^(every|in) (\d{1,5})\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/))) {
-    const ms = +m[2] * (m[3][0] === 'd' ? 86400000 : m[3][0] === 'h' ? 3600000 : m[3][0] === 's' ? 1000 : 60000);
-    if (ms < 60000 || ms > 7 * 24 * 3600000) return null;
-    return { kind: m[1] === 'in' ? 'once' : 'every', ms };
+  if ((m = s.match(/^tomorrow (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const t = parseTime(m[1], m[2], m[3]);
+    if (!t) return null;
+    return { kind: 'tomorrow', h: t[0], min: t[1] };
+  }
+  // Compound durations: "in 1h30m" / "every 2 hours 30 minutes" is how
+  // people say it; rejecting it burned a turn teaching single units.
+  if ((m = s.match(/^(every|in) (.+)$/))) {
+    const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+    let rest = m[2].replace(/\s+/g, ''), ms = 0, parts = 0;
+    const re = /^(\d{1,5})(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)/;
+    while (rest) {
+      const u = rest.match(re);
+      if (!u || ++parts > 3) { ms = 0; break; }
+      ms += +u[1] * unit[u[2][0]];
+      rest = rest.slice(u[0].length);
+    }
+    if (ms >= 60000 && ms <= 7 * 24 * 3600000)
+      return { kind: m[1] === 'in' ? 'once' : 'every', ms };
   }
   return null;
 }
@@ -72,6 +87,12 @@ function nextRun(spec, from) {
   const p = typeof spec === 'string' ? parseSpec(spec) : spec;
   if (!p) return null;
   if (p.kind === 'once' || p.kind === 'every') return new Date(from.getTime() + p.ms);
+  if (p.kind === 'tomorrow') {
+    const d = new Date(from);
+    d.setDate(d.getDate() + 1);
+    d.setHours(p.h, p.min, 0, 0);
+    return d;
+  }
   const d = new Date(from);
   d.setHours(p.h, p.min, 0, 0);
   for (let i = 0; i < 8; i++) {
@@ -119,7 +140,7 @@ function createSchedules(file) {
       const parsed = parseSpec(spec);
       if (!String(name || '').trim()) return 'error: schedule needs a routine name';
       if (!parsed) return 'error: schedule format is "daily 09:00", "weekdays 09:30", ' +
-        '"weekends 10:00", "weekly mon 18:00", "every 2h", "in 30m" or "in 2d"';
+        '"weekends 10:00", "weekly mon 18:00", "every 2h", "in 30m", "in 1h30m" or "tomorrow 09:00"';
       const entry = {
         name: String(name).replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase(), spec: String(spec).trim().toLowerCase(),
         nextAt: nextRun(parsed, now || new Date()).toISOString(),
@@ -149,7 +170,8 @@ function createSchedules(file) {
       entries = entries.filter((e) => {
         if (new Date(e.nextAt) > now) return true;
         fired.push(e);
-        if (parseSpec(e.spec)?.kind === 'once') return false;
+        const kind = parseSpec(e.spec)?.kind;
+        if (kind === 'once' || kind === 'tomorrow') return false;
         const next = nextRun(e.spec, now);
         if (!next) return false;
         e.nextAt = next.toISOString();

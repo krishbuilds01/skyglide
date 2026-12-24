@@ -381,3 +381,30 @@ test('webUrl integer-IP, Tailscale, home.arpa and single-label LAN are http', ()
   assert.equal(p.webUrl('[2606:4700:4700::1111]'),
     'https://[2606:4700:4700::1111]/'); // public IPv6 stays https
 });
+
+test('scoreLabel: status/count words are not the action; unicode folds', () => {
+  // Prefix without a word boundary clicked Likes/Deleted/Subscribed.
+  for (const [c, q] of [['Likes', 'like'], ['Deleted', 'delete'],
+    ['Subscribed', 'subscribe'], ['Following', 'follow'],
+    ['Option 10', 'option 1'], ['Add likes', 'like']])
+    assert.equal(p.scoreLabel(c, q), 0, c + ' / ' + q);
+  assert.ok(p.scoreLabel('Like this video', 'like') > 80);
+  assert.ok(p.scoreLabel('Option 1 of 10', 'option 1') > 80);
+  assert.ok(p.scoreLabel('設定画面', '設定') > 80); // CJK: no spaces
+  assert.equal(p.scoreLabel('ﬁle', 'file'), 100);
+  assert.equal(p.scoreLabel('Ｓａｖｅ', 'save'), 100);
+  assert.equal(p.scoreLabel('Straße', 'strasse'), 100);
+  assert.equal(p.scoreLabel('Œuvre', 'oeuvre'), 100);
+  // In-page JS carries the same boundary + folds (browser_click/type).
+  assert.match(p.browserClickJs('like'), /bd\(c,w\.length\)/);
+  assert.match(p.browserTypeJs('email', 'x'), /wh\(n,w\)/);
+  assert.match(p.browserClickJs('x'), /NFKC/);
+});
+
+test('webUrl rejects hosts that can never resolve', () => {
+  for (const bad of ['example..com', '-bad.com', 'bad-.com',
+    'a'.repeat(64) + '.com', 'https://example..com/'])
+    assert.equal(p.webUrl(bad), null, bad);
+  assert.equal(p.webUrl('example.com.'), 'https://example.com./');
+  assert.equal(p.webUrl('my_host.local'), 'http://my_host.local/');
+});

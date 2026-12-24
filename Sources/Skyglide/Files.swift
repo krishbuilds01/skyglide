@@ -5,6 +5,18 @@ enum Files {
     private static let fm = FileManager.default
 
     static func url(_ path: String) -> URL {
+        // "$HOME/Downloads" / "%USERPROFILE%\Downloads" is how shells and
+        // the model write home (shared/files.js expand parity).
+        var path = path
+        for prefix in ["$HOME", "${HOME}", "%USERPROFILE%", "%HOME%"] {
+            if path.lowercased().hasPrefix(prefix.lowercased()) {
+                let rest = String(path.dropFirst(prefix.count))
+                if rest.isEmpty || rest.hasPrefix("/") || rest.hasPrefix("\\") {
+                    path = "~" + rest.replacingOccurrences(of: "\\", with: "/")
+                }
+                break
+            }
+        }
         let expanded = (path as NSString).expandingTildeInPath
         // "Downloads/report.pdf" means the user's Downloads, not the
         // app's working directory (shared/files.js expand).

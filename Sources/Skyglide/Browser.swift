@@ -140,6 +140,15 @@ enum Browser {
         guard let url = URL(string: full), let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil,
               url.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        // "example..com" / "-bad.com" parse but can never resolve
+        // (shared/perf.js parity): labels non-empty, no edge hyphens.
+        if !host.contains(":") {
+            let labels = (host.hasSuffix(".") ? String(host.dropLast()) : host)
+                .split(separator: ".", omittingEmptySubsequences: false)
+            guard host.count <= 253, labels.allSatisfy({
+                !$0.isEmpty && $0.count <= 63 && !$0.hasPrefix("-") && !$0.hasSuffix("-")
+            }) else { return nil }
+        }
         if !hasScheme, full.hasPrefix("https://") {
             // Integer IPs ("2130706433" = 127.0.0.1) and private ranges
             // the regex cannot see (100.64/10 Tailscale, link-local),
@@ -234,7 +243,7 @@ enum Browser {
         // Same scored, visible-only, wait-for-change JS as shared/perf.js:
         // returns in ~50ms with verify text instead of a fixed 400ms sleep.
         let result = try await eval(#"""
-(async()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
+(async()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label)));
   if(!w)return 'error: no label given for browser_click';
   const vis=e=>{const r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;
@@ -245,9 +254,9 @@ enum Browser {
   const score=c=>{if(!c)return 0;if(c===w)return 100;
     if(c.replace(/ /g,'')===w.replace(/ /g,''))return 98;
     const p=Math.min(9,(c.length-w.length)/12);
-    if(c.startsWith(w))return 84-p;
-    if((' '+c).includes(' '+w))return 72-p;
-    const ws=w.split(' ');return ws.length>1&&ws.every(x=>(' '+c).includes(' '+x))?42:0;};
+    if(c.startsWith(w)&&bd(c,w.length))return 84-p;
+    if(wh(c,w))return 72-p;
+    const ws=w.split(' ');return ws.length>1&&ws.every(x=>wh(c,x))?42:0;};
   // Names: aria-label, aria-labelledby, associated <label> (checkbox/radio/
   // select have no text of their own), visible text, value, title. textContent
   // not innerText: innerText forces layout per element (~150ms on rich pages).
@@ -369,7 +378,7 @@ enum Browser {
     static func type(_ text: String, into label: String?) async throws -> String {
         // Same scored field match + React-safe set + verify as shared/perf.js.
         try await eval(#"""
-(()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
+(()=>{const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};
   const w=norm(\#(quoted(label ?? "")));
   const text=\#(quoted(text));
   const editable=e=>e&&(/^(INPUT|TEXTAREA)$/.test(e.tagName)&&!/^(checkbox|radio|file|submit|button|hidden|image|reset|color|range)$/.test(e.type||'')
@@ -392,8 +401,8 @@ enum Browser {
     const scored=collect('input,textarea,select,[contenteditable],[role=textbox],[role=searchbox],[role=combobox]')
       .filter(e=>editable(e)||e.type==='password'||(e.tagName==='SELECT'&&!e.disabled))
       .map(e=>{const s=Math.max(0,...lab(e).map(n=>
-          n===w?100:n.startsWith(w)?84-Math.min(9,(n.length-w.length)/12)
-          :(' '+n).includes(' '+w)?72:0));
+          n===w?100:n.startsWith(w)&&bd(n,w.length)?84-Math.min(9,(n.length-w.length)/12)
+          :wh(n,w)?72:0));
         return{e,s};}).filter(o=>o.s>=72&&vis(o.e)).sort((a,b)=>b.s-a.s);
     // Two equally-good fields (billing vs shipping Email): typing into a
     // guessed one is worse than saying so, like ambiguous browser_click.
@@ -417,7 +426,7 @@ enum Browser {
     const opts=[...f.options].filter(o=>!o.disabled);
     const t=norm(text);
     const scored=opts.map(o=>{const n=norm(o.text),v=norm(o.value);
-      const s=n===t||v===t?100:n.startsWith(t)&&t?84:(' '+n).includes(' '+t)&&t?72:0;
+      const s=n===t||v===t?100:t&&n.startsWith(t)&&bd(n,t.length)?84:t&&wh(n,t)?72:0;
       return{o,s};}).filter(x=>x.s>=72).sort((a,b)=>b.s-a.s);
     if(!scored.length)
       return 'error: no option "'+text+'" — options: '+

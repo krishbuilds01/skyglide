@@ -146,3 +146,24 @@ test('bare 24h hour and every hour parse; bare 1-12 still ambiguous', () => {
   assert.deepEqual(parseSpec('every hour'), { kind: 'every', ms: 3600000 });
   assert.deepEqual(parseSpec('hourly'), { kind: 'every', ms: 3600000 });
 });
+
+test('compound durations and tomorrow', () => {
+  assert.deepEqual(parseSpec('in 1h30m'), { kind: 'once', ms: 5400000 });
+  assert.deepEqual(parseSpec('every 2 hours 30 minutes'),
+    { kind: 'every', ms: 9000000 });
+  assert.deepEqual(parseSpec('every 1d12h'), { kind: 'every', ms: 129600000 });
+  assert.equal(parseSpec('in 1x'), null);
+  assert.equal(parseSpec('every 7d1h'), null); // over the 7d cap
+  assert.deepEqual(parseSpec('tomorrow 9am'), { kind: 'tomorrow', h: 9, min: 0 });
+  assert.equal(parseSpec('tomorrow 9'), null); // bare hour still ambiguous
+  const next = nextRun('tomorrow 9am', thu(23, 0));
+  assert.equal(next.getDate(), 25); assert.equal(next.getHours(), 9);
+  // Tomorrow is one-shot: due() drops it after firing, like 'once'.
+  const file = path.join(os.tmpdir(), 'skyglide-sched-t-' + process.pid + '.json');
+  const s = createSchedules(file);
+  s.add('once-off', 'tomorrow 09:00', thu(8, 0));
+  assert.deepEqual(s.due(new Date(2026, 11, 25, 9, 0)).map((e) => e.name),
+    ['once-off']);
+  assert.deepEqual(s.due(new Date(2026, 11, 26, 9, 0)), []);
+  fs.rmSync(file, { force: true });
+});

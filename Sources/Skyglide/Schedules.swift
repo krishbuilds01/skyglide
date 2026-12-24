@@ -56,6 +56,7 @@ enum Schedules {
         case weekly(day: Int, hour: Int, minute: Int)
         case every(seconds: TimeInterval)
         case once(seconds: TimeInterval)
+        case tomorrow(hour: Int, minute: Int)
     }
 
     static func parse(_ text: String) -> Spec? {
@@ -110,6 +111,10 @@ enum Schedules {
             }
             return (hour, minute)
         }
+        if parts.count == 2, parts[0] == "tomorrow" {
+            guard let (hour, minute) = time(parts[1]) else { return nil }
+            return .tomorrow(hour: hour, minute: minute)
+        }
         switch parts.count {
         case 2 where parts[0] == "daily" || parts[0] == "weekdays" || parts[0] == "weekday"
             || parts[0] == "weekends" || parts[0] == "weekend":
@@ -130,27 +135,34 @@ enum Schedules {
             guard let day = days[parts[1]],
                   let (hour, minute) = time(parts[2]) else { return nil }
             return .weekly(day: day, hour: hour, minute: minute)
-        case 2...3 where parts[0] == "every" || parts[0] == "in":
-            // "in 30m" and "in 30 minutes" both parse (schedule.js parity).
-            let value = parts.count == 3 ? parts[1] + parts[2] : parts[1]
-            let units = ["seconds": "s", "second": "s", "secs": "s", "sec": "s",
-                         "minutes": "m", "minute": "m", "mins": "m", "min": "m",
-                         "hours": "h", "hour": "h", "hrs": "h", "hr": "h",
-                         "days": "d", "day": "d"]
-            var digits = value, unit: Character? = nil
-            for (word, short) in units where value.hasSuffix(word) {
-                digits = String(value.dropLast(word.count)); unit = Character(short); break
+        case 2...7 where parts[0] == "every" || parts[0] == "in":
+            // "in 30m", "in 30 minutes" and compound "in 1h30m" /
+            // "every 2 hours 30 minutes" all parse (schedule.js parity).
+            var rest = parts.dropFirst().joined()
+            let units: [(String, Int)] = [("seconds", 1), ("second", 1),
+                ("secs", 1), ("sec", 1), ("minutes", 60), ("minute", 60),
+                ("mins", 60), ("min", 60), ("hours", 3600), ("hour", 3600),
+                ("hrs", 3600), ("hr", 3600), ("days", 86400), ("day", 86400),
+                ("s", 1), ("m", 60), ("h", 3600), ("d", 86400)]
+            var seconds = 0, chunks = 0
+            while !rest.isEmpty {
+                let digits = rest.prefix(while: { $0.isNumber })
+                // Cap before multiplying: a huge amount overflowed Int
+                // and trapped the app instead of returning nil.
+                guard !digits.isEmpty, digits.count <= 5,
+                      let amount = Int(digits), amount > 0,
+                      chunks < 3 else { return nil }
+                rest = String(rest.dropFirst(digits.count))
+                guard let (word, mult) = units.first(where: { rest.hasPrefix($0.0) })
+                else { return nil }
+                seconds += amount * mult
+                chunks += 1
+                rest = String(rest.dropFirst(word.count))
             }
-            if unit == nil, let last = value.last, "smhd".contains(last) {
-                digits = String(value.dropLast()); unit = last
-            }
-            // Cap before multiplying: a huge amount overflowed Int and
-            // trapped the app instead of returning nil (JS caps digits).
-            guard let unit, let amount = Int(digits), amount > 0, amount <= 604800
-            else { return nil }
-            let seconds = TimeInterval(amount * (unit == "d" ? 86400 : unit == "h" ? 3600 : unit == "s" ? 1 : 60))
             guard seconds >= 60, seconds <= 7 * 24 * 3600 else { return nil }
-            return parts[0] == "in" ? .once(seconds: seconds) : .every(seconds: seconds)
+            return parts[0] == "in"
+                ? .once(seconds: TimeInterval(seconds))
+                : .every(seconds: TimeInterval(seconds))
         default:
             return nil
         }
@@ -161,6 +173,13 @@ enum Schedules {
         switch spec {
         case .once(let seconds), .every(let seconds):
             return from.addingTimeInterval(seconds)
+        case .tomorrow(let hour, let minute):
+            let calendar = Calendar.current
+            guard let day = calendar.date(byAdding: .day, value: 1,
+                                          to: calendar.startOfDay(for: from))
+            else { return nil }
+            return calendar.date(bySettingHour: hour, minute: minute,
+                                 second: 0, of: day)
         case .daily(let hour, let minute),
              .weekdays(let hour, let minute),
              .weekends(let hour, let minute),
@@ -206,7 +225,7 @@ enum Schedules {
         }
         guard let parsed = parse(spec), let next = nextRun(parsed, after: now) else {
             return "error: schedule format is \"daily 09:00\", \"weekdays 09:30\", " +
-                "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\", \"in 30m\" or \"in 2d\""
+                "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\", \"in 30m\", \"in 1h30m\" or \"tomorrow 09:00\""
         }
         let entry = Entry(name: Routines.key(name),
                           spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),
@@ -252,6 +271,7 @@ enum Schedules {
             fired.append(entry)
             if let parsed = parse(entry.spec) {
                 if case .once = parsed { continue }
+                if case .tomorrow = parsed { continue }
                 if let next = nextRun(parsed, after: now) {
                     entry.nextAt = ISO8601DateFormatter().string(from: next)
                     kept.append(entry)

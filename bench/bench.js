@@ -72,6 +72,11 @@ async function main() {
   bench('history list 20', 5000, () => h.list(20));
   fs.rmSync(hfile, { force: true });
 
+  const perf = require(path.join(root, 'shared/perf'));
+  bench('scoreLabel save', 50000, () => perf.scoreLabel('Save & close settings', 'save'));
+  const controls = Array.from({ length: 80 }, (_, i) =>
+    ({ label: 'Button ' + i + ' settings', x: i * 10, y: 100, at: Date.now() }));
+  bench('matchControl 80 labels', 5000, () => perf.matchControl(controls, 'settings'));
   const schedule = require(path.join(root, 'shared/schedule'));
   bench('schedule nextRun weekdays', 20000, () =>
     schedule.nextRun('weekdays 09:00', new Date(2026, 11, 25, 10, 0)));
