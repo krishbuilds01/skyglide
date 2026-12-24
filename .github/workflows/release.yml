@@ -36,69 +36,14 @@ jobs:
         run: |
           version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" scripts/Info.plist)
           tag="v$version"
-          notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac, Windows and Linux. Talk. It clicks. For $0.
+          notes="Skyglide $tag — a free, hands-free alternative to OpenAI Skydive for Mac. Talk. It clicks. For $0.
 
           **Which download?**
           - **Mac, Apple Silicon (M1–M4):** \`Skyglide-$version-macOS-Apple-Silicon.dmg\`
           - **Mac, Intel:** \`Skyglide-$version-macOS-Intel.dmg\`
-          - **Windows 64-bit:** \`Skyglide-Windows-$version-64bit.exe\`
-          - **Windows 32-bit:** \`Skyglide-Windows-$version-32bit.exe\`
-          - **Linux (any distro):** \`Skyglide-Linux-$version-x86_64.AppImage\`
-          - **Linux Debian/Ubuntu:** \`Skyglide-Linux-$version-amd64.deb\`
 
-          **Mac:** download the DMG for your chip, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\", and talk. Needs macOS 14 or later.
-
-          **Windows:** download the EXE for your Windows (64-bit or 32-bit) and run it — portable, nothing to install. SmartScreen warns because it is unsigned: More info → Run anyway. Paste your free Gemini key, hit Connect, and talk. Alt+Shift+Space toggles the panel; turn on \"Hey Skyglide\" in the panel for the wake word. Needs Windows 10/11.
-
-          **Linux:** AppImage (chmod +x, then run) or the .deb (pulls in xdotool + wmctrl). Best on an X11 session — on Wayland only XWayland apps respond to clicks yet, and there is no wake word on Linux yet: use Connect or Alt+Shift+Space to type. Local LLM hybrid (Ollama) works typed and offline.
+          **Mac:** download the DMG for your chip, drag Skyglide to Applications, then open it. The app is not notarized by Apple, so on first launch use right-click → Open, or Privacy & Security → Open Anyway. Grant Microphone, Accessibility and Screen Recording, say \"Hey Skyglide\" and talk, or press Option+Shift+Space to type or speak. Needs macOS 14 or later.
 
           You need a free Gemini API key from https://aistudio.google.com/apikey (use a project with no billing attached)."
           gh release create "$tag" dist/*.dmg --title "Skyglide $tag" --notes "$notes" || gh release upload "$tag" dist/*.dmg --clobber
 
-  windows:
-    needs: dmg
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - name: Build Windows exes (64-bit and 32-bit)
-        working-directory: windows
-        shell: bash
-        run: |
-          npm install
-          npm version $(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g') --no-git-tag-version --allow-same-version
-          npx electron-builder --win portable --x64 --ia32
-          version=$(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
-          rm -f "dist/Skyglide-Windows-$version.exe"
-          mv "dist/Skyglide-Windows-$version-x64.exe" "dist/Skyglide-Windows-$version-64bit.exe"
-          mv "dist/Skyglide-Windows-$version-ia32.exe" "dist/Skyglide-Windows-$version-32bit.exe"
-          ls -la dist/
-      - name: Attach exes to release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(grep -o '<string>[0-9.]*</string>' scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
-          ls -la windows/dist/ && gh release upload "v$version" windows/dist/*.exe --clobber
-
-  linux:
-    needs: dmg
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - name: Build Linux AppImage and deb
-        working-directory: linux
-        run: |
-          npm install
-          npm version $(grep -o '<string>[0-9.]*</string>' ../scripts/Info.plist | head -1 | sed 's/<[^>]*>//g') --no-git-tag-version --allow-same-version
-          npx electron-builder --linux AppImage deb --x64
-          ls -la dist/
-      - name: Attach Linux builds to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(grep -o '<string>[0-9.]*</string>' scripts/Info.plist | head -1 | sed 's/<[^>]*>//g')
-          ls -la linux/dist/ && gh release upload "v$version" linux/dist/*.AppImage linux/dist/*.deb --clobber

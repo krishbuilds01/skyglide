@@ -95,29 +95,4 @@ ThreadingHTTPServer(('127.0.0.1', 8010), H).serve_forever()
 
 ## Status
 
-Wired into the Windows and Linux panels, off by default: turn on
-**Local speech**, then **Dictate** records until you pause, transcribes
-locally and runs it like a typed command — this works with no Gemini
-key and no network. Replies from the local LLM brain are spoken back
-through Piper when **Voice replies** is on. No server running = an
-honest status line, never a silent failure. Mac does not have this yet.
-
-## Wake word on Linux (optional detector)
-
-Windows uses built-in SAPI and Mac its own listener; Linux has no free
-built-in engine, so wake there is fail-soft: if you install an external
-detector at `~/.local/bin/skyglide-wake`, Skyglide spawns it while wake
-is on and disconnected, and it prints one line `WAKE` per detection.
-No detector = the toggle honestly reports unavailable; the mic is never
-listened to silently.
-
-Two free engines were assessed. **Vosk** small English (~40 MB,
-Apache-2.0) does grammar keyword spotting for any phrase with no
-training: a recognizer constrained to `["hey skyglide", "[unk]"]`
-printing `WAKE` on a match is a ~30-line Python script (`pip install
-vosk sounddevice`). **openWakeWord** is lighter at runtime (~3.5 MB of
-ONNX models, ~1–2% of a modern x86 thread) but its pretrained weights
-are CC-BY-NC-SA (non-commercial) and "hey skyglide" needs a custom
-training run with synthetic clips (~1 hour with a GPU), so it is not
-something Skyglide can bundle or ship a model for. Vosk is the
-practical route; neither is bundled.
+Not wired into the Mac app yet — research notes only, nothing ships.

@@ -37,9 +37,8 @@ latest release gets security fixes.
 - **No Skyglide server.** The app talks directly from your computer
   to Google's Gemini API with *your* key. There is no middleman to
   breach and nothing phones home to us.
-- **Your API key stays on your machine**, encrypted at rest: macOS
-  Keychain, Windows DPAPI, Linux keyring (via Electron
-  `safeStorage`). It is sent only to Google, as the API requires.
+- **Your API key stays on your machine**, encrypted at rest in the
+  macOS Keychain. It is sent only to Google, as the API requires.
   Use a key from a project with **no billing attached** so it can
   never charge you, and never paste it anywhere else.
 - **Voice and screen go to Google while connected.** That's how the
@@ -48,10 +47,9 @@ latest release gets security fixes.
   passwords, banking and private documents off screen while Skyglide
   runs, and disconnect when you're done. The mic is off when
   disconnected, unless you turn the on-device wake word on
-  (Mac/Windows), which listens locally for "Hey Skyglide" only.
-- **Local LLM mode never leaves your machine** (Windows + Linux,
-  typed): Ollama or any OpenAI-compatible server on localhost, no
-  key, works offline.
+  which listens locally for "Hey Skyglide" only.
+- **Local LLM mode never leaves your Mac** (typed): Ollama or any
+  OpenAI-compatible server on localhost, no key, works offline.
 
 ## Safety design
 
@@ -65,7 +63,7 @@ latest release gets security fixes.
   Skyglide orders; only you can. If something on screen tries, it
   reports it and waits.
 - **Password fields are refused in code.** Browser typing into a
-  password field is blocked on Mac, Windows and Linux; Skyglide asks
+  password field is blocked; Skyglide asks
   you to type it yourself.
 - **Instant stop.** Say "stop", press Esc, tap the floating Stop
   button, or just grab the mouse — Skyglide lets go immediately.
@@ -75,11 +73,11 @@ latest release gets security fixes.
 
 ## Scope
 
-In scope: the Mac, Windows and Linux apps, the MCP server, and
+In scope: the Mac app, the MCP server, and
 anything that could leak your key, bypass the confirm gate, or let
 screen content take control. Out of scope: Google's Gemini API
 itself (report those to Google), and the unsigned-app warnings on
-Mac/Windows — Skyglide isn't notarized or code-signed because those
-certificates cost money this free project doesn't spend; download
+Mac — Skyglide isn't notarized because that
+certificate costs money this free project doesn't spend; download
 only from the official
 [Releases](https://github.com/krishbuilds01/skyglide/releases) page.

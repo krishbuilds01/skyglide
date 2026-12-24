@@ -1,8 +1,8 @@
 # Anonymous usage counter (opt-in)
 
 Skyglide can count how many devices use it, but only for people who turn on
-**Share anonymous usage stats** in the panel. It is off by default on Mac,
-Windows and Linux, and the app sends nothing at all until an endpoint URL is
+**Share anonymous usage stats** in the panel. It is off by default, and
+the app sends nothing at all until an endpoint URL is
 configured in the code (see below) — so this stays inert until the Worker
 here is deployed.
 
@@ -13,8 +13,8 @@ Once a day, one POST with exactly these fields and nothing else:
 ```json
 {
   "install_id": "random UUID, created when the toggle is turned on",
-  "platform": "macos | windows | linux",
-  "arch": "arm64 | x64 | ia32",
+  "platform": "macos",
+  "arch": "arm64 | x64",
   "app_version": "1.7.1",
   "os_version": "kernel / build / macOS version"
 }
@@ -31,7 +31,7 @@ device counts once per day and cannot be recognised afterwards. What is
 kept long-term is only aggregate counts:
 
 ```
-count:2026-12-24:linux:x64:1.7.1:6.8.0:IN  ->  42
+count:2026-12-24:macos:arm64:1.7.1:15.2:IN  ->  42
 ```
 
 ## Endpoint contract
@@ -54,8 +54,8 @@ npx wrangler secret put COUNTER_SALT       # another long random string
 npx wrangler deploy
 ```
 
-Then point the app at it: set `COUNTER_URL` in `shared/counter.js` and
-`Counter.endpoint` in `Sources/Skyglide/Counter.swift` to
+Then point the app at it: set `Counter.endpoint` in
+`Sources/Skyglide/Counter.swift` to
 `https://<worker-name>.<your-subdomain>.workers.dev/ping`, and ship a
 release. For a quick test without a release, launch with
 `SKYGLIDE_COUNTER_URL=https://.../ping` in the environment.

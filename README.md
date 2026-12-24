@@ -2,7 +2,7 @@
 
 <img src="docs/readme-header.png" width="100%" alt="Skyglide">
 
-**Free, open-source voice control for your computer. Talk and Skyglide clicks, types and opens apps on Mac, Windows and Linux. Powered by Gemini Live free tier. A free alternative to OpenAI Skydive.**
+**Free, open-source voice control for your computer. Talk and Skyglide clicks, types and opens apps on your Mac. Powered by Gemini Live free tier. A free alternative to OpenAI Skydive.**
 
 Say **"Hey Skyglide"** and tell your computer what to do. It clicks, types,
 scrolls, drags, opens apps, browses the web, writes on your screen and
@@ -11,7 +11,7 @@ teaches you — while you never touch the mouse.
 No subscription. No credit card. No weekly hour limit. Just a free Gemini
 API key.
 
-<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="28" alt="macOS 14+"></a> <a href="#download"><img src="https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&style=flat-square" height="28" alt="Windows 10/11"></a> <a href="#download"><img src="https://img.shields.io/badge/Linux-AppImage%20%2B%20deb-FCC624?logo=linux&logoColor=black&style=flat-square" height="28" alt="Linux"></a> <a href="#faq"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="28" alt="Gemini Live free tier"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="28" alt="License: MIT"></a> <a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="28" alt="Repo visits"></a> <a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="28" alt="Downloads"></a>
+<a href="#download"><img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&style=flat-square" height="28" alt="macOS 14+"></a> <a href="#faq"><img src="https://img.shields.io/badge/Gemini_Live-free_tier-4285F4?logo=googlegemini&logoColor=white&style=flat-square" height="28" alt="Gemini Live free tier"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" height="28" alt="License: MIT"></a> <a href="https://github.com/krishbuilds01/skyglide"><img src="https://hits.sh/github.com/krishbuilds01/skyglide.svg?style=flat-square&label=visits&color=0a3fd6&labelColor=04165c" height="28" alt="Repo visits"></a> <a href="https://github.com/krishbuilds01/skyglide/releases"><img src="https://img.shields.io/github/downloads/krishbuilds01/skyglide/total?label=downloads&color=0a3fd6&labelColor=04165c&style=flat-square" height="28" alt="Downloads"></a>
 
 
 
@@ -28,19 +28,18 @@ https://github.com/user-attachments/assets/9266c27d-2ab9-484c-92af-d806f9ce5720
 ## Why Skyglide?
 
 Skydive is locked behind ChatGPT Pro with limited hours. Skyglide is the
-same idea — a voice agent that drives your real computer — **free**, on
-more hardware, with more features.
+same idea — a voice agent that drives your real Mac — **free**, with
+more features.
 
 - **Actually $0** — Gemini Live free tier, no card, no model bill
 - **True hands-free** — "Hey Skyglide" wake word, mic off when disconnected
-- **Every computer** — Mac Apple Silicon + Intel, Windows 64/32-bit, Linux
+- **Every Mac** — Apple Silicon + Intel, macOS 14+
 - **Canvas + guide mode** — writes on screen, teaches without clicking
 - **Hard safety gate** — send/pay/delete waits for your Approve tap
 
 **Skydive wins the speed. Skyglide wins the features.** Skydive streams
-live video, so it reacts faster. Skyglide does more, on more computers,
-for $0: wake word, Intel Mac, 32-bit Windows, Linux, local LLM, tiling,
-routines, and a hard approve gate.
+live video, so it reacts faster. Skyglide does more for $0: wake word,
+Intel Mac, local LLM, tiling, routines, and a hard approve gate.
 
 ## Features
 
@@ -48,8 +47,8 @@ routines, and a hard approve gate.
 - Click, type, scroll, drag, open apps, browser, tiling, volume, screenshot file
 - Routines remembered by meaning, scheduled routines, history + undo
 - Speed modes Balanced / Fast, Esc / Stop button / grab mouse to stop
-- Local LLM typed mode (Ollama, offline) on Mac, Windows + Linux
-- Optional local OmniParser grounding, local speech, MCP server
+- Local LLM typed mode (Ollama, offline) on your Mac
+- Optional local OmniParser grounding, MCP server
 
 ## Download
 
@@ -59,23 +58,24 @@ routines, and a hard approve gate.
 |---|---|
 | Mac Apple Silicon | `Skyglide-<version>-macOS-Apple-Silicon.dmg` |
 | Mac Intel | `Skyglide-<version>-macOS-Intel.dmg` |
-| Windows 64-bit | `Skyglide-Windows-<version>-64bit.exe` |
-| Windows 32-bit | `Skyglide-Windows-<version>-32bit.exe` |
-| Linux | `Skyglide-Linux-<version>-x86_64.AppImage` / `-amd64.deb` |
 
-**Mac:** drag to Applications, right-click → **Open** first time, grant
+Drag to Applications, right-click → **Open** first time, grant
 Mic + Accessibility + Screen Recording, paste free key.
-**Windows:** portable EXE, SmartScreen → **More info → Run anyway**.
-**Linux:** AppImage (`chmod +x`) or deb; needs `xdotool`/`wmctrl`, best
-on X11 (Wayland native windows limited), no wake word yet.
 
 **Free key (1 min):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 — use a project with **no billing attached**. Key stays on your machine,
-encrypted (Keychain / DPAPI / keyring).
+encrypted in your Mac Keychain.
 
 **Local LLM:** panel Brain → Local LLM / Hybrid, Ollama at
 `http://127.0.0.1:11434`, vision model like `qwen2.5vl`. Offline, no key,
 slower than Gemini — honest trade.
+
+## Type or speak
+
+Press **Option+Shift+Space** anywhere on your Mac — type a command, or
+just talk. The mic is on, so speaking works too.
+
+<img src="docs/type-or-speak.png" width="100%" alt="Type or speak: Option+Shift+Space command bar">
 
 ## Say this
 
@@ -95,7 +95,7 @@ word on. Local LLM mode never leaves your machine.
 ## FAQ
 
 **Really free?** Yes, free tier + no-billing project. Google limits apply.
-**Mac/Windows warnings?** Not notarized/signed — Open Anyway / Run anyway.
+**Mac warning?** Not notarized — right-click → Open, or Open Anyway.
 **Offline?** Typed local-LLM mode yes; voice needs internet.
 **OpenAI's Skydive?** No — independent, not affiliated with OpenAI/Google.
 
@@ -112,4 +112,4 @@ extended. MIT licensed.
 
 **⭐ Star the repo if Skyglide saves you $100/month.**
 
-<sub>Free Skydive alternative · voice computer control · Mac, Windows, Linux · Gemini Live free tier · open source MIT</sub>
+<sub>Free Skydive alternative · voice computer control for Mac · Gemini Live free tier · open source MIT</sub>

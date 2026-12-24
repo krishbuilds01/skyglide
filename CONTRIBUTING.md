@@ -1,8 +1,7 @@
 # Contributing to Skyglide
 
-Thanks for helping make the free one better. Skyglide is three apps
-sharing one brain: native Swift on Mac, Electron on Windows and Linux,
-plus shared JS in `shared/` and an MCP server in `mcp/`.
+Thanks for helping make the free one better. Skyglide is a native
+Swift Mac app, plus shared JS in `shared/` and an MCP server in `mcp/`.
 
 ## House rules (read first)
 
@@ -45,37 +44,12 @@ permission, plus your own free Gemini key from
 [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 (use a project with no billing attached).
 
-### Windows (Node 20+)
-
-```sh
-cd windows
-npm install
-npm start                # run the app
-npm run dist             # portable EXEs, 64-bit + 32-bit
-```
-
-### Linux (Node 20+, X11 recommended)
-
-```sh
-sudo apt install xdotool wmctrl   # mouse/keyboard control + tiling
-cd linux
-npm install
-npm start                # run the app
-npm run dist             # AppImage + deb
-```
-
-On Wayland, `xdotool` only drives XWayland apps, so native Wayland
-windows won't respond to clicks yet. Say so plainly in PRs rather
-than working around it silently.
-
 ## Tests and bench
 
 Run what you touched; CI runs all of it on every push to `main`.
 
 ```sh
 swift test                          # Mac
-cd windows && npm test              # Windows (ps.test.js is Windows-only)
-cd linux && npm test                # Linux unit tests + selftest
 node --test mcp/server.test.js      # MCP server
 node --test shared/*.test.js        # shared logic
 node bench/bench.js                 # timed suite: compare before/after
@@ -90,7 +64,7 @@ the panel on screen — not just a green test.
 ## Commits and PRs
 
 - Short, human commit messages, like a person writes: `fix esc stop`,
-  `add linux tiling`. No long AI-style summaries.
+  `add tiling`. No long AI-style summaries.
 - Commit under your own name and email. Maintainer commits go out as
   `krishbuilds01`; never commit as someone else.
 - One PR, one thing. Small and simple beats big and clever.
@@ -104,12 +78,10 @@ the panel on screen — not just a green test.
 
 - Releases are for big, advertise-worthy improvements — small fixes
   accumulate on `main` and ship together. Don't tag per tweak.
-- A release ships **all** of: Mac Apple Silicon DMG, Mac Intel DMG,
-  Windows 64-bit EXE, Windows 32-bit EXE, Linux AppImage, Linux deb.
+- A release ships **both** Mac DMGs: Apple Silicon and Intel.
   Release notes name every file.
-- Bump the version in `windows/package.json` and `linux/package.json`
-  together, then tag `v<version>` — the release workflow builds and
-  attaches everything.
+- Bump the version in `scripts/Info.plist`, then tag `v<version>` —
+  the release workflow builds and attaches both DMGs.
 - Never delete old releases; download counts and old links matter.
 - Verify the published release page itself (files present, sizes
   sane) before announcing. CI green is not the release working.
