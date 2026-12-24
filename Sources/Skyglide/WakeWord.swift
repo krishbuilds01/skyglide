@@ -169,7 +169,9 @@ final class WakeListener {
         "parnaana", "parnaani", "parchaacha", "nanadji", "saasji", "khaluji", "mausaa", "phuphaa", "jeeja", "saaliji", "bhateeja",
         "bhateeji", "nawaasa", "rishtedaar", "mehmaan", "sahebji", "madamji", "sirji", "aacharya", "maulvi", "paadri",
         // "buaaji/taaiji skyglide" is a call too.
-        "buaaji", "phuphiji", "taaiji", "taayaji", "khalaji", "naati", "naatin", "ustaadji", "maulana", "imam", "granthi", "pujari", "babaji", "saalaji", "fufiji", "maulviji", "paadriji", "aacharyaji", "buaa", "taai", "parnaati"]
+        "buaaji", "phuphiji", "taaiji", "taayaji", "khalaji", "naati", "naatin", "ustaadji", "maulana", "imam", "granthi", "pujari", "babaji", "saalaji", "fufiji", "maulviji", "paadriji", "aacharyaji", "buaa", "taai", "parnaati",
+        // "taaijii/jeeju skyglide" is a call too.
+        "taaijii", "khaliji", "mousiji", "naaniji", "bhatijaa", "bhatijii", "potaa", "potii", "jeeju", "jiju", "bahnoi", "bahenoi", "bahan", "daadii", "naanaa", "naanii", "chaachaa", "chaachii", "maamaa", "maamii", "khaalaa", "khaaluu", "phuphii", "taayii"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -196,7 +198,8 @@ final class WakeListener {
         "skygladdi", "skyglaiidi", "skyglaadi", "skygladi",
         "skygladdii", "skyglaadii", "skygladii",
         "skygladdiii", "skyglaadiii", "skygladiii",
-        "skygladdiiii", "skyglaadiiii", "skygladiiii"]
+        "skygladdiiii", "skyglaadiiii", "skygladiiii",
+        "skygladdiiiii", "skyglaadiiiii", "skygladiiiii"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -323,7 +326,8 @@ final class WakeListener {
                 "gladdi", "glaadi", "gladi",
                 "gladdii", "glaadii", "gladii",
                 "gladdiii", "glaadiii", "gladiii",
-                "gladdiiii", "glaadiiii", "gladiiii"]
+                "gladdiiii", "glaadiiii", "gladiiii",
+                "gladdiiiii", "glaadiiiii", "gladiiiii"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {

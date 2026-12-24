@@ -208,7 +208,11 @@ enum Schedules {
         "iftaar": "evening", "taraaveeh": "night",
         // Seheri/saheri/iftaari, said plainly.
         "seheri": "morning", "saheri": "morning",
-        "iftaari": "evening"]
+        "iftaari": "evening",
+        // Fajar/zuhar/asar/esha, said plainly.
+        "fajar": "morning", "zuhar": "afternoon",
+        "asar": "afternoon", "esha": "night",
+        "iftari": "evening"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -265,7 +269,12 @@ enum Schedules {
         // Somabaar/mangalabaar, said plainly.
         "somabaar", "mangalabaar", "budhabaar",
         "gurubaar", "shukrabaar", "shanibaar",
-        "rabibaar"]
+        "rabibaar",
+        // Sombaara/peerwaar, said plainly.
+        "sombaara", "mangalbaara", "budhbaara",
+        "gurubaara", "shukrabaara", "shanibaara",
+        "rabibaara", "peerwaar", "jummewaara",
+        "itwaara", "brihoshpotibar"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -308,7 +317,13 @@ enum Schedules {
         "somabaar": 2, "mangalabaar": 3,
         "budhabaar": 4, "gurubaar": 5,
         "shukrabaar": 6, "shanibaar": 7,
-        "rabibaar": 1]
+        "rabibaar": 1,
+        "sombaara": 2, "mangalbaara": 3,
+        "budhbaara": 4, "gurubaara": 5,
+        "shukrabaara": 6, "shanibaara": 7,
+        "rabibaara": 1, "peerwaar": 2,
+        "jummewaara": 6, "itwaara": 1,
+        "brihoshpotibar": 5]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
@@ -335,7 +350,10 @@ enum Schedules {
         "janvariii": 1, "farvariii": 2,
         "maarchi": 3, "agasta": 8,
         "maarach": 3, "sitambara": 9,
-        "aktobara": 10]
+        "aktobara": 10,
+        "januyari": 1, "faruwari": 2,
+        "maarachh": 3, "aprila": 4, "junii": 6,
+        "navambara": 11, "disambara": 12]
     private static let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30,
                                  31, 30, 31]
     private static let nthMap = ["first": 1, "1st": 1, "second": 2,
