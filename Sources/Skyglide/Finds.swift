@@ -30,6 +30,8 @@ enum Endpoint {
         "aur", "phir", "toh", "ke", "ko", "se", "mein", "wala", "wali",
         "lekin", "kyunki", "agar", "jab", "matlab", "bhi",
         "mera", "meri", "mere", "ek", "koi", "kuch", "usko", "isko",
+        "is", "are", "was", "were", "will", "would", "can", "could",
+        "should", "shall", "may", "might", "has", "have", "had",
         "usse", "isse", "unko", "inke", "unke",
     ]
     private static let completeEndings: Set<Substring> = [
@@ -38,7 +40,8 @@ enum Endpoint {
         "karo", "kholo", "chalao", "badhao", "jao", "do",
         "lagao", "dabao", "banao", "dikhao",
         "sunao", "rakho", "abhi", "jaldi", "turant", "yaar", "bhai",
-        "pleasee", "plz", "pls",
+        "pleasee", "plz", "pls", "hai", "hoga", "chahiye", "bas",
+        "theek", "thik", "gaya", "gayi", "khatam",
     ]
 
     /// 0 = clearly mid-sentence, 1 = clearly finished.
@@ -229,7 +232,11 @@ enum Tiers {
         let label = Instant.clean(label)
         if dangerousLabels.contains(label) { return true }
         // Substring words, no String copy per word per click.
-        let words = label.split(separator: " ")
+        // "pay-now" / "send!" / "(delete)" are the dangerous word
+        // with punctuation stuck to it, not a different word.
+        let words = label.split(whereSeparator: {
+            !$0.isLetter && !$0.isNumber
+        })
         if words.contains(where: dangerousWords.contains) { return true }
         guard words.count > 1 else { return false }
         if zip(words, words.dropFirst())
@@ -312,8 +319,9 @@ enum Tiers {
             // Enter in a chat/mail box sends; Enter in a search box
             // just searches. Only the former needs the gate.
             let enters = call.args["press_enter"] as? Bool == true
-                || ["true", "yes", "1"].contains(
+                || ["true", "yes", "1", "on", "y"].contains(
                     (call.args["press_enter"] as? String)?
+                        .trimmingCharacters(in: .whitespaces)
                         .lowercased() ?? "")
             return enters && Self.isMessagingApp(frontApp)
                 ? .confirm : .reversible
@@ -324,8 +332,15 @@ enum Tiers {
                     ?? (call.args["key"] as? String) ?? "")
                 .replacingOccurrences(of: " ", with: "")
                 .replacingOccurrences(of: "command", with: "cmd")
+                .replacingOccurrences(of: "meta", with: "cmd")
+                .replacingOccurrences(of: "super", with: "cmd")
+                .replacingOccurrences(of: "\u{2318}", with: "cmd")
                 .replacingOccurrences(of: "return", with: "enter")
-            if keys == "cmd+enter" || keys == "ctrl+enter" {
+            // "enter+cmd" and "cmd+shift+enter" send too; the exact
+            // two-string match let both past the gate.
+            let parts = Set(keys.split(separator: "+").map(String.init))
+            if parts.contains("enter"),
+               parts.contains("cmd") || parts.contains("ctrl") {
                 return .confirm
             }
             // Plain Enter in a chat/mail box sends, same as type+enter.
@@ -347,7 +362,10 @@ enum ToolResult {
         "not found", "ambiguous", "no field", "partial:", "no fresh",
         "nothing matching", "no routine named", "cannot read", "overlay gone",
         "couldn't", "could not", "no such", "permission denied",
-        "timed out", "timeout", "unavailable", "blocked:"]
+        "timed out", "timeout", "unavailable", "blocked:",
+        // Returned (not thrown) failures the batch ran past:
+        "clipboard has no", "nothing to undo", "nothing undoable",
+        "cannot ", "unable to", "no app called"]
 
     static func failed(_ raw: String) -> Bool {
         // Head only: this runs on every tool result, and trimming +
@@ -365,12 +383,15 @@ enum ToolResult {
             if lowered == "cancelled" || lowered == "canceled" { return true }
         }
         let head = result.prefix(32)
-        // Already-lowercase heads (the norm) skip the lowercased copy.
+        // "Mark 3 is stale or unknown…" is a failed click.
+        let loweredHead = head.lowercased()
+        if loweredHead.hasPrefix("mark "),
+           loweredHead.contains("stale") { return true }
+        // Already-lowercase heads (the norm) check the head itself.
         if !head.utf8.contains(where: { $0 >= 65 && $0 <= 90 }) {
             return failurePrefixes.contains(where: head.hasPrefix)
         }
-        let lowered = head.lowercased()
-        return failurePrefixes.contains(where: lowered.hasPrefix)
+        return failurePrefixes.contains(where: loweredHead.hasPrefix)
     }
 }
 

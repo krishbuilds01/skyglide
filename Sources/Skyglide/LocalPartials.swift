@@ -27,6 +27,9 @@ final class LocalPartials {
     private var seconds = 0.0
     private var carry: UInt8?
     private var disabled = false
+    /// Which utterance a callback belongs to: an old task answering
+    /// late nilled the new attempt and could disable the ear.
+    private var attemptID = 0
     private let log = Logger(subsystem: "com.krishbuilds01.skyglide", category: "local partials")
     private static let format = AVAudioFormat(commonFormat: .pcmFormatInt16,
                                               sampleRate: 16000, channels: 1,
@@ -63,6 +66,7 @@ final class LocalPartials {
     }
 
     func stop() {
+        attemptID += 1 // late callbacks are stale now
         task?.cancel()
         task = nil
         request = nil
@@ -76,6 +80,10 @@ final class LocalPartials {
     private func begin() {
         gate.tailSeconds = 1.0 // until this utterance's first partial
         guard let recognizer else { return }
+        attemptID += 1
+        let id = attemptID
+        carry = nil // a held byte from the last utterance misaligns this one
+        task?.cancel() // a finished task still owed an answer; new speech wins
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
@@ -92,7 +100,7 @@ final class LocalPartials {
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal == true
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, id == self.attemptID else { return }
                 if let error {
                     // 1110: sound but no speech. Anything else: this ear
                     // is broken for the call; the server ear still works.
@@ -145,8 +153,13 @@ final class LocalPartials {
 
     private func finish() {
         request?.endAudio()
-        // The final result clears task/request; a late partial after the
-        // user stopped can still fire a reversible command they said.
+        // Detach the ended request: the next utterance appended its
+        // audio to it and the recognizer errored the ear off. The
+        // task stays, so a late final can still fire what was said;
+        // begin() bumps attemptID, so its callback then goes stale.
+        request = nil
+        carry = nil
+        seconds = 0
     }
 
     private func restart() {

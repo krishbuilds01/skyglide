@@ -69,6 +69,8 @@ struct LiveFailure: Error {
         if has(["response modalit"]) { return .modalityRefused }
         if has(["rate limit", "too many requests", "per minute",
                 "requests per"]) { return .rateLimited }
+        // Bare 401 retry-looped forever; only the user can fix it.
+        if codes.contains("401") { return .invalidKey }
         if codes.contains("429") || has(["quota", "resource exhausted", "resource_exhausted",
                 "billing", "credits", "prepayment", "free tier",
                 "free-tier", "free_tier", "freetier", "paid tier",
@@ -319,8 +321,8 @@ final class LiveClient: NSObject {
                 // Raw PCM only: an image part, or a WAV header, would
                 // otherwise play as noise. Missing mime no longer passes.
                 if let inline = part["inlineData"] as? [String: Any],
-                   let mime = inline["mimeType"] as? String,
-                   mime.hasPrefix("audio/pcm") || mime.hasPrefix("audio/L16"),
+                   let mime = (inline["mimeType"] as? String)?.lowercased(),
+                   mime.hasPrefix("audio/pcm") || mime.hasPrefix("audio/l16"),
                    let base64 = inline["data"] as? String,
                    // ~60 s of 24 kHz PCM; bigger was decoded whole
                    // only for AudioIO.play to refuse it.
@@ -348,7 +350,16 @@ final class LiveClient: NSObject {
                       seen.insert(id).inserted,
                       let name = call["name"] as? String,
                       !name.isEmpty, name.count <= 64 else { return nil }
-                return ToolCall(id: id, name: name, args: call["args"] as? [String: Any] ?? [:])
+                // Args as a JSON string ran the tool with empty
+                // args (a click at 0,0); parse them like LocalBrain.
+                var args = call["args"] as? [String: Any] ?? [:]
+                if args.isEmpty, let raw = call["args"] as? String,
+                   raw.count <= 20000,
+                   let parsed = try? JSONSerialization.jsonObject(
+                    with: Data(raw.utf8)) as? [String: Any] {
+                    args = parsed
+                }
+                return ToolCall(id: id, name: name, args: args)
             }
             // An empty batch still flipped taskRunning and queued a no-op.
             if !parsed.isEmpty { events.append(.toolCalls(parsed)) }
@@ -375,9 +386,13 @@ final class LiveClient: NSObject {
 
     /// Returns a problem to show the user, or nil when the key looks usable.
     static func checkKey(_ key: String) async -> String? {
+        // Interior whitespace/newlines break the header downstream.
+        let clean = key.filter { !$0.isWhitespace }
+        guard !clean.isEmpty, clean.count <= 200 else {
+            return "Paste your Gemini API key first."
+        }
         var request = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model)")!)
-        request.setValue(key.trimmingCharacters(in: .whitespacesAndNewlines),
-                         forHTTPHeaderField: "x-goog-api-key")
+        request.setValue(clean, forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 10
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }

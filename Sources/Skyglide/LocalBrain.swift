@@ -17,8 +17,10 @@ enum LocalBrain {
     static func isOllama(_ base: String) -> Bool {
         // Port/path parsed for real: "contains 11434" matched any URL
         // containing those digits anywhere.
-        guard let url = URL(string: base) else { return base.hasSuffix("/api") }
-        return url.port == 11434 || url.path.hasSuffix("/api")
+        guard let url = URL(string: base) else {
+            return base.lowercased().hasSuffix("/api")
+        }
+        return url.port == 11434 || url.path.lowercased().hasSuffix("/api")
     }
 
     /// One normalised root + flavour: trailing slashes and a pasted
@@ -41,8 +43,10 @@ enum LocalBrain {
         }
         url = stripSlashes(url)
         let ollama = isOllama(url)
-        if url.hasSuffix("/api") { url = String(url.dropLast(4)) }
-        else if url.hasSuffix("/v1") { url = String(url.dropLast(3)) }
+        // Pasted "/API" or "/V1" doubled up like the lowercase forms.
+        let lowered = url.lowercased()
+        if lowered.hasSuffix("/api") { url = String(url.dropLast(4)) }
+        else if lowered.hasSuffix("/v1") { url = String(url.dropLast(3)) }
         return (stripSlashes(url), ollama)
     }
 
@@ -86,29 +90,46 @@ enum LocalBrain {
         // Cap the batch: a looping model returning 500 tools would run them all.
         // Small models also write "click named", args as a JSON string,
         // done:"True"/1 and say:123 — normalise instead of dropping.
-        let tools = Array((object["tools"] as? [[String: Any]] ?? [])
+        // One tool as a bare object, not a list, is a common small-
+        // model shape; prefix before compactMap so a 5000-tool reply
+        // is not normalised whole to keep 20.
+        let rawTools = (object["tools"] as? [[String: Any]])
+            ?? (object["tools"] as? [String: Any]).map { [$0] } ?? []
+        let tools = Array(rawTools.prefix(64)
             .compactMap { tool -> ToolCall? in
-            let name = String((tool["name"] as? String ?? "").prefix(64))
+            let rawName = (tool["name"] as? String)
+                ?? (tool["tool"] as? String)
+                ?? (tool["function"] as? String) ?? ""
+            let name = String(rawName.prefix(64))
                 .trimmingCharacters(in: .whitespaces).lowercased()
                 .replacingOccurrences(of: " ", with: "_")
                 .replacingOccurrences(of: "-", with: "_")
             guard !name.isEmpty else { return nil }
-            var args = tool["args"] as? [String: Any] ?? [:]
-            if args.isEmpty, let raw = tool["args"] as? String,
+            // OpenAI-shaped replies say arguments/parameters/input;
+            // dropping them ran the tool with empty args.
+            let rawArgs = tool["args"] ?? tool["arguments"]
+                ?? tool["parameters"] ?? tool["input"]
+            var args = rawArgs as? [String: Any] ?? [:]
+            if args.isEmpty, let raw = rawArgs as? String,
                raw.count <= 20000,
                let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
                 args = parsed
             }
             return ToolCall(id: UUID().uuidString, name: name, args: args)
         }.prefix(20))
+        // say:true bridged to NSNumber 1 and captioned "1".
+        let sayNumber: NSNumber? = (object["say"] as? NSNumber).flatMap {
+            CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0
+        }
         let sayRaw = (object["say"] as? String)
-            ?? (object["say"] as? NSNumber).map { "\($0)" } ?? ""
+            ?? sayNumber.map { "\($0)" } ?? ""
         let say = String(sayRaw.prefix(2000))
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let doneText = (object["done"] as? String)?.lowercased()
+        let doneText = (object["done"] as? String)?
+            .trimmingCharacters(in: .whitespaces).lowercased()
         return Reply(say: String(say.prefix(1000)), tools: tools,
                      done: (object["done"] as? Bool ?? false)
-                        || doneText == "true" || doneText == "yes"
+                        || ["true", "yes", "1", "done"].contains(doneText ?? "")
                         || (object["done"] as? NSNumber)?.intValue == 1)
     }
 
@@ -127,6 +148,22 @@ enum LocalBrain {
         """
         cachedPrompt = built
         return built
+    }
+
+    /// Reply content as text: OpenAI-compatible servers also send
+    /// it as an array of parts, which read as empty and looped.
+    static func contentText(_ value: Any?) -> String {
+        if let text = value as? String { return text }
+        if let parts = value as? [[String: Any]] {
+            return parts.prefix(16).compactMap {
+                ($0["text"] as? String) ?? ($0["content"] as? String)
+            }.joined()
+        }
+        if let part = value as? [String: Any] {
+            return (part["text"] as? String)
+                ?? (part["content"] as? String) ?? ""
+        }
+        return ""
     }
 
     /// One chat round. `messages` are role/content pairs; the screenshot
@@ -173,17 +210,21 @@ enum LocalBrain {
         }
         let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         if ollama {
-            return (object?["message"] as? [String: Any])?["content"] as? String ?? ""
+            return contentText(
+                (object?["message"] as? [String: Any])?["content"])
         }
         let choices = object?["choices"] as? [[String: Any]]
-        return (choices?.first?["message"] as? [String: Any])?["content"] as? String ?? ""
+        return contentText(
+            (choices?.first?["message"] as? [String: Any])?["content"])
     }
 
     /// "qwen2.5vl:latest" installed satisfies want "qwen2.5vl", and
     /// want with a tag satisfies the untagged name; case differs too.
     static func modelMatches(_ installed: String, want: String) -> Bool {
-        let a = String(installed.prefix(200)).lowercased()
-        let b = String(want.prefix(200)).lowercased()
+        let a = String(installed.prefix(200))
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        let b = String(want.prefix(200))
+            .trimmingCharacters(in: .whitespaces).lowercased()
         guard !a.isEmpty, !b.isEmpty else { return false }
         return a == b || a.hasPrefix(b + ":") || b.hasPrefix(a + ":")
     }

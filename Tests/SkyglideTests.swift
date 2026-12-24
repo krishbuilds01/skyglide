@@ -338,6 +338,14 @@ import Testing
         #expect(LiveFailure.classify("API key not valid. Please pass a valid API key.") == .invalidKey)
         #expect(LiveFailure.classify("You exceeded your current quota") == .billing)
         #expect(LiveFailure.classify("") == .unknown)
+        #expect(LiveFailure.classify("401 Unauthorized") == .invalidKey)
+        // Args as a JSON string are parsed, not dropped to empty.
+        let events = LiveClient.parse(["toolCall": ["functionCalls": [
+            ["id": "9", "name": "click", "args": "{\"x\":7,\"y\":8}"]]]])
+        guard case .toolCalls(let calls) = events.first else {
+            Issue.record("no tool call"); return
+        }
+        #expect(calls[0].args["x"] as? Int == 7)
     }
 }
 
@@ -530,7 +538,7 @@ import Testing
 
 @Suite struct WakeWordTests {
     @Test func wakesOnlyWhenCalled() {
-        for call in ["Hey Skyglide", "hey skyglide YouTube kholo", "Skyglide open Safari", "so anyway hey Skyglide what is this", "Arre Skyglide suno", "Hey Skyglyde", "hey sky glide open YouTube"] {
+        for call in ["Hey Skyglide", "hey skyglide YouTube kholo", "Skyglide open Safari", "so anyway hey Skyglide what is this", "Arre Skyglide suno", "Hey Skyglyde", "hey sky glide open YouTube", "hey sky glides open YouTube", "namaste Skyglide gaana chalao", "um Skyglide scroll down", "heyy Skyglide"] {
             #expect(WakeListener.wordsAfterCall(in: call) != nil, "\(call)")
         }
         for other in ["Hey you know what let us order food", "Are June mein chalte hain", "I read about Skyglide", "play some music", "hey", "", "The Skyglide app is open", "Hi John", "Do you know", "Hey Sky", "Hey Skylar kal milte hain"] {
@@ -808,6 +816,20 @@ import Testing
         // Tool entries without a name are dropped, not crashed on.
         #expect(LocalBrain.parse(#"{"tools":[{"args":{}},{"name":"wait","args":{"seconds":1}}]}"#)?.tools.count == 1)
         #expect(LocalBrain.parse(#"{"tools":[{"name":" Click ","args":{}}]}"#)?.tools.first?.name == "click")
+        // Bare-object tools, OpenAI arg keys, stringly done.
+        let bare = LocalBrain.parse(
+            #"{"tools":{"tool":"click","arguments":{"x":5,"y":6}},"done":" true "}"#)
+        #expect(bare?.tools.first?.name == "click")
+        #expect(bare?.tools.first?.args["x"] as? Int == 5)
+        #expect(bare?.done == true)
+        #expect(LocalBrain.parse(#"{"say":true,"done":"1"}"#)?.say == "")
+        #expect(LocalBrain.parse(#"{"say":true,"done":"1"}"#)?.done == true)
+        #expect(LocalBrain.contentText([["text": "a"], ["content": "b"]]) == "ab")
+        #expect(LocalBrain.contentText("plain") == "plain")
+        #expect(LocalBrain.normalized("http://127.0.0.1:9999/API").root
+            == "http://127.0.0.1:9999")
+        #expect(LocalBrain.normalized("http://127.0.0.1:1234/V1").ollama == false)
+        #expect(LocalBrain.modelMatches(" qwen2.5vl:latest ", want: "qwen2.5vl"))
     }
 
     @Test func ollamaDetection() {
@@ -1149,6 +1171,18 @@ import Testing
         #expect(Tiers.classify(call("press_key", ["key": "enter"]), frontApp: "WhatsApp") == .confirm)
         #expect(Tiers.classify(call("press_key", ["key": "enter"]), frontApp: "Chrome") == .reversible)
         #expect(Endpoint.tail(for: "scroll down") == 0.45)
+        // Punctuation stuck to a dangerous word still gates.
+        #expect(Tiers.classify(call("browser_click", ["label": "Pay-now"])) == .confirm)
+        #expect(Tiers.classify(call("click_named", ["label": "Send!"])) == .confirm)
+        #expect(Tiers.classify(call("click_named", ["label": "(Delete)"])) == .confirm)
+        #expect(Tiers.classify(call("click_named", ["label": "Sender"])) == .reversible)
+        #expect(Tiers.classify(call("type", ["text": "hi", "press_enter": " on "]),
+                               frontApp: "WhatsApp") == .confirm)
+        #expect(Tiers.classify(call("hotkey", ["keys": "enter+cmd"])) == .confirm)
+        #expect(Tiers.classify(call("hotkey", ["keys": "cmd+shift+enter"])) == .confirm)
+        #expect(Tiers.classify(call("hotkey", ["keys": "meta+enter"])) == .confirm)
+        #expect(Endpoint.tail(for: "yeh ho gaya") == 0.45)
+        #expect(Endpoint.tail(for: "open chrome and") == 1.4)
         // Marked static text ranks as text, not as a control.
         let lines = (0..<40).map { "[\($0 + 1)] StaticText \"filler \($0) padding padding\"" }
             + ["[41] Button \"Send\" @900,900"]
@@ -1195,6 +1229,10 @@ import Testing
         #expect(ToolResult.failed("cancelled"))
         #expect(!ToolResult.failed("cancelled schedule \"morning\""))
         #expect(!ToolResult.failed("Clicked Send"))
+        #expect(ToolResult.failed("Mark 3 is stale or unknown in Chrome."))
+        #expect(ToolResult.failed("Clipboard has no text"))
+        #expect(ToolResult.failed("Nothing to undo yet"))
+        #expect(!ToolResult.failed("Clicked mark 3"))
     }
 
     @Test func disabledControlsAreNotTargets() {
