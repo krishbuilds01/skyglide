@@ -15,7 +15,9 @@ final class VoicePreview: ObservableObject {
     private var inFlight: [Voice: Task<Data?, Never>] = [:]
 
     private var folder: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let base = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent("Skyglide/voice-previews", isDirectory: true)
     }
 
@@ -77,7 +79,11 @@ final class VoicePreview: ObservableObject {
         let file = folder.appendingPathComponent("\(voice.rawValue).wav")
         // A truncated/corrupt cache file was trusted forever and the
         // voice simply never played. WAV magic + a real payload or refetch.
-        if let saved = try? Data(contentsOf: file), saved.count > 44,
+        // Size first: a corrupt multi-GB cache file was read whole.
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: file.path))?[.size] as? Int ?? 0
+        if size > 44, size <= 3_000_000,
+           let saved = try? Data(contentsOf: file), saved.count > 44,
            saved.prefix(4) == Data("RIFF".utf8) {
             cache[voice] = saved
             cached.insert(voice)
@@ -99,7 +105,8 @@ final class VoicePreview: ObservableObject {
             ],
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (nil, true) }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              data.count <= 4_000_000 else { return (nil, true) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { return (nil, ![400, 401, 403].contains(status)) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -110,7 +117,9 @@ final class VoicePreview: ObservableObject {
               // read as a permanent failure.
               let inline = parts.compactMap({ $0["inlineData"] as? [String: Any] }).first,
               let base64 = inline["data"] as? String,
-              let pcm = Data(base64Encoded: base64)
+              base64.count <= 3_200_000,
+              let pcm = Data(base64Encoded: base64),
+              !pcm.isEmpty, pcm.count <= 2_400_000
         else { return (nil, false) } // blocked/empty reply: same answer on retry
         let wav = wavData(pcm: pcm)
         cache[voice] = wav
@@ -127,7 +136,10 @@ final class VoicePreview: ObservableObject {
     }
 
     /// Gemini TTS returns raw 24 kHz 16-bit mono PCM; wrap it as WAV to play.
-    private func wavData(pcm: Data) -> Data {
+    private func wavData(pcm raw: Data) -> Data {
+        // Odd trailing byte is half a sample; UInt32 sizes below
+        // trapped on a giant payload.
+        let pcm = raw.count % 2 == 1 ? raw.dropLast() : raw
         var header = Data()
         func append(_ string: String) { header.append(Data(string.utf8)) }
         func append32(_ value: UInt32) { var v = value.littleEndian; header.append(Data(bytes: &v, count: 4)) }

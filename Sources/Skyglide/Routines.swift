@@ -11,6 +11,11 @@ enum Routines {
     private static var cached: (stamp: String, all: [String: String])?
     private static func load() -> [String: String] {
         let attrs = try? FileManager.default.attributesOfItem(atPath: file.path)
+        // A runaway/hand-edited file was read and parsed whole on
+        // the main actor at every lookup.
+        if let size = attrs?[.size] as? Int, size > 1_000_000 {
+            cached = ("huge-\(size)", [:]); return [:]
+        }
         let stamp = "\(attrs?[.modificationDate] as? Date ?? .distantPast)-\(attrs?[.size] as? Int ?? -1)"
         if let cached, cached.stamp == stamp { return cached.all }
         guard let data = try? Data(contentsOf: file) else {
@@ -19,7 +24,12 @@ enum Routines {
         // One corrupt value used to fail the whole cast: every routine
         // vanished, and the next save overwrote the file with just one.
         let raw = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        let all = raw.compactMapValues { $0 as? String }
+        var all: [String: String] = [:]
+        for (name, value) in raw.prefix(200) {
+            if let steps = value as? String, steps.count <= 4000 {
+                all[key(name)] = steps
+            }
+        }
         cached = (stamp, all)
         return all
     }
@@ -27,7 +37,7 @@ enum Routines {
     /// lowercased — a newline in the name forged list rows, and undo/
     /// schedule lookups with a different shape silently missed the routine.
     static func key(_ name: String) -> String {
-        String(name.split(whereSeparator: { $0.isWhitespace })
+        String(name.prefix(500).split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ").prefix(80)).lowercased()
     }
     private static func write(_ all: [String: String]) {
@@ -51,7 +61,11 @@ enum Routines {
         guard steps.count <= 4000 else {
             return "error: routine steps too long (max 4000 chars)"
         }
-        var all = load(); all[key(name)] = steps
+        var all = load()
+        if all[key(name)] == nil, all.count >= 200 {
+            return "error: too many routines (max 200)"
+        }
+        all[key(name)] = steps
         write(all)
         return "saved: \(key(name))"
     }
@@ -64,7 +78,7 @@ enum Routines {
         // Pairs split on ", name=" only: a value holding a comma
         // ("subject=Hi, there") used to truncate at the comma.
         var values: [String: String] = [:]
-        let raw = params ?? ""
+        let raw = String((params ?? "").prefix(4000))
         var pairStart = raw.startIndex
         var scan = raw.startIndex
         func takePair(_ slice: Substring) {
@@ -72,7 +86,9 @@ enum Routines {
             guard parts.count == 2 else { return }
             let name = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
             if !name.isEmpty {
-                values[name] = parts[1].trimmingCharacters(in: .whitespaces)
+                values[String(name.prefix(80))] = String(
+                    parts[1].trimmingCharacters(in: .whitespaces)
+                        .prefix(1000))
             }
         }
         while scan < raw.endIndex {
@@ -93,6 +109,7 @@ enum Routines {
         // rewritten to "{{" by the old marker trick.
         var out = ""
         var unfilled: [String] = []
+        var unfilledSeen: Set<String> = []
         var rest = Substring(steps)
         while let open = rest.range(of: "{{"),
               let close = rest.range(of: "}}", range: open.upperBound..<rest.endIndex) {
@@ -103,7 +120,11 @@ enum Routines {
                 out += value
             } else {
                 out += rest[open.lowerBound..<close.upperBound]
-                if !name.isEmpty && !unfilled.contains(name) { unfilled.append(name) }
+                // Set, not contains: many distinct placeholders
+                // made this quadratic (bench/cont15-mac.js).
+                if !name.isEmpty, unfilledSeen.insert(name).inserted {
+                    unfilled.append(name)
+                }
             }
             rest = rest[close.upperBound...]
         }
@@ -124,7 +145,7 @@ enum Routines {
         if let best = nearest(name, in: all) {
             return "Closest saved routine '\(best.key)': \(expand(best.value, params: params))"
         }
-        return "No routine named \(name). Saved: \(all.keys.sorted().joined(separator: ", "))"
+        return "No routine named \(key(name)). Saved: \(list())"
     }
 
     private static var tokenCache: [String: Set<String>] = [:]
@@ -134,7 +155,9 @@ enum Routines {
         // Token sets cached per routine: rebuilt from full steps per query.
         let queryWords = Set(query.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
         var scored: [(String, String, Double)] = all.map { key, value in
-            let cacheKey = key + "\u{1}" + value
+            // Hash, not the full steps: the cache key copied and
+            // hashed up to 4000 chars per routine per query.
+            let cacheKey = key + "\u{1}" + String(value.hashValue)
             let words = tokenCache[cacheKey] ?? {
                 let made = Set((key + " " + value).lowercased()
                     .split(whereSeparator: { !$0.isLetter }).map(String.init))
@@ -147,8 +170,10 @@ enum Routines {
         }
         // Sentence embeddings when available: meaning, not just shared words.
         // Query norm once, not per routine.
-        if let embedding = NLEmbedding.sentenceEmbedding(for: .english),
-           let queryVector = embedding.vector(for: query) {
+        if all.count <= 50,
+           let embedding = NLEmbedding.sentenceEmbedding(for: .english),
+           let queryVector = embedding.vector(
+               for: String(query.prefix(500))) {
             let queryNorm = sqrt(queryVector.map { $0 * $0 }.reduce(0, +))
             scored = scored.map { key, value, wordScore in
                 guard let vector = embedding.vector(for: key + ". " + value) else { return (key, value, wordScore) }
@@ -176,6 +201,8 @@ enum Routines {
 
     static func list() -> String {
         let all = load()
-        return all.isEmpty ? "No routines saved yet" : all.keys.sorted().joined(separator: ", ")
+        // Flattened: a hand-edited key with a newline forged rows.
+        return all.isEmpty ? "No routines saved yet"
+            : all.keys.sorted().map { key($0) }.joined(separator: ", ")
     }
 }

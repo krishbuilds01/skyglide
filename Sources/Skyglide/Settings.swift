@@ -114,8 +114,11 @@ enum Settings {
     private static func quotaState() -> (day: Double, tokens: Int) {
         let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
         if let quotaCache, quotaCache.day == today { return quotaCache }
+        // Clamped: a corrupt near-Int.max count overflowed on the
+        // next addQuotaTokens and trapped at launch.
         let tokens = defaults.double(forKey: "quotaDay") == today
-            ? defaults.integer(forKey: "quotaTokens") : 0
+            ? min(max(0, defaults.integer(forKey: "quotaTokens")),
+                  dailyTokenBudget) : 0
         quotaCache = (today, tokens)
         return (today, tokens)
     }
@@ -126,7 +129,9 @@ enum Settings {
     static func addQuotaTokens(_ tokens: Int) -> Double {
         let state = quotaState()
         // Capped: a wild token count overflowed Int and trapped.
-        let total = state.tokens + min(max(0, tokens), dailyTokenBudget)
+        let total = min(dailyTokenBudget,
+                        state.tokens + min(max(0, tokens),
+                                           dailyTokenBudget))
         quotaCache = (state.day, total)
         defaults.set(state.day, forKey: "quotaDay")
         defaults.set(total, forKey: "quotaTokens")
@@ -140,12 +145,16 @@ enum Settings {
 
     /// Local LLM server (Ollama or OpenAI-compatible) and model, typed mode.
     static var localURL: String {
-        get { defaults.string(forKey: "localURL") ?? "http://127.0.0.1:11434" }
-        set { defaults.set(newValue, forKey: "localURL") }
+        get { String((defaults.string(forKey: "localURL")
+            ?? "http://127.0.0.1:11434").prefix(500)) }
+        set { defaults.set(String(newValue.prefix(500)),
+                           forKey: "localURL") }
     }
     static var localModel: String {
-        get { defaults.string(forKey: "localModel") ?? "qwen2.5vl" }
-        set { defaults.set(newValue, forKey: "localModel") }
+        get { String((defaults.string(forKey: "localModel")
+            ?? "qwen2.5vl").prefix(200)) }
+        set { defaults.set(String(newValue.prefix(200)),
+                           forKey: "localModel") }
     }
 
     static var cursorColor: CursorColor {
@@ -168,7 +177,10 @@ enum Settings {
     /// The type-to-Skyglide shortcut. Carbon modifier mask + virtual key code + label.
     static var hotKey: (code: Int, modifiers: Int, label: String) {
         get {
-            let label = defaults.string(forKey: "hotKeyLabel") ?? "option shift space"
+            let label = String((defaults.string(forKey: "hotKeyLabel")
+                ?? "option shift space").prefix(80))
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ")
             // Clamped: a corrupt defaults value trapped UInt32(code)
             // at hot-key registration, on every launch.
             let code = min(127, max(0,
@@ -178,9 +190,12 @@ enum Settings {
             return (code, modifiers, label)
         }
         set {
-            defaults.set(newValue.code, forKey: "hotKeyCode")
-            defaults.set(newValue.modifiers, forKey: "hotKeyModifiers")
-            defaults.set(newValue.label, forKey: "hotKeyLabel")
+            defaults.set(min(127, max(0, newValue.code)),
+                         forKey: "hotKeyCode")
+            defaults.set(min(0xFFFF, max(0, newValue.modifiers)),
+                         forKey: "hotKeyModifiers")
+            defaults.set(String(newValue.label.prefix(80)),
+                         forKey: "hotKeyLabel")
             NotificationCenter.default.post(name: .hotKeyChanged, object: nil)
         }
     }
@@ -206,14 +221,18 @@ enum Settings {
               let raw = String(data: data, encoding: .utf8)
         else { return nil }
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return nil }
+        // A key with internal whitespace/newlines breaks the
+        // x-goog-api-key header (and the ?key= URL) downstream.
+        guard !key.isEmpty, key.count <= 200,
+              !key.contains(where: { $0.isWhitespace }) else { return nil }
         cachedKey = key
         return key
     }
 
     static func saveAPIKey(_ key: String) -> Bool {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return false }
+        guard !key.isEmpty, key.count <= 200,
+              !key.contains(where: { $0.isWhitespace }) else { return false }
         // Update in place, add only when absent: delete-then-add lost
         // the old key for good when the add failed.
         let update = [kSecValueData as String: Data(key.utf8)]

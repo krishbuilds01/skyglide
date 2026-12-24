@@ -46,9 +46,24 @@ enum History {
     private static func load() -> [Entry] {
         if let cached { return cached }
         let entries: [Entry]
-        if let data = try? Data(contentsOf: file),
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: file.path))?[.size] as? Int ?? 0
+        if size <= 2_000_000, let data = try? Data(contentsOf: file),
            let store = try? JSONDecoder().decode(Store.self, from: data) {
-            entries = store.entries
+            // Suffix + sanitised: a hand-edited log with a million
+            // rows or newline summaries forged the list output.
+            entries = store.entries.suffix(100).map { entry in
+                var e = entry
+                e.summary = String(e.summary.prefix(200))
+                    .split(whereSeparator: { $0.isWhitespace })
+                    .joined(separator: " ")
+                e.tool = String(e.tool.prefix(64))
+                e.at = String(e.at.prefix(40))
+                if let text = e.undoText, text.count > 200_000 {
+                    e.undoText = String(text.prefix(200_000))
+                }
+                return e
+            }
         } else { entries = [] }
         cached = entries
         return entries
@@ -89,7 +104,8 @@ enum History {
         // One line, capped (history.js parity): a label/path with newlines
         // forged extra history rows in the list the model reads back.
         func clean(_ value: String) -> String {
-            String(value.split(whereSeparator: { $0.isWhitespace })
+            // Cap before splitting (bench/cont15-mac.js).
+            String(value.prefix(500).split(whereSeparator: { $0.isWhitespace })
                 .joined(separator: " ").prefix(80))
         }
         switch name {
@@ -121,7 +137,7 @@ enum History {
         case "trash_file": return "trashed \(clean(args["path"] as? String ?? ""))"
         case "hotkey": return "pressed \(clean(args["keys"] as? String ?? ""))"
         case "press_key": return "pressed \(clean(args["key"] as? String ?? ""))"
-        default: return name.replacingOccurrences(of: "_", with: " ")
+        default: return clean(name).replacingOccurrences(of: "_", with: " ")
         }
     }
 
@@ -139,7 +155,10 @@ enum History {
                           tool: name, summary: summarize(name, args))
         switch name {
         case "set_clipboard":
-            if let clipboard { entry.undoKind = "clipboard"; entry.undoText = clipboard }
+            if let clipboard {
+                entry.undoKind = "clipboard"
+                entry.undoText = String(clipboard.prefix(200_000))
+            }
         case "save_routine":
             if let routine = args["name"] as? String {
                 entry.undoKind = "routine"
@@ -151,7 +170,7 @@ enum History {
                 // Only undoable when the replaced text was captured.
                 if let fieldText {
                     entry.undoKind = "restore_text"
-                    entry.undoText = fieldText
+                    entry.undoText = String(fieldText.prefix(200_000))
                 }
             } else if args["press_enter"] as? Bool == true {
                 // Submitted/sent: backspacing now eats whatever the

@@ -26,7 +26,8 @@ enum Update {
         request.httpMethod = "HEAD"
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
-              let tag = response.url?.lastPathComponent, tag.hasPrefix("v") else { return nil }
+              let tag = response.url?.lastPathComponent, tag.hasPrefix("v"),
+              tag.count <= 32 else { return nil }
         cachedAt = Date()
         if isNewer(tag, than: current) {
             cachedTag = tag
@@ -44,7 +45,9 @@ enum Update {
             // read as 1.8.0 before, so a prerelease never looked newer.
             let trimmed = s.hasPrefix("v") || s.hasPrefix("V") ? String(s.dropFirst()) : s
             // Empty segments kept: "v1..2" read as 1.2 before.
-            return trimmed.split(separator: ".", omittingEmptySubsequences: false).map { part in
+            return trimmed.prefix(64)
+                .split(separator: ".", omittingEmptySubsequences: false)
+                .prefix(8).map { part in
                 // Clamp: a huge digit run overflowed Int and read as 0.
                 min(Int(part.prefix { $0.isNumber }.prefix(6)) ?? 0, 999999)
             }
@@ -68,7 +71,15 @@ extension Update {
         // offline and refuse an install the user just approved.
         var tag = knownTag
         if tag == nil { tag = await newer() }
-        guard let tag else { return false }
+        // Tag goes into a download URL: a knownTag with "/" or
+        // spaces fetched a different asset (or trapped URL(string:)!).
+        guard let tag, tag.count <= 32, tag.hasPrefix("v"),
+              tag.dropFirst().allSatisfy({
+                  $0.isNumber || $0 == "." || $0 == "-"
+                      || $0.isLetter
+              }),
+              tag.dropFirst().first?.isNumber == true
+        else { return false }
         let version = String(tag.dropFirst())
         // Releases carry one DMG per chip; download the one for this Mac.
         #if arch(arm64)
@@ -157,7 +168,11 @@ final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
         guard totalBytesExpectedToWrite > 0 else { return }
-        let percent = min(100, max(0, Int(totalBytesWritten * 100 / totalBytesExpectedToWrite)))
+        // Double math: totalBytesWritten * 100 overflowed Int64 on
+        // a huge (or lying) Content-Length.
+        let percent = min(100, max(0, Int(
+            Double(totalBytesWritten) * 100
+                / Double(totalBytesExpectedToWrite))))
         guard percent != lastPercent else { return }
         lastPercent = percent
         onPercent(percent)

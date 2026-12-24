@@ -26,14 +26,24 @@ enum LocalBrain {
     /// Flavour is read from the original, so a custom-port Ollama
     /// (…:1234/api) stays Ollama after its suffix is stripped.
     static func normalized(_ raw: String) -> (root: String, ollama: Bool) {
-        var url = raw.trimmingCharacters(in: .whitespaces)
+        var url = String(raw.prefix(500))
+            .trimmingCharacters(in: .whitespaces)
         if url.isEmpty { url = "http://127.0.0.1:11434" }
-        while url.hasSuffix("/") { url = String(url.dropLast()) }
+        // Index scan, not dropLast copies: a pasted run of slashes
+        // was quadratic (bench/cont15-mac.js).
+        func stripSlashes(_ s: String) -> String {
+            var end = s.endIndex
+            while end > s.startIndex,
+                  s[s.index(before: end)] == "/" {
+                end = s.index(before: end)
+            }
+            return String(s[..<end])
+        }
+        url = stripSlashes(url)
         let ollama = isOllama(url)
         if url.hasSuffix("/api") { url = String(url.dropLast(4)) }
         else if url.hasSuffix("/v1") { url = String(url.dropLast(3)) }
-        while url.hasSuffix("/") { url = String(url.dropLast()) }
-        return (url, ollama)
+        return (stripSlashes(url), ollama)
     }
 
     static var base: String { normalized(Settings.localURL).root }
@@ -78,13 +88,14 @@ enum LocalBrain {
         // done:"True"/1 and say:123 — normalise instead of dropping.
         let tools = Array((object["tools"] as? [[String: Any]] ?? [])
             .compactMap { tool -> ToolCall? in
-            let name = (tool["name"] as? String ?? "")
+            let name = String((tool["name"] as? String ?? "").prefix(64))
                 .trimmingCharacters(in: .whitespaces).lowercased()
                 .replacingOccurrences(of: " ", with: "_")
                 .replacingOccurrences(of: "-", with: "_")
             guard !name.isEmpty else { return nil }
             var args = tool["args"] as? [String: Any] ?? [:]
             if args.isEmpty, let raw = tool["args"] as? String,
+               raw.count <= 20000,
                let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
                 args = parsed
             }
@@ -92,7 +103,8 @@ enum LocalBrain {
         }.prefix(20))
         let sayRaw = (object["say"] as? String)
             ?? (object["say"] as? NSNumber).map { "\($0)" } ?? ""
-        let say = sayRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let say = String(sayRaw.prefix(2000))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let doneText = (object["done"] as? String)?.lowercased()
         return Reply(say: String(say.prefix(1000)), tools: tools,
                      done: (object["done"] as? Bool ?? false)
@@ -125,7 +137,8 @@ enum LocalBrain {
         let (root, ollama) = normalized(Settings.localURL)
         let path = ollama ? "/api/chat" : "/v1/chat/completions"
         guard let url = URL(string: root + path) else {
-            throw ActionError("Local server address looks wrong: \(root)")
+            throw ActionError(
+                "Local server address looks wrong: \(Files.flat(root))")
         }
         var body: [String: Any] = ["model": model.isEmpty ? "qwen2.5vl" : model]
         if ollama {
@@ -151,6 +164,9 @@ enum LocalBrain {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
+        guard data.count <= 1_000_000 else {
+            throw ActionError("Local server reply was too large")
+        }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ActionError("Local server answered \(code) — is the model pulled?")
@@ -166,7 +182,9 @@ enum LocalBrain {
     /// "qwen2.5vl:latest" installed satisfies want "qwen2.5vl", and
     /// want with a tag satisfies the untagged name; case differs too.
     static func modelMatches(_ installed: String, want: String) -> Bool {
-        let a = installed.lowercased(), b = want.lowercased()
+        let a = String(installed.prefix(200)).lowercased()
+        let b = String(want.prefix(200)).lowercased()
+        guard !a.isEmpty, !b.isEmpty else { return false }
         return a == b || a.hasPrefix(b + ":") || b.hasPrefix(a + ":")
     }
 
@@ -180,7 +198,8 @@ enum LocalBrain {
         var request = URLRequest(url: url, timeoutInterval: 5)
         request.httpMethod = "GET"
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              data.count <= 1_000_000 else {
             return "No local server — start Ollama first."
         }
         let model = Settings.localModel.trimmingCharacters(in: .whitespaces)
@@ -188,9 +207,11 @@ enum LocalBrain {
         let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let rows = (object?["models"] as? [[String: Any]])
             ?? (object?["data"] as? [[String: Any]]) ?? []
-        let names = rows.compactMap { ($0["name"] as? String) ?? ($0["id"] as? String) }
+        let names = rows.prefix(200).compactMap {
+            ($0["name"] as? String) ?? ($0["id"] as? String)
+        }
         return names.contains { Self.modelMatches($0, want: want) }
             ? "Local ready — type a task with the shortcut."
-            : "Server up, but model \(want) is not installed — pull it first."
+            : "Server up, but model \(Files.flat(want)) is not installed — pull it first."
     }
 }

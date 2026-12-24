@@ -86,7 +86,8 @@ enum Schedules {
            cache.mtime == mtime, cache.size == size {
             return cache.entries
         }
-        guard let data = try? Data(contentsOf: file),
+        guard (size ?? 0) <= 1_000_000,
+              let data = try? Data(contentsOf: file),
               let store = try? JSONDecoder().decode(Store.self, from: data)
         else {
             cache = nil
@@ -95,10 +96,12 @@ enum Schedules {
         // Normalise + dedupe: a hand-edited "Morning" row never matched
         // cancel("morning") and duplicates fired twice (JS parity).
         var seen = Set<String>()
-        let entries = store.entries.compactMap { entry -> Entry? in
+        let entries = store.entries.prefix(100).compactMap { entry -> Entry? in
             var e = entry
             e.name = Routines.key(e.name)
-            e.spec = e.spec.trimmingCharacters(in: .whitespaces).lowercased()
+            e.spec = e.spec.prefix(200)
+                .split(whereSeparator: { $0.isWhitespace })
+                .joined(separator: " ").lowercased()
             // Drop corrupt rows like JS: a bad spec/nextAt sat in list()
             // forever and cancel was the only way out.
             guard !e.name.isEmpty, parse(e.spec) != nil,
@@ -144,7 +147,11 @@ enum Schedules {
         case everyMonths(n: Int, hour: Int, minute: Int)
     }
 
-    static func parse(_ text: String) -> Spec? {
+    static func parse(_ textIn: String) -> Spec? {
+        // No real spec is longer; a huge one was lowercased and
+        // split whole on every due() check.
+        guard textIn.count <= 200 else { return nil }
+        let text = textIn
         // "daily at 9am" / "9:30 pm" / "in 30 minutes" (schedule.js parity):
         // people say am/pm, rejecting it burned a turn teaching 24h.
         var lowered = text.lowercased()
@@ -881,7 +888,8 @@ enum Schedules {
     /// nextAt is stored ISO/UTC; show local time or "daily 09:00" reads
     /// back as 03:30 to a user in IST (shared/schedule.js localStamp).
     static func localStamp(_ iso: String) -> String {
-        guard let date = isoFormatter.date(from: iso) else { return iso }
+        guard let date = isoFormatter.date(from: iso)
+        else { return String(iso.prefix(40)) }
         return stampFormatter.string(from: date)
     }
 
@@ -894,9 +902,16 @@ enum Schedules {
                 "\"weekends 10:00\", \"weekly mon 18:00\", \"every 2h\", \"in 30m\", \"in 1h30m\" or \"tomorrow 09:00\""
         }
         let entry = Entry(name: Routines.key(name),
-                          spec: spec.trimmingCharacters(in: .whitespaces).lowercased(),
+                          // Flattened: an internal newline in the
+                          // stored spec forged list() rows.
+                          spec: spec.split(
+                              whereSeparator: { $0.isWhitespace })
+                              .joined(separator: " ").lowercased(),
                           nextAt: isoFormatter.string(from: next))
         var entries = load().filter { $0.name != entry.name }
+        guard entries.count < 100 else {
+            return "error: too many schedules (max 100)"
+        }
         entries.append(entry)
         save(entries)
         return "scheduled \"\(entry.name)\" (\(entry.spec)), next run " +
@@ -908,7 +923,7 @@ enum Schedules {
         let key = Routines.key(name)
         let kept = entries.filter { $0.name != key }
         guard kept.count != entries.count else {
-            return "error: no schedule named \(name)"
+            return "error: no schedule named \(key)"
         }
         save(kept)
         return "cancelled schedule \"\(key)\""

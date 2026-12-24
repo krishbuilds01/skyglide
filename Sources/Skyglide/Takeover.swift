@@ -15,6 +15,7 @@ struct Takeover {
     private var countsFrom = -Double.infinity
 
     mutating func taskStarted(at now: Double) {
+        guard now.isFinite else { return }
         offset = (0, 0)
         countsFrom = now - lastMove < Self.pause ? now + Self.grace : now
     }
@@ -60,11 +61,12 @@ struct Halt {
     private var calls: [String: Reason] = [:]
 
     mutating func stop(_ reason: Reason, calls ids: [String], at now: Double) {
-        (self.reason, stoppedAt, userSpoke) = (reason, now, false)
+        (self.reason, stoppedAt, userSpoke) =
+            (reason, now.isFinite ? now : 0, false)
         // Answered ids are removed; unanswered ones from long-dead
         // batches must not accumulate for the whole call.
         if calls.count > 256 { calls.removeAll() }
-        for id in ids { calls[id] = reason }
+        for id in ids.prefix(256) { calls[id] = reason }
     }
 
     /// The mic picked up speech.
@@ -72,7 +74,8 @@ struct Halt {
 
     /// Words arrived. Only ones spoken after the stop are a new request.
     mutating func heardWords(at now: Double) {
-        if userSpoke || now - stoppedAt > Self.transcriptDelay { reason = nil }
+        if userSpoke || (now.isFinite
+            && now - stoppedAt > Self.transcriptDelay) { reason = nil }
     }
 
     /// The model has answered to the stop, or the user typed something new.
@@ -91,6 +94,9 @@ struct EscapeKey {
     private var armedAt = -Double.infinity
 
     mutating func press(at now: Double, busy: Bool, connected: Bool) -> Action {
+        // A NaN clock armed armedAt=NaN: every later press compared
+        // false against it and Esc never disconnected again.
+        guard now.isFinite else { return .ignore }
         guard connected else { armedAt = -Double.infinity; return .ignore }
         // now < armedAt is a clock reset, not a fast second press.
         if now >= armedAt, now - armedAt <= Self.window {

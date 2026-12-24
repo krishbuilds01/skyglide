@@ -8,11 +8,13 @@ enum Tiling {
     static func tile(layout: String, app name: String?) -> String {
         // Exact, then prefix, then contains. An empty name matched the
         // first running app (contains "" is true) and tiled that instead.
-        let wanted = name?.trimmingCharacters(in: .whitespaces) ?? ""
+        let wanted = String((name ?? "").prefix(200))
+            .trimmingCharacters(in: .whitespaces)
+        let wantedLower = wanted.lowercased()
         let running = NSWorkspace.shared.runningApplications
         let target = wanted.isEmpty ? NSWorkspace.shared.frontmostApplication
             : running.first { ($0.localizedName ?? "").localizedCaseInsensitiveCompare(wanted) == .orderedSame }
-            ?? running.first { ($0.localizedName ?? "").lowercased().hasPrefix(wanted.lowercased()) }
+            ?? running.first { ($0.localizedName ?? "").lowercased().hasPrefix(wantedLower) }
             ?? running.first {
                 let appName = $0.localizedName ?? ""
                 return !appName.isEmpty
@@ -44,7 +46,7 @@ enum Tiling {
             .replacingOccurrences(of: " ", with: "_")
             .replacingOccurrences(of: "-", with: "_"), in: area)
         guard !regions.isEmpty else {
-            return "error: unknown layout \"\(layout)\" — use quadrants, halves, thirds, left, right, top, bottom, corners, left_third, center_third or right_third"
+            return "error: unknown layout \"\(Files.flat(layout))\" — use quadrants, halves, thirds, left, right, top, bottom, corners, left_third, center_third or right_third"
         }
         let count = min(windows.count, regions.count)
         for i in 0..<count {
@@ -53,9 +55,9 @@ enum Tiling {
         }
         let appName = target.localizedName ?? "app"
         if count < regions.count {
-            return "partial: tiled \(count) \(appName) window(s) into \(layout); \(regions.count - count) more window(s) needed — open them (e.g. cmd+n, or copy a tab's address into a new window) and tile again"
+            return "partial: tiled \(count) \(appName) window(s) into \(Files.flat(layout)); \(regions.count - count) more window(s) needed — open them (e.g. cmd+n, or copy a tab's address into a new window) and tile again"
         }
-        return "tiled \(count) \(appName) window(s): \(layout)"
+        return "tiled \(count) \(appName) window(s): \(Files.flat(layout))"
     }
 
     private static func place(_ window: AXUIElement, in rect: CGRect) {
@@ -74,8 +76,13 @@ enum Tiling {
     }
 
     static func regions(for layoutIn: String, in area: CGRect) -> [CGRect] {
+        // NaN/negative area produced NaN rects AX silently ignored
+        // while tile() reported success.
+        guard area.origin.x.isFinite, area.origin.y.isFinite,
+              area.width.isFinite, area.height.isFinite,
+              area.width > 0, area.height > 0 else { return [] }
         // "left half of screen" / "top-left corner" (JS parity).
-        var layout = layoutIn
+        var layout = String(layoutIn.prefix(100))
         for tail in ["_of_the_screen", "_of_screen", "_of_the_window",
                      "_of_window", "_screen", "_window", "_corner"]
         where layout.hasSuffix(tail) {

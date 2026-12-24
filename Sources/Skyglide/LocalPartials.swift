@@ -25,6 +25,7 @@ final class LocalPartials {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var seconds = 0.0
+    private var carry: UInt8?
     private var disabled = false
     private let log = Logger(subsystem: "com.krishbuilds01.skyglide", category: "local partials")
     private static let format = AVAudioFormat(commonFormat: .pcmFormatInt16,
@@ -66,6 +67,7 @@ final class LocalPartials {
         task = nil
         request = nil
         seconds = 0
+        carry = nil
         gate = MicGate()
         disabled = false
         usableCache = nil
@@ -116,15 +118,27 @@ final class LocalPartials {
     }
 
     private func add(_ chunk: Data) {
+        // PCM16 split across chunks (WakeWord already held the odd
+        // byte; here it misaligned every later sample in the
+        // utterance into noise the recognizer could not read).
+        var chunk = chunk
+        if let carry { chunk = Data([carry]) + chunk; self.carry = nil }
+        if chunk.count % 2 == 1 {
+            carry = chunk.last
+            chunk = chunk.dropLast()
+        }
+        guard !chunk.isEmpty else { return }
         seconds += Double(chunk.count) / 32000
         let frames = AVAudioFrameCount(chunk.count / 2)
         guard frames > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: frames)
         else { return }
         buffer.frameLength = frames
-        chunk.withUnsafeBytes {
-            buffer.int16ChannelData![0].update(
-                from: $0.bindMemory(to: Int16.self).baseAddress!, count: Int(frames))
+        chunk.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: Int16.self).baseAddress
+            else { return }
+            buffer.int16ChannelData![0].update(from: base,
+                                               count: Int(frames))
         }
         request?.append(buffer)
     }

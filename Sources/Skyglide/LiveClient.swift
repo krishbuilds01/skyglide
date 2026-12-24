@@ -214,9 +214,10 @@ final class LiveClient: NSObject {
     }
 
     static func historyMessage(_ exchanges: [Exchange]) -> [String: Any] {
-        let turns = exchanges.flatMap { [(role: "user", text: $0.heard), (role: "model", text: $0.said)] }
+        let turns = exchanges.suffix(40).flatMap { [(role: "user", text: $0.heard), (role: "model", text: $0.said)] }
             .filter { !$0.text.isEmpty }
-            .map { ["role": $0.role, "parts": [["text": $0.text]]] as [String: Any] }
+            .map { ["role": $0.role,
+                    "parts": [["text": String($0.text.prefix(2000))]]] as [String: Any] }
         return ["clientContent": ["turns": turns, "turnComplete": false] as [String: Any]]
     }
 
@@ -311,54 +312,60 @@ final class LiveClient: NSObject {
             if content["interrupted"] as? Bool == true { events.append(.interrupted) }
             if let text = (content["inputTranscription"] as? [String: Any])?["text"] as? String,
                !text.isEmpty {
-                events.append(.inputText(text))
+                events.append(.inputText(String(text.prefix(8000))))
             }
             let parts = (content["modelTurn"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
-            for part in parts {
+            for part in parts.prefix(64) {
                 // Raw PCM only: an image part, or a WAV header, would
                 // otherwise play as noise. Missing mime no longer passes.
                 if let inline = part["inlineData"] as? [String: Any],
                    let mime = inline["mimeType"] as? String,
                    mime.hasPrefix("audio/pcm") || mime.hasPrefix("audio/L16"),
                    let base64 = inline["data"] as? String,
+                   // ~60 s of 24 kHz PCM; bigger was decoded whole
+                   // only for AudioIO.play to refuse it.
+                   base64.count <= 3_900_000,
                    let pcm = Data(base64Encoded: base64), !pcm.isEmpty {
                     events.append(.audio(pcm))
                 }
                 if let text = part["text"] as? String, !text.isEmpty,
                    part["thought"] as? Bool != true {
-                    events.append(.outputText(text))
+                    events.append(.outputText(String(text.prefix(8000))))
                 }
             }
             if let text = (content["outputTranscription"] as? [String: Any])?["text"] as? String,
                !text.isEmpty {
-                events.append(.outputText(text))
+                events.append(.outputText(String(text.prefix(8000))))
             }
             if content["turnComplete"] as? Bool == true { events.append(.turnComplete) }
         }
 
         if let calls = (message["toolCall"] as? [String: Any])?["functionCalls"] as? [[String: Any]] {
             var seen: Set<String> = []
-            let parsed = calls.compactMap { call -> ToolCall? in
+            let parsed = calls.prefix(20).compactMap { call -> ToolCall? in
                 guard let id = call["id"] as? String, !id.isEmpty,
+                      id.count <= 128,
                       seen.insert(id).inserted,
                       let name = call["name"] as? String,
-                      !name.isEmpty else { return nil }
+                      !name.isEmpty, name.count <= 64 else { return nil }
                 return ToolCall(id: id, name: name, args: call["args"] as? [String: Any] ?? [:])
             }
             // An empty batch still flipped taskRunning and queued a no-op.
             if !parsed.isEmpty { events.append(.toolCalls(parsed)) }
         }
         if let ids = (message["toolCallCancellation"] as? [String: Any])?["ids"] as? [String] {
-            events.append(.toolCallsCancelled(ids))
+            events.append(.toolCallsCancelled(
+                ids.prefix(64).filter { $0.count <= 128 }))
         }
         if let update = message["sessionResumptionUpdate"] as? [String: Any],
            update["resumable"] as? Bool == true,
-           let handle = update["newHandle"] as? String, !handle.isEmpty {
+           let handle = update["newHandle"] as? String, !handle.isEmpty,
+           handle.count <= 4096 {
             events.append(.resumeHandle(handle))
         }
         if message["goAway"] != nil { events.append(.goAway) }
         if let total = (message["usageMetadata"] as? [String: Any])?["totalTokenCount"] as? Int,
-           total >= 0 {
+           total >= 0, total <= 100_000_000 {
             events.append(.usage(total))
         }
         return events
@@ -382,7 +389,8 @@ final class LiveClient: NSObject {
             if status == 200 || status == 429 { return nil }
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let reason = (body?["error"] as? [String: Any])?["message"] as? String
-            return reason ?? "Gemini answered with HTTP \(status)."
+            return reason.map { String($0.prefix(300)) }
+                ?? "Gemini answered with HTTP \(status)."
         } catch {
             return "Couldn't reach Gemini: \(error.localizedDescription)"
         }

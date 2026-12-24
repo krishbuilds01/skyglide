@@ -19,7 +19,7 @@ final class AudioIO {
     /// An engine is capturing right now (maybe the wake one, mid-handoff).
     var isListening: Bool { running != nil }
     /// Loudness of the last mic chunk, 0 to 1.
-    var level: Float { min(1, speech.level * 12) }
+    var level: Float { speech.level.isFinite ? min(1, max(0, speech.level * 12)) : 0 }
 
     private static let voiceFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!
     /// Starting an engine with echo cancelling takes up to 1.5 s, which would freeze the app.
@@ -59,6 +59,7 @@ final class AudioIO {
     private var isStarting = false
     /// Arrived before the engine was up.
     private var early: [Data] = []
+    private var earlyBytes = 0
     private var pendingBuffers = 0
     private var generation = 0
     private var configObserver: NSObjectProtocol?
@@ -134,7 +135,7 @@ final class AudioIO {
             }
         }
         let waiting = early
-        early = []
+        early = []; earlyBytes = 0
         waiting.forEach(play)
     }
 
@@ -142,7 +143,7 @@ final class AudioIO {
         _ = bumpLatest()
         isStarting = false
         wanted = nil
-        early = []
+        early = []; earlyBytes = 0
         mutedRing = []; mutedHead = 0
         mutedBytes = 0
         sequencer = ChunkSequencer()
@@ -299,8 +300,14 @@ final class AudioIO {
 
     func play(_ pcm: Data) {
         guard let player = running?.player, running?.engine.isRunning == true else {
-            // Bounded: a stuck engine start must not buffer a whole reply.
-            if isStarting { early.append(pcm); if early.count > 200 { early.removeFirst(early.count - 200) } }
+            // Bounded by bytes, not just count: 200 giant chunks
+            // buffered a whole reply (and more) during a stuck start.
+            if isStarting {
+                early.append(pcm); earlyBytes += pcm.count
+                while earlyBytes > 48000 * 30, early.count > 1 {
+                    earlyBytes -= early.removeFirst().count
+                }
+            }
             return
         }
         let count = pcm.count / 2
@@ -328,7 +335,7 @@ final class AudioIO {
     func stopPlayback() {
         generation += 1
         pendingBuffers = 0
-        early = []
+        early = []; earlyBytes = 0
         running?.player?.stop()
         if running?.engine.isRunning == true { running?.player?.play() }
     }
@@ -341,7 +348,11 @@ private final class MicConverter: @unchecked Sendable {
 
     func convert(_ buffer: AVAudioPCMBuffer) -> Data? {
         let rate = buffer.format.sampleRate
-        guard rate.isFinite, rate > 0, buffer.format.channelCount > 0,
+        // A bogus rate (1 Hz, 1e9) made the capacity below overflow
+        // AVAudioFrameCount and trap on the tap thread.
+        guard rate.isFinite, rate >= 8000, rate <= 192000,
+              buffer.format.channelCount > 0,
+              buffer.format.channelCount <= 32,
               buffer.frameLength <= 48000 * 4 else { return nil }
         if converter?.inputFormat.sampleRate != rate {
             converter = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)
@@ -391,14 +402,25 @@ struct SpeechDetector {
         // Integer sum of squares, one divide+sqrt at the end: a Float
         // divide per sample ran on every 50 ms chunk (bench/cont11-mac.js).
         var sum: Int64 = 0
+        // Stride-sample giant chunks: summing every sample of a
+        // multi-megabyte barge-in onset (or a malformed chunk)
+        // overflowed Int64 and stalled the mic path. RMS over a
+        // strided subset is the same detector decision.
+        let step = max(1, count / 16000)
+        var sampled = 0
         pcm.withUnsafeBytes { raw in
-            for sample in raw.bindMemory(to: Int16.self) {
-                let value = Int64(sample)
+            let samples = raw.bindMemory(to: Int16.self)
+            var i = 0
+            while i < count {
+                let value = Int64(samples[i])
                 sum += value * value
+                sampled += 1
+                i += step
             }
         }
+        let countForLevel = max(1, sampled)
         let duration = Double(count) / 16000
-        level = Float((Double(sum) / Double(count)).squareRoot() / 32768)
+        level = Float((Double(sum) / Double(countForLevel)).squareRoot() / 32768)
         isSound = level > max(0.0025, floor * 2)
         // Hangover, not reset: one quiet chunk between syllables used to
         // zero loudTime, so barge-in/pre-move needed 150 ms all over again.
@@ -436,6 +458,8 @@ struct MicGate {
     private(set) var isOpen = false
 
     mutating func pass(_ chunk: Data, isSound: Bool) -> Action {
+        // Empty chunks never aged the lead-in ring: it grew forever.
+        guard chunk.count >= 2 else { return .nothing }
         let duration = Double(chunk.count / 2) / 16000
         quietTime = isSound ? 0 : quietTime + duration
         if isOpen {
@@ -518,9 +542,12 @@ struct AudioQueue {
     var isEmpty: Bool { chunks.count - head == 0 }
 
     mutating func push(_ chunk: Data) {
-        // One giant chunk was kept whole past the 30 s cap.
+        guard chunk.count >= 2 else { return }
+        // One giant chunk was kept whole past the 30 s cap. Odd
+        // trailing byte dropped: it misaligned every later sample.
         let cap = Int(Self.capacitySeconds * 32000)
-        let chunk = chunk.count > cap ? Data(chunk.suffix(cap - cap % 2)) : chunk
+        var chunk = chunk.count > cap ? Data(chunk.suffix(cap - cap % 2)) : chunk
+        if chunk.count % 2 == 1 { chunk = chunk.dropLast() }
         chunks.append(chunk)
         seconds += Double(chunk.count) / 32000
         // Head index at the 30 s cap (600 chunks): removeFirst shifted

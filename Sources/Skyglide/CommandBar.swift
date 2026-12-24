@@ -50,7 +50,11 @@ final class CommandBar {
     func open<V: View>(_ view: V) {
         close()
         let host = NSHostingView(rootView: view)
-        let size = host.fittingSize
+        let fitted = host.fittingSize
+        // NaN fitting size made a NaN frame: invisible, unclosable.
+        let size = CGSize(
+            width: fitted.width.isFinite ? fitted.width : 616,
+            height: fitted.height.isFinite ? fitted.height : 80)
         host.sizingOptions = []
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
@@ -176,6 +180,7 @@ struct CommandBarView: View {
 
     private func send() {
         guard !trimmed.isEmpty else { return }
-        submit(trimmed)
+        // A pasted megabyte went to the model whole.
+        submit(String(trimmed.prefix(4000)))
     }
 }

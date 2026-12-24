@@ -19,7 +19,8 @@ enum Desktop {
             let alpha = info[kCGWindowAlpha as String] as? Double ?? 1
             guard bounds.origin.x.isFinite, bounds.origin.y.isFinite,
                   bounds.width.isFinite, bounds.height.isFinite,
-                  bounds.width > 0, bounds.height > 0, alpha.isFinite
+                  bounds.width > 0, bounds.height > 0,
+                  alpha.isFinite, alpha <= 1
             else { return nil }
             return Window(number: number, layer: layer, pid: pid, bounds: bounds, alpha: alpha)
         }
@@ -31,7 +32,9 @@ enum Desktop {
     }
 
     private static func isShowing(_ list: [Window], on display: CGRect) -> Bool {
-        guard let finder = finder?.processIdentifier else { return false }
+        guard display.origin.x.isFinite, display.origin.y.isFinite,
+              display.width > 0, display.height > 0,
+              let finder = finder?.processIdentifier else { return false }
         let iconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
         return list.contains { $0.pid == finder && $0.layer == iconLevel && $0.bounds.intersects(display) }
     }
@@ -43,6 +46,9 @@ enum Desktop {
     }
 
     private static func appsInFront(_ list: [Window], on display: CGRect) -> [NSRunningApplication] {
+        guard display.origin.x.isFinite, display.origin.y.isFinite,
+              display.width.isFinite, display.height.isFinite,
+              display.width > 0, display.height > 0 else { return [] }
         var seen: Set<pid_t> = []
         var apps: [NSRunningApplication] = []
         for window in list {

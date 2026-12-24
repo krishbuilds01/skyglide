@@ -25,6 +25,7 @@ enum OmniParser {
         request.httpBody = try? JSONSerialization.data(
             withJSONObject: ["image": jpeg.base64EncodedString()])
         guard let (data, response) = try? await URLSession.shared.data(for: request),
+              data.count <= 2_000_000,
               (response as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = json["elements"] as? [[String: Any]]
@@ -40,13 +41,15 @@ enum OmniParser {
     /// icon five times) used to clamp it all into clickable marks.
     static func elements(from items: [[String: Any]]) -> [ScreenElement] {
         var out: [ScreenElement] = []
-        for item in items {
+        for item in items.prefix(500) {
             if out.count >= 60 { break }
             let rawLabel = (item["label"] as? String)
                 ?? (item["content"] as? String) ?? ""
             // One line, capped: a newline in a label forged extra
             // element lines in the list the model reads.
-            let label = String(rawLabel
+            // Cap before splitting: a megabyte label was split whole
+            // to keep its first 60 characters.
+            let label = String(rawLabel.prefix(200)
                 .split(whereSeparator: { $0.isWhitespace })
                 .joined(separator: " ").prefix(60))
             guard !label.isEmpty else { continue }
@@ -54,7 +57,9 @@ enum OmniParser {
             var rawX = (item["x"] as? NSNumber)?.doubleValue
             var rawY = (item["y"] as? NSNumber)?.doubleValue
             if rawX == nil || rawY == nil,
-               let bbox = item["bbox"] as? [NSNumber], bbox.count == 4 {
+               let bbox = item["bbox"] as? [NSNumber], bbox.count == 4,
+               bbox[2].doubleValue >= bbox[0].doubleValue,
+               bbox[3].doubleValue >= bbox[1].doubleValue {
                 rawX = (bbox[0].doubleValue + bbox[2].doubleValue) / 2
                 rawY = (bbox[1].doubleValue + bbox[3].doubleValue) / 2
             }

@@ -1921,3 +1921,112 @@ import Testing
         #expect(Instant.isDupe(call, fired: ["cmd:press_key:enter:2": Date()]))
     }
 }
+
+@Suite struct Cont15Tests {
+    @Test func escapeAndHaltNanGuards() {
+        var esc = EscapeKey()
+        #expect(esc.press(at: .nan, busy: true, connected: true) == .ignore)
+        #expect(esc.press(at: 10, busy: true, connected: true) == .stop)
+        #expect(esc.press(at: 10.5, busy: true, connected: true)
+            == .disconnect)
+        var halt = Halt()
+        halt.stop(.escape, calls: ["a"], at: .nan)
+        halt.heardWords(at: .nan)
+        #expect(halt.reason != nil)
+        halt.heardWords(at: 100)
+        #expect(halt.reason == nil)
+    }
+
+    @Test func omniReversedBboxAndCaps() {
+        let items: [[String: Any]] = [
+            ["label": "Like", "bbox": [0.8, 0.8, 0.2, 0.2]],
+            ["label": "Save", "x": 0.5, "y": 0.5],
+            ["label": String(repeating: "x ", count: 5000),
+             "x": 0.1, "y": 0.1],
+        ]
+        let out = OmniParser.elements(from: items)
+        #expect(out.map(\.label).contains("Save"))
+        #expect(!out.map(\.label).contains("Like"))
+        #expect(out.allSatisfy { $0.label.count <= 60 })
+    }
+
+    @Test func liveParseCaps() {
+        let calls = (0..<50).map {
+            ["id": "c\($0)", "name": "click", "args": [String: Any]()]
+        }
+        let events = LiveClient.parse(
+            ["toolCall": ["functionCalls": calls],
+             "toolCallCancellation": ["ids": (0..<200).map { "x\($0)" }],
+             "usageMetadata": ["totalTokenCount": 999_999_999]])
+        var toolCount = 0, cancelCount = 0, usage = 0
+        for event in events {
+            switch event {
+            case .toolCalls(let parsed): toolCount = parsed.count
+            case .toolCallsCancelled(let ids): cancelCount = ids.count
+            case .usage: usage += 1
+            default: break
+            }
+        }
+        #expect(toolCount == 20)
+        #expect(cancelCount == 64)
+        #expect(usage == 0)
+        let history = LiveClient.historyMessage(
+            (0..<100).map { _ in Exchange(heard: "hi", said: "yo") })
+        let turns = (history["clientContent"] as? [String: Any])?["turns"]
+            as? [[String: Any]]
+        #expect(turns?.count == 80)
+    }
+
+    @Test func updateAndLocalBrainGuards() {
+        #expect(Update.isNewer("v1.9.0", than: "1.8.2"))
+        #expect(!Update.isNewer(
+            "v" + String(repeating: "1.", count: 500) + "9",
+            than: "1.8.2"))
+        #expect(LocalBrain.normalized(
+            "http://127.0.0.1:11434" + String(repeating: "/", count: 500)
+        ).root == "http://127.0.0.1:11434")
+        #expect(!LocalBrain.modelMatches("", want: "qwen"))
+        #expect(!LocalBrain.modelMatches("qwen", want: ""))
+        #expect(LocalBrain.modelMatches("qwen:latest", want: "qwen"))
+    }
+
+    @Test func routinesSchedulesHistoryCaps() {
+        #expect(Schedules.parse(
+            String(repeating: "daily 09:00 ", count: 100)) == nil)
+        #expect(Schedules.parse("daily 09:00") != nil)
+        let expanded = Routines.expand(
+            "{{a}} {{b}} {{a}}", params: "a=1")
+        #expect(expanded.contains("1 {{b}} 1"))
+        #expect(expanded.contains("(unfilled: {{b}}"))
+        #expect(!History.summarize(
+            "evil\ntool", [:]).contains("\n"))
+        #expect(History.summarize(
+            "open_app",
+            ["name": String(repeating: "x ", count: 5000)]).count < 120)
+        #expect(Files.flat("a\nb\rc") == "a␤b␤c")
+        #expect(Tiling.regions(for: "left",
+            in: CGRect(x: CGFloat.nan, y: 0, width: 100, height: 100)
+        ).isEmpty)
+    }
+
+    @Test func audioQueueAndGateEmptyGuards() {
+        var queue = AudioQueue()
+        queue.push(Data())
+        queue.push(Data([1]))
+        #expect(queue.isEmpty)
+        queue.push(Data([1, 2, 3]))
+        #expect(queue.drain().first?.count == 2)
+        var gate = MicGate()
+        for _ in 0..<1000 {
+            #expect(gate.pass(Data(), isSound: false) == .nothing)
+        }
+        var detector = SpeechDetector()
+        detector.hear(Data(count: 2_000_000))
+        #expect(detector.level == 0)
+        #expect(WakeListener.wordsAfterCall(
+            in: String(repeating: "blah ", count: 2000)
+                + "hey skyglide open youtube") == nil
+            || WakeListener.wordsAfterCall(
+                in: "hey skyglide open youtube") == ["open", "youtube"])
+    }
+}

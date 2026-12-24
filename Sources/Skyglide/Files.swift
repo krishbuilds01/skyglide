@@ -15,10 +15,19 @@ enum Files {
         ("${HOME}", "${home}"), ("%USERPROFILE%", "%userprofile%"),
         ("%HOME%", "%home%")]
 
-    static func url(_ path: String) -> URL {
+    /// One line for model-facing lists: a filename with a newline
+    /// forged extra rows the model then acted on.
+    static func flat(_ text: String) -> String {
+        String(text.prefix(500))
+            .replacingOccurrences(of: "\n", with: "␤")
+            .replacingOccurrences(of: "\r", with: "␤")
+    }
+
+    static func url(_ pathIn: String) -> URL {
         // "$HOME/Downloads" / "%USERPROFILE%\Downloads" is how shells and
         // the model write home (shared/files.js expand parity).
-        var path = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        var path = String(pathIn.prefix(4096))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         // Quoted paths and file:// URLs are how the model copies them
         // out of Finder/Terminal; neither is a literal folder name.
         if path.count >= 2, let first = path.first, first == path.last,
@@ -58,20 +67,29 @@ enum Files {
             throw ActionError("\(dir.path) is a file, not a folder — read_file it")
         }
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
-        let iso = Self.dayFormatter // built once; local date, not UTC
-        let rows = items.map { item -> (dir: Bool, key: String, line: String) in
+        // Date formatting only for the 100 shown: a 50k-file folder
+        // paid a DateFormatter call per file to display 100 rows
+        // (bench/cont15-mac.js).
+        let rows = items.map { item -> (dir: Bool, key: String,
+                                        name: String, kind: String,
+                                        date: Date?) in
             let v = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let kind = v?.isDirectory == true ? "folder" : "\(v?.fileSize ?? 0) bytes"
-            let date = v?.contentModificationDate.map { iso.string(from: $0) } ?? ""
             return (v?.isDirectory == true, item.lastPathComponent.lowercased(),
-                    "\(item.lastPathComponent) (\(kind), \(date))")
+                    item.lastPathComponent, kind,
+                    v?.contentModificationDate)
         }.sorted { ($0.dir ? 0 : 1, $0.key) < ($1.dir ? 0 : 1, $1.key) }
         if rows.isEmpty { return "Empty folder" }
         let more = rows.count > 100 ? "\n(+\(rows.count - 100) more — find_files to narrow)" : ""
-        return rows.prefix(100).map(\.line).joined(separator: "\n") + more
+        return rows.prefix(100).map { row in
+            let date = row.date.map { Self.dayFormatter.string(from: $0) } ?? ""
+            return "\(flat(row.name)) (\(row.kind), \(date))"
+        }.joined(separator: "\n") + more
     }
 
-    static func find(_ name: String, in path: String) -> String {
+    static func find(_ nameIn: String, in pathIn: String) -> String {
+        let name = String(nameIn.prefix(500))
+        let path = String(pathIn.prefix(4096))
         // Empty name contains-matches every file (JS find guards this).
         if name.trimmingCharacters(in: .whitespaces).isEmpty {
             return "error: find needs a name"
@@ -190,21 +208,22 @@ enum Files {
         let found = literalHits.isEmpty ? hits : literalHits
         let note = capped ? "\n(search stopped after 20000 entries — narrow the folder)"
             : found.count >= 50 ? "\n(first 50 matches — narrow the name or folder)" : ""
-        return (found.isEmpty ? "Nothing matching \"\(name)\" under \(path)"
-                             : found.joined(separator: "\n")) + note
+        return (found.isEmpty
+            ? "Nothing matching \"\(flat(name))\" under \(flat(path))"
+            : found.map { flat($0) }.joined(separator: "\n")) + note
     }
 
     /// Glob-lite to regex source: * ? [ab]/[!a]/[a-z] and {a,b}.
-    private static func globSource(_ frag: String) -> String {
+    private static func globSource(_ frag: String, depth: Int = 0) -> String {
         var out = "", i = frag.startIndex
         while i < frag.endIndex {
             let c = frag[i]
             if c == "{", let close = frag[i...].firstIndex(of: "}"),
                close > frag.index(after: i) {
                 let inner = String(frag[frag.index(after: i)..<close])
-                if inner.contains(",") {
-                    out += "(?:" + inner.split(separator: ",")
-                        .map { globSource(String($0)) }
+                if inner.contains(","), depth < 4 {
+                    out += "(?:" + inner.split(separator: ",").prefix(16)
+                        .map { globSource(String($0), depth: depth + 1) }
                         .joined(separator: "|") + ")"
                     i = frag.index(after: close)
                     continue
@@ -236,10 +255,12 @@ enum Files {
     }
 
     static func move(_ from: String, to: String) throws -> String {
-        guard (try? fm.attributesOfItem(atPath: url(from).path)) != nil else {
-            throw ActionError("no such file \(url(from).path)")
+        // url() lowercases/expands the whole path; it ran ~8 times.
+        let source = url(from)
+        guard (try? fm.attributesOfItem(atPath: source.path)) != nil else {
+            throw ActionError("no such file \(flat(source.path))")
         }
-        guard !isProtected(url(from)) else {
+        guard !isProtected(source) else {
             throw ActionError("refusing to move your home folder or the filesystem root")
         }
         var dest = url(to)
@@ -262,60 +283,64 @@ enum Files {
         }
         var isDir: ObjCBool = false
         if fm.fileExists(atPath: dest.path, isDirectory: &isDir), isDir.boolValue {
-            dest = dest.appendingPathComponent(url(from).lastPathComponent)
+            dest = dest.appendingPathComponent(source.lastPathComponent)
         }
         // fileExists follows links: a broken symlink at dest looked absent.
         let destTaken = (try? fm.attributesOfItem(atPath: dest.path)) != nil
         guard !destTaken else { throw ActionError("\(dest.path) already exists, not overwriting") }
-        let srcPath = url(from).standardizedFileURL.path
+        let srcPath = source.standardizedFileURL.path
         let destPath = dest.standardizedFileURL.path
         guard destPath != srcPath, !destPath.hasPrefix(srcPath + "/") else {
-            throw ActionError("cannot move \(from) into itself")
+            throw ActionError("cannot move \(flat(from)) into itself")
         }
-        try fm.moveItem(at: url(from), to: dest)
-        return "Moved to \(dest.path)"
+        try fm.moveItem(at: source, to: dest)
+        return "Moved to \(dest.path)" // raw: undo parses this
     }
 
     static func makeFolder(_ path: String) throws -> String {
+        let target = url(path)
         // Existing folder reported "Created" and became undoable.
-        guard !fm.fileExists(atPath: url(path).path) else {
-            throw ActionError("\(url(path).path) already exists")
+        // attributesOfItem also sees a broken symlink fileExists misses.
+        guard (try? fm.attributesOfItem(atPath: target.path)) == nil else {
+            throw ActionError("\(flat(target.path)) already exists")
         }
-        try fm.createDirectory(at: url(path), withIntermediateDirectories: true)
-        return "Created \(url(path).path)"
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        return "Created \(flat(target.path))"
     }
 
     static func trash(_ path: String) throws -> String {
-        guard !isProtected(url(path)) else {
+        let target = url(path)
+        guard !isProtected(target) else {
             throw ActionError("refusing to trash your home folder or the filesystem root")
         }
         var trashed: NSURL?
-        try fm.trashItem(at: url(path), resultingItemURL: &trashed)
+        try fm.trashItem(at: target, resultingItemURL: &trashed)
         // The destination rides along so history/undo can move it back.
         let dest = trashed?.path ?? ""
-        return "Moved \(url(path).lastPathComponent) to Trash (recoverable)" +
-            (dest.isEmpty ? "" : " at \(dest)")
+        return "Moved \(flat(target.lastPathComponent)) to Trash (recoverable)" +
+            (dest.isEmpty ? "" : " at \(dest)") // raw: undo parses this
     }
 
     static func read(_ path: String) throws -> String {
+        let target = url(path)
         var isDir: ObjCBool = false
-        if fm.fileExists(atPath: url(path).path, isDirectory: &isDir), isDir.boolValue {
-            throw ActionError("\(url(path).path) is a folder — list_files it")
+        if fm.fileExists(atPath: target.path, isDirectory: &isDir), isDir.boolValue {
+            throw ActionError("\(flat(target.path)) is a folder — list_files it")
         }
         // A FIFO/device blocks the open forever; regular files only.
-        let regular = (try? url(path).resourceValues(forKeys: [.isRegularFileKey]))?
+        let regular = (try? target.resourceValues(forKeys: [.isRegularFileKey]))?
             .isRegularFile ?? false
         guard regular else {
-            throw ActionError("\(url(path).path) is not a regular file, cannot read it")
+            throw ActionError("\(flat(target.path)) is not a regular file, cannot read it")
         }
         // Head only: a huge file was loaded whole to take 8000 chars.
-        let handle = try FileHandle(forReadingFrom: url(path))
+        let handle = try FileHandle(forReadingFrom: target)
         defer { try? handle.close() }
         var data = handle.readData(ofLength: 32000)
         if data.isEmpty { return "(empty file)" }
         // Grapheme-heavy text (ZWJ emoji, combining marks) fits 32k
         // bytes in under 8000 characters: the cut was silent.
-        let fileSize = (try? url(path).resourceValues(
+        let fileSize = (try? target.resourceValues(
             forKeys: [.fileSizeKey]))?.fileSize ?? data.count
         let note = fileSize > data.count
             ? "\n[truncated, first 8000 characters]" : ""
@@ -350,7 +375,7 @@ enum Files {
             if let enc, let text = String(data: data, encoding: enc), !text.isEmpty {
                 return capped(text)
             }
-            throw ActionError("\(url(path).path) looks binary, not text")
+            throw ActionError("\(flat(target.path)) looks binary, not text")
         }
         // The 32k cut can split a UTF-8 codepoint: trim the partial tail
         // instead of calling a large unicode text file binary.
@@ -369,7 +394,7 @@ enum Files {
                 ? String(data: data, encoding: .windowsCP1252) : nil
         }()
         guard let text = decoded else {
-            throw ActionError("\(url(path).path) looks binary, not text")
+            throw ActionError("\(flat(target.path)) looks binary, not text")
         }
         let clean = String(text.drop(while: { $0 == "\u{FEFF}" }))
         return capped(clean)

@@ -112,7 +112,9 @@ final class WakeListener {
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde"]
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
-    nonisolated static func wordsAfterCall(in text: String) -> [String]? {
+    nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
+        // A runaway partial was tokenized whole on every update.
+        let text = textIn.count > 4000 ? String(textIn.prefix(4000)) : textIn
         // Sets built once: this runs per transcription alternative,
         // per partial, while the wake word listens.
         // Join sky+glide as tokens: "sky-glide" and "sky  glide"
@@ -203,7 +205,12 @@ final class WakeListener {
             let frames = AVAudioFrameCount(chunk.count / 2)
             guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: frames) else { return }
             buffer.frameLength = frames
-            chunk.withUnsafeBytes { buffer.int16ChannelData![0].update(from: $0.bindMemory(to: Int16.self).baseAddress!, count: Int(frames)) }
+            chunk.withUnsafeBytes { raw in
+                guard let base = raw.bindMemory(to: Int16.self).baseAddress
+                else { return }
+                buffer.int16ChannelData![0].update(from: base,
+                                                   count: Int(frames))
+            }
             request.append(buffer)
         }
 
