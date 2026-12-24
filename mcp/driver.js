@@ -21,6 +21,23 @@ const clamp999 = (v) => Math.min(999, Math.max(0, Math.round(Number(v) || 0)));
 // 1x1 transparent PNG, only for the fake test driver.
 const FAKE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
+// "ctrl+shift+t" -> xdotool key syntax, null if unknown (mirrors
+// linux/tools.js; duplicated so mcp/ works copied on its own).
+const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape',
+  esc: 'Escape', backspace: 'BackSpace', delete: 'Delete', space: 'space',
+  up: 'Up', down: 'Down', left: 'Left', right: 'Right', home: 'Home',
+  end: 'End', pageup: 'Prior', pagedown: 'Next', ctrl: 'ctrl',
+  control: 'ctrl', alt: 'alt', shift: 'shift', win: 'super', cmd: 'super',
+  super: 'super' };
+for (let i = 1; i <= 12; i++) KEY['f' + i] = 'F' + i;
+function keyCombo(keys) {
+  const names = String(keys || '').toLowerCase().split('+')
+    .map((k) => k.trim()).filter(Boolean);
+  if (!names.length) return null;
+  const mapped = names.map((k) => KEY[k] || (k.length === 1 ? k : null));
+  return mapped.includes(null) ? null : mapped.join('+');
+}
+
 function fakeDriver() {
   const log = process.env.SKYGLIDE_MCP_FAKE_LOG;
   const note = (entry) => { if (log) fs.appendFileSync(log, JSON.stringify(entry) + '\n'); };
@@ -28,6 +45,8 @@ function fakeDriver() {
     async screenshot() { note({ tool: 'screenshot' }); return { data: FAKE_PNG, mimeType: 'image/png' }; },
     async click(x, y, button, clicks) { note({ tool: 'click', x, y, button, clicks }); return `clicked ${x},${y}`; },
     async type(text, pressEnter) { note({ tool: 'type', text, pressEnter }); return 'typed'; },
+    async scroll(x, y, direction, amount) { note({ tool: 'scroll', x, y, direction, amount }); return 'scrolled'; },
+    async hotkey(keys) { note({ tool: 'hotkey', keys }); return 'pressed ' + keys; },
     async observe() {
       note({ tool: 'observe' });
       return { text: 'Active window: Fake (test driver)\nCursor: 500,500', data: FAKE_PNG, mimeType: 'image/png' };
@@ -94,6 +113,23 @@ function linuxDriver() {
       if (pressEnter) await run('xdotool', ['key', 'Return']);
       return 'typed';
     },
+    async scroll(x, y, direction, amount) {
+      const [pxX, pxY] = await px(x, y);
+      const btn = { up: 4, down: 5, left: 6, right: 7 }[direction] || 5;
+      const notches = Math.max(1, Math.min(50, Math.round((amount || 500) / 40)));
+      const args = ['mousemove', String(pxX), String(pxY), 'click',
+        '--repeat', String(notches), '--delay', '10', String(btn)];
+      if (await run('xdotool', args) === null)
+        throw new Error('xdotool failed — install xdotool (X11/XWayland only)');
+      return 'scrolled ' + direction;
+    },
+    async hotkey(keys) {
+      const combo = keyCombo(keys);
+      if (!combo) throw new Error('unknown key in "' + keys + '"');
+      if (await run('xdotool', ['key', combo]) === null)
+        throw new Error('xdotool failed — install xdotool (X11/XWayland only)');
+      return 'pressed ' + keys;
+    },
     async observe() {
       const [title, mouse, shot] = await Promise.all([
         run('xdotool', ['getactivewindow', 'getwindowname']),
@@ -153,6 +189,35 @@ function macDriver() {
       if (child === null) throw new Error('osascript failed — allow Accessibility for the app running this server');
       if (pressEnter) await osa('tell application "System Events" to key code 36');
       return 'typed';
+    },
+    async scroll(x, y, direction, amount) {
+      // No scroll-wheel event in System Events; page keys are the honest
+      // approximation (amount ~500 = half a screen = one page).
+      const code = { down: 121, up: 116, right: 124, left: 123 }[direction] || 121;
+      const pages = Math.max(1, Math.min(10, Math.round((amount || 500) / 500)));
+      for (let i = 0; i < pages; i++)
+        await osa('tell application "System Events" to key code ' + code);
+      return 'scrolled ' + direction;
+    },
+    async hotkey(keys) {
+      const names = String(keys || '').toLowerCase().split('+')
+        .map((k) => k.trim()).filter(Boolean);
+      const mods = { cmd: 'command down', command: 'command down',
+        ctrl: 'control down', control: 'control down',
+        alt: 'option down', option: 'option down', shift: 'shift down' };
+      const codes = { enter: 36, return: 36, tab: 48, escape: 53, esc: 53,
+        backspace: 51, delete: 117, space: 49, up: 126, down: 125,
+        left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121 };
+      const using = names.filter((n) => mods[n]).map((n) => mods[n]);
+      const key = names.find((n) => !mods[n]);
+      if (!key) throw new Error('unknown key in "' + keys + '"');
+      const suffix = using.length ? ' using {' + using.join(', ') + '}' : '';
+      if (codes[key] != null)
+        await osa('tell application "System Events" to key code ' + codes[key] + suffix);
+      else if (key.length === 1)
+        await osa('tell application "System Events" to keystroke "' + key + '"' + suffix);
+      else throw new Error('unknown key in "' + keys + '"');
+      return 'pressed ' + keys;
     },
     async observe() {
       const [title, shot] = await Promise.all([
@@ -214,6 +279,41 @@ function windowsDriver() {
         (pressEnter ? '; [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")' : '');
       if (await ps(script, text) === null) throw new Error('type failed via PowerShell');
       return 'typed';
+    },
+    async scroll(x, y, direction, amount) {
+      const horiz = direction === 'left' || direction === 'right';
+      const sign = direction === 'up' || direction === 'right' ? 1 : -1;
+      const delta = sign * Math.min(5000, Math.max(20, amount || 500));
+      const script = mouse + `
+        $w=[M]::GetSystemMetrics(0); $h=[M]::GetSystemMetrics(1);
+        [M]::SetCursorPos([int](${clamp999(x)}/999*($w-1)),[int](${clamp999(y)}/999*($h-1)));
+        [M]::mouse_event(${horiz ? 4096 : 2048},0,0,${delta},[IntPtr]::Zero)`;
+      if (await ps(script) === null) throw new Error('scroll failed via PowerShell');
+      return 'scrolled ' + direction;
+    },
+    async hotkey(keys) {
+      // SendKeys syntax: ^ ctrl, % alt, + shift, {ENTER} etc. Key names
+      // are validated against a fixed map, never interpolated raw.
+      const names = String(keys || '').toLowerCase().split('+')
+        .map((k) => k.trim()).filter(Boolean);
+      const mods = { ctrl: '^', control: '^', alt: '%', shift: '+' };
+      const special = { enter: '{ENTER}', return: '{ENTER}', tab: '{TAB}',
+        escape: '{ESC}', esc: '{ESC}', backspace: '{BACKSPACE}',
+        delete: '{DELETE}', space: ' ', up: '{UP}', down: '{DOWN}',
+        left: '{LEFT}', right: '{RIGHT}', home: '{HOME}', end: '{END}',
+        pageup: '{PGUP}', pagedown: '{PGDN}' };
+      let prefix = '', key = null;
+      for (const n of names) {
+        if (mods[n]) prefix += mods[n];
+        else if (n === 'cmd' || n === 'win' || n === 'super')
+          throw new Error('win key not supported via MCP hotkey on Windows');
+        else key = special[n] || (n.length === 1 ? n : null);
+      }
+      if (!key) throw new Error('unknown key in "' + keys + '"');
+      const script = `Add-Type -AssemblyName System.Windows.Forms;
+        [System.Windows.Forms.SendKeys]::SendWait('${prefix}${key}')`;
+      if (await ps(script) === null) throw new Error('hotkey failed via PowerShell');
+      return 'pressed ' + keys;
     },
     async observe() {
       const [title, shot] = await Promise.all([

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Skyglide MCP server: lets any MCP client (Claude Code, Cursor, ...) see
 // and drive this computer through Skyglide's hands. Stdio JSON-RPC, zero
-// dependencies. Tools: screenshot, observe, click, type.
+// dependencies. Tools: screenshot, observe, click, type, scroll, hotkey.
 // Coordinates are 0-999 across the screen, same as the Skyglide app.
 //
 // Run:  node mcp/server.js
@@ -50,6 +50,27 @@ const TOOLS = [
       required: ['text'],
     },
   },
+  {
+    name: 'scroll',
+    description: 'Scroll at x,y (0-999). amount is points, 500 is about half a screen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' }, y: { type: 'number' },
+        direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+        amount: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'hotkey',
+    description: 'Press a key combo like ctrl+c, cmd+shift+t, enter, escape.',
+    inputSchema: {
+      type: 'object',
+      properties: { keys: { type: 'string' } },
+      required: ['keys'],
+    },
+  },
 ];
 
 const text = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -79,6 +100,16 @@ async function callTool(name, args) {
       if (!t) throw new Error('type needs text');
       if (t.length > 10000) throw new Error('type text too long (max 10000 chars)');
       return text(await driver.type(t, !!a.press_enter));
+    }
+    case 'scroll': {
+      const direction = ['up', 'down', 'left', 'right'].includes(a.direction)
+        ? a.direction : 'down';
+      return text(await driver.scroll(
+        clamp999(a.x ?? 500), clamp999(a.y ?? 500), direction, a.amount));
+    }
+    case 'hotkey': {
+      if (!String(a.keys || '').trim()) throw new Error('hotkey needs keys');
+      return text(await driver.hotkey(String(a.keys)));
     }
     default:
       throw new Error('unknown tool ' + name);

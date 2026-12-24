@@ -48,7 +48,7 @@ test('mcp handshake, tool list, and every tool over stdio', async () => {
 
     const list = await s.call('tools/list');
     assert.deepEqual(list.result.tools.map((t) => t.name),
-      ['screenshot', 'observe', 'click', 'type']);
+      ['screenshot', 'observe', 'click', 'type', 'scroll', 'hotkey']);
     for (const t of list.result.tools) assert.equal(t.inputSchema.type, 'object');
 
     const shot = await s.call('tools/call', { name: 'screenshot', arguments: {} });
@@ -68,9 +68,16 @@ test('mcp handshake, tool list, and every tool over stdio', async () => {
       { name: 'type', arguments: { text: 'hello; rm -rf /', press_enter: true } });
     assert.equal(type.result.content[0].text, 'typed');
 
+    const scroll = await s.call('tools/call',
+      { name: 'scroll', arguments: { direction: 'down', amount: 500 } });
+    assert.equal(scroll.result.content[0].text, 'scrolled');
+    const hotkey = await s.call('tools/call',
+      { name: 'hotkey', arguments: { keys: 'ctrl+c' } });
+    assert.equal(hotkey.result.content[0].text, 'pressed ctrl+c');
+
     // The fake driver saw exactly those actions, text passed through as data.
     assert.deepEqual(s.actions().map((a) => a.tool),
-      ['screenshot', 'observe', 'click', 'type']);
+      ['screenshot', 'observe', 'click', 'type', 'scroll', 'hotkey']);
     assert.equal(s.actions()[3].text, 'hello; rm -rf /');
     assert.equal(s.actions()[3].pressEnter, true);
     assert.equal(s.actions()[2].button, 'right');

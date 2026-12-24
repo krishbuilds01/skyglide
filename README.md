@@ -89,6 +89,8 @@ Skydive does not have:
 - Region zoom: "what does that small text say?" crops and upscales
   just that part of the screen instead of a bigger screenshot
 - Demo mode: a safe scripted tour on your screen, touches nothing
+- File tools on every platform: list/find/move/trash/read directly,
+  never overwrites, trash is recoverable and undoable
 - One-tap updates on Mac
 - Key in macOS Keychain, no server in between, **no telemetry**
 
