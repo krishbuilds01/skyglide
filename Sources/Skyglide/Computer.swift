@@ -628,7 +628,7 @@ final class Computer {
     private func cachedApps() -> [(plain: String, url: URL)] { Self.cachedApps() }
 
     static func cachedApps() -> [(plain: String, url: URL)] {
-        if let appList, Date().timeIntervalSince(appList.at) < 120 { return appList.apps }
+        if let appList, appList.at.isFresh(within: 120) { return appList.apps }
         let apps = scanApps()
         appList = (Date(), apps)
         return apps

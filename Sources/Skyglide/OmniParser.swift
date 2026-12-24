@@ -11,14 +11,21 @@ import Foundation
 /// {"elements": [{"label": "Like", "x": 0.21, "y": 0.83}, ...]}
 /// with x/y normalized 0...1. Pixel coordinates are also accepted.
 enum OmniParser {
-    private static var lastFailure = Date.distantPast
+    // Monotonic: a wall-clock failure stamp in the future (clock
+    // set back) disabled icon grounding until it caught up.
+    private static var lastFailure = -Double.infinity
+    private static var inFlight = false
 
     static func elements(in frame: Frame) async -> [ScreenElement] {
-        // Don't pay a connection timeout after every action when no server runs.
-        guard Date().timeIntervalSince(lastFailure) > 60,
+        // Don't pay a connection timeout after every action when no
+        // server runs, and never stack duplicate parses.
+        guard !inFlight,
+              ProcessInfo.processInfo.systemUptime - lastFailure > 60,
               let jpeg = try? frame.jpeg(),
               let url = URL(string: "http://127.0.0.1:8000/parse")
         else { return [] }
+        inFlight = true
+        defer { inFlight = false }
         var request = URLRequest(url: url, timeoutInterval: 0.6)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -30,9 +37,10 @@ enum OmniParser {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = json["elements"] as? [[String: Any]]
         else {
-            lastFailure = Date()
+            lastFailure = ProcessInfo.processInfo.systemUptime
             return []
         }
+        lastFailure = -Double.infinity
         return elements(from: items)
     }
 
@@ -54,14 +62,23 @@ enum OmniParser {
                 .joined(separator: " ").prefix(60))
             guard !label.isEmpty else { continue }
             // Real OmniParser returns bbox [x1,y1,x2,y2]; click its centre.
-            var rawX = (item["x"] as? NSNumber)?.doubleValue
-            var rawY = (item["y"] as? NSNumber)?.doubleValue
+            // JSON true bridges to NSNumber 1: a boolean coord
+            // clicked the corner as if it were 999,999.
+            func number(_ value: Any?) -> Double? {
+                guard let number = value as? NSNumber,
+                      CFGetTypeID(number) != CFBooleanGetTypeID()
+                else { return nil }
+                return number.doubleValue
+            }
+            var rawX = number(item["x"])
+            var rawY = number(item["y"])
             if rawX == nil || rawY == nil,
-               let bbox = item["bbox"] as? [NSNumber], bbox.count == 4,
-               bbox[2].doubleValue >= bbox[0].doubleValue,
-               bbox[3].doubleValue >= bbox[1].doubleValue {
-                rawX = (bbox[0].doubleValue + bbox[2].doubleValue) / 2
-                rawY = (bbox[1].doubleValue + bbox[3].doubleValue) / 2
+               let bbox = item["bbox"] as? [Any], bbox.count == 4,
+               let x1 = number(bbox[0]), let y1 = number(bbox[1]),
+               let x2 = number(bbox[2]), let y2 = number(bbox[3]),
+               x2 >= x1, y2 >= y1 {
+                rawX = (x1 + x2) / 2
+                rawY = (y1 + y2) / 2
             }
             guard let rawX, let rawY,
                   rawX.isFinite, rawY.isFinite,

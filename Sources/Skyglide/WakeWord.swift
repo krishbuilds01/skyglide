@@ -100,10 +100,15 @@ final class WakeListener {
         finishing.removeAll { $0 === dead }
         // 1110: there was sound, but no speech in it.
         if error.code != 1110 { log.error("\(error.domain, privacy: .public) \(error.code)") }
+        // A finishing attempt failing the same way also backs off:
+        // only stamping the live one let a broken recognizer retry
+        // at full speed through the finishing queue.
+        if error.code != 1110 {
+            lastFailure = ProcessInfo.processInfo.systemUptime
+        }
         guard attempt === dead else { return }
         // It would go on swallowing sound. The next sound starts over.
         attempt = nil
-        lastFailure = ProcessInfo.processInfo.systemUptime
     }
 
     // "Play" is what the recognizer makes of "hey" in some American voices.
@@ -113,8 +118,16 @@ final class WakeListener {
 
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
-        // A runaway partial was tokenized whole on every update.
-        let text = textIn.count > 4000 ? String(textIn.prefix(4000)) : textIn
+        // A runaway partial was tokenized whole on every update,
+        // and count walked it first. Head+tail cap: the name at
+        // the end of a long stretch of talk was past the old
+        // head-only cap and never heard (bench/cont18-mac.js).
+        let text: String
+        if textIn.utf8.count > 4000 {
+            text = String(decoding: textIn.utf8.prefix(2000), as: UTF8.self)
+                + " "
+                + String(decoding: textIn.utf8.suffix(2000), as: UTF8.self)
+        } else { text = textIn }
         // Sets built once: this runs per transcription alternative,
         // per partial, while the wake word listens.
         // Join sky+glide as tokens: "sky-glide" and "sky  glide"

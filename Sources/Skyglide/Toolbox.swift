@@ -292,7 +292,7 @@ final class Toolbox {
 
     private func frontWindowKey(pid: pid_t) -> String {
         if let cached = windowKeyCache, cached.pid == pid,
-           Date().timeIntervalSince(cached.at) < 0.15 { return cached.key }
+           cached.at.isFresh(within: 0.15) { return cached.key }
         let key = measureFrontWindowKey(pid: pid)
         windowKeyCache = (pid, key, Date())
         return key
@@ -310,7 +310,10 @@ final class Toolbox {
                   let width = bounds["Width"] as? Double, width > 80 else { continue }
             let x = bounds["X"] as? Double ?? 0, y = bounds["Y"] as? Double ?? 0
             let height = bounds["Height"] as? Double ?? 0
-            guard x.isFinite, y.isFinite, width.isFinite, height.isFinite else { continue }
+            // Finite is not safe: Int(1e300) traps.
+            guard [x, y, width, height].allSatisfy({
+                $0.isFinite && abs($0) < 100_000
+            }) else { continue }
             return "\(pid)|\(number)|\(Int(x)),\(Int(y)),\(Int(width))x\(Int(height))"
         }
         return "\(pid)|unknown"
@@ -328,7 +331,7 @@ final class Toolbox {
         let windowChanged = window != cacheWindow
         elementCache = elementCache.filter { entry in
             entry.value.app != app
-                && now.timeIntervalSince(entry.value.at) < 120
+                && entry.value.at.isFresh(within: 120, now: now)
                 && (!windowChanged || entry.value.window == window
                     || entry.value.window == predictedWindow)
         }
@@ -377,7 +380,7 @@ final class Toolbox {
     /// result is dropped if the app or window changed underneath it.
     func prefetchAX() {
         guard !prefetchInFlight,
-              Date().timeIntervalSince(lastPrefetchAt) > 1.0,
+              !lastPrefetchAt.isFresh(within: 1.0),
               let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != getpid() else { return }
         prefetchInFlight = true
@@ -418,7 +421,7 @@ final class Toolbox {
                 && (hit.window == window || window.hasSuffix("|unknown"))
                 // 120 s, not 600: same window, scrolled content, and a
                 // remembered centre clicks whatever sits there now.
-                && now.timeIntervalSince(hit.at) < 120
+                && hit.at.isFresh(within: 120, now: now)
         }
         if let hit = elementCache["\(name)|\(query)"], fresh(hit) { return hit }
         guard allowPrefix, query.count >= 3 else { return nil }
@@ -524,7 +527,7 @@ final class Toolbox {
         // Partials arrive many times a second for the same label;
         // cancelling and recreating the 4 s task each time was churn
         // for a deadline that only needs refreshing once a second.
-        guard Date().timeIntervalSince(premoveScheduledAt) > 1 else { return }
+        guard !premoveScheduledAt.isFresh(within: 1) else { return }
         premoveScheduledAt = Date()
         premoveReturn?.cancel()
         premoveGeneration += 1
@@ -771,7 +774,7 @@ final class Toolbox {
         switch Tiers.classify(call, frontApp: frontApp) {
         case .never:
             throw ActionError("Refused: that action is never run (shell/erase/shutdown/keychain). Do it by hand if you meant it.")
-        case .confirm where Date().timeIntervalSince(confirmApprovedAt) > 180:
+        case .confirm where !confirmApprovedAt.isFresh(within: 180):
             throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
         case .confirm:
             // Single-use: approving "send this email" must not unlock
@@ -940,7 +943,7 @@ final class Toolbox {
             // old, or no click.
             guard let hit = lastMarks[mark], hit.app == front,
                   hit.window == window || window.hasSuffix("|unknown"),
-                  Date().timeIntervalSince(hit.at) < 60 else {
+                  hit.at.isFresh(within: 60) else {
                 return "Mark \(mark) is stale or unknown in \(front). look_again for fresh marks, or click_named."
             }
             try await clickAt(Screen.toScreen(x: Double(hit.x), y: Double(hit.y), in: bounds),
@@ -1418,7 +1421,7 @@ final class Toolbox {
         // Coordinate/mark clicks used to bypass the confirm tier that
         // click_named enforces: a snapped "Send message" gates too.
         if let cached, Tiers.isDangerous(cached.label), !confirmSpentThisCall {
-            guard Date().timeIntervalSince(confirmApprovedAt) <= 180 else {
+            guard confirmApprovedAt.isFresh(within: 180) else {
                 throw ActionError("confirm first: call confirm with exactly what will happen, wait for approved, then retry this step")
             }
             confirmApprovedAt = Date.distantPast
@@ -1430,9 +1433,9 @@ final class Toolbox {
         // another reason must not verify this click.
         if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
             let freshSignature = cached.map {
-                Date().timeIntervalSince($0.at) < 30 ? $0.signature : ""
+                $0.at.isFresh(within: 30) ? $0.signature : ""
             } ?? ""
-            let freshFocus = Date().timeIntervalSince(lastFocusAt) < 5
+            let freshFocus = lastFocusAt.isFresh(within: 5)
                 ? lastFocusSignature : ""
             clickVerify = (cached?.ax, freshSignature, pid, freshFocus)
         } else {
@@ -1691,7 +1694,11 @@ final class Toolbox {
 
 extension Int {
     /// Model-supplied numbers can be anything; a plain Int(_:) traps when out of range.
-    init(clamped value: Double) { self = Int(Swift.min(Swift.max(value, -1_000_000), 1_000_000)) }
+    init(clamped value: Double) {
+        // NaN slipped through min/max and Int(NaN) traps.
+        self = value.isFinite
+            ? Int(Swift.min(Swift.max(value, -1_000_000), 1_000_000)) : 0
+    }
 }
 
 /// Thread-safe pipe drain for JXA output.

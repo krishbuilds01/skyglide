@@ -16,13 +16,18 @@ final class HotKey {
     init?(_ action: @escaping () -> Void) {
         self.action = action
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
+        guard InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
             guard let context else { return noErr }
             Unmanaged<HotKey>.fromOpaque(context).takeUnretainedValue().action()
             return noErr
-        }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(),
+            &handler) == noErr else { return nil }
         let id = EventHotKeyID(signature: 0x5350_4456, id: 1) // "SPDV"
         guard RegisterEventHotKey(UInt32(Settings.hotKey.code), UInt32(Settings.hotKey.modifiers), id, GetApplicationEventTarget(), 0, &hotKey) == noErr else {
+            // Failable init never runs deinit: the handler leaked,
+            // holding an unretained pointer to a dead HotKey.
+            if let handler { RemoveEventHandler(handler) }
+            handler = nil
             return nil
         }
     }
@@ -156,7 +161,7 @@ struct CommandBarView: View {
             .onChange(of: text) {
                 // A pasted book sat in state and trimmed per render;
                 // send() already caps at 4000.
-                if text.count > 4000 { text = String(text.prefix(4000)) }
+                if text.utf8.count > 4000 { text = String(text.prefix(4000)) }
             }
             .onExitCommand(perform: close)
             .onAppear { focused = true }

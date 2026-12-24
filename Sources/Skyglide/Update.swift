@@ -16,7 +16,7 @@ enum Update {
     /// check is not cached, so the next open retries. `force` is the
     /// footer's Updates button, pressed on purpose.
     static func newer(force: Bool = false) async -> String? {
-        if !force, Date().timeIntervalSince(cachedAt) < 6 * 3600 {
+        if !force, cachedAt.isFresh(within: 6 * 3600) {
             if let cachedTag { return cachedTag }
             if checkedCurrent { return nil }
         }

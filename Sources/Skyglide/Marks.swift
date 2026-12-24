@@ -22,6 +22,10 @@ enum Marks {
             if marks.count >= cap { break }
             if element.role == "MenuBarItem" || element.role == "StaticText" { continue }
             if !element.enabled { continue } // a badge invites a click that cannot land
+            // Off-scale centre: badge clamped to the rim, click_mark
+            // landed somewhere else entirely.
+            if !(0...999).contains(element.x)
+                || !(0...999).contains(element.y) { continue }
             if marks.contains(where: {
                 abs($0.element.x - element.x) <= 6 && abs($0.element.y - element.y) <= 6
             }) { continue }

@@ -52,7 +52,7 @@ enum Browser {
         private var cachedWS: (url: String, at: Date)?
 
         private func socketURL() async throws -> URL {
-            if let cached = cachedWS, Date().timeIntervalSince(cached.at) < 4,
+            if let cached = cachedWS, cached.at.isFresh(within: 4),
                let url = URL(string: cached.url),
                Browser.isLocalCDP(url) {
                 return url
@@ -425,7 +425,7 @@ enum Browser {
         // Called from speech partials off the main actor; the
         // throttle stamp was an unsynchronised static.
         warmLock.lock()
-        let due = Date().timeIntervalSince(lastWarm) > 5
+        let due = !lastWarm.isFresh(within: 5)
         if due { lastWarm = Date() }
         warmLock.unlock()
         guard due else { return }

@@ -2137,4 +2137,44 @@ import Testing
         #expect(Counter.validEndpoint("http://[::1]:9999/x") != nil)
         #expect(Counter.validEndpoint("http://evil.example/x") == nil)
     }
+
+    @Test func cont18FreshnessAndCaps() {
+        // Future stamp (clock set back) is never fresh: it used to
+        // keep the confirm approval and marks alive forever.
+        let now = Date()
+        #expect(now.addingTimeInterval(3600).isFresh(within: 180, now: now) == false)
+        #expect(now.addingTimeInterval(-60).isFresh(within: 180, now: now))
+        #expect(now.addingTimeInterval(-181).isFresh(within: 180, now: now) == false)
+        #expect(Date.distantPast.isFresh(within: 180, now: now) == false)
+        // NaN model number clamps to 0, never traps.
+        #expect(Int(clamped: .nan) == 0)
+        #expect(Int(clamped: .infinity) == 1_000_000)
+        #expect(Int(clamped: -3.7) == -3)
+        // Password containing @: no tail of it in the log.
+        let summary = History.summarize("navigate",
+            ["url": "https://user:p@ss@example.com/path?token=secret"])
+        #expect(summary == "opened https://example.com/path")
+        #expect(!History.summarize("browser_open",
+            ["url": "https://user:" + String(repeating: "p", count: 9000)
+                + "@example.com/"]).contains("ppp"))
+        #expect(History.summarize("navigate",
+            ["url": "example.com/a?x=1"]) == "opened example.com/a")
+        // Wake name past the old head-only cap is heard now.
+        #expect(WakeListener.wordsAfterCall(
+            in: String(repeating: "blah ", count: 2000)
+                + "hey skyglide open youtube") == ["open", "youtube"])
+        // Boolean coords are not 999,999.
+        #expect(OmniParser.elements(from: [
+            ["label": "Like", "x": true, "y": true],
+            ["label": "Play", "bbox": [true, 0.1, 0.3, 0.3]],
+            ["label": "Save", "x": 0.5, "y": 0.5],
+        ]).map(\.label) == ["Save"])
+        // Off-scale marks are not offered.
+        let marks = Marks.select([
+            ScreenElement(role: "Button", label: "Far", x: 5000, y: 10),
+            ScreenElement(role: "Button", label: "Near", x: 100, y: 100),
+        ])
+        #expect(marks.map(\.element.label) == ["Near"])
+        #expect(marks.first?.number == 1)
+    }
 }

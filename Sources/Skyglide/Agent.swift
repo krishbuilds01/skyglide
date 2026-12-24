@@ -306,7 +306,7 @@ final class Agent: ObservableObject {
         if wantsMouse { toolbox.cancelPremoves() }
         guard wantsMouse, taskRunning, halt.reason == nil,
               Takeover.isPossible(usedHands: usedHands, isWorking: worker != nil || !queue.isEmpty,
-                                  isTalking: audio.isPlaying || Date().timeIntervalSince(saidAt) < 1) else { return }
+                                  isTalking: audio.isPlaying || saidAt.isFresh(within: 1)) else { return }
         log.info("user took the mouse")
         interruptByUser(.mouse)
         // Not over a reply that is still being read.
@@ -661,7 +661,7 @@ final class Agent: ObservableObject {
             // First picture + context at once: a model that starts blind
             // talks instead of opening things. Prewarmed during connect
             // when still fresh; a stale one would mislead, recapture.
-            if let prewarmFrame, Date().timeIntervalSince(prewarmFrame.at) < 3 {
+            if let prewarmFrame, prewarmFrame.at.isFresh(within: 3) {
                 self.prewarmFrame = nil
                 Task { await sendFrame(prewarmFrame.frame) }
             } else {
@@ -681,14 +681,20 @@ final class Agent: ObservableObject {
             saidText = saidIsOld ? text : saidText + text
             // A long reply grew without bound and every caption
             // resize walked it; the tail is what is shown/read.
-            if saidText.count > 4000 { saidText = String(saidText.suffix(4000)) }
+            if saidText.utf8.count > 4000 { saidText = String(saidText.suffix(4000)) }
             saidIsOld = false
             saidAt = Date()
             heardIsOld = true
             if Settings.screenText { overlay.showCaption(saidText) }
         case .inputText(let text):
-            if heardIsOld { instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 } }
+            if heardIsOld { instantFired = instantFired.filter { $0.value.isFresh(within: 20) } }
             heardText = heardIsOld ? text : heardText + text
+            // Unbounded, and fastPath rescans it per chunk: a long
+            // turn went quadratic (bench/cont18-mac.js). Tail only,
+            // like saidText; intents live in the newest words.
+            if heardText.utf8.count > 4000 {
+                heardText = String(heardText.suffix(4000))
+            }
             heardIsOld = false
             halt.heardWords(at: Self.now)
             fastPath(heardText)
@@ -879,7 +885,7 @@ final class Agent: ObservableObject {
     private func fastPath(_ partial: String) {
         let cleaned = Instant.clean(partial)
         if let lastPartial, lastPartial.text == cleaned,
-           Date().timeIntervalSince(lastPartial.at) < 1.5 { return }
+           lastPartial.at.isFresh(within: 1.5) { return }
         lastPartial = (cleaned, Date())
         let clock = Clocks.begin("partial")
         defer { Clocks.end("partial", clock) }
@@ -901,18 +907,21 @@ final class Agent: ObservableObject {
         // only when it grows: filtering it on every partial was O(n)
         // bookkeeping per transcript chunk.
         if instantFired.count > 32 {
-            instantFired = instantFired.filter { Date().timeIntervalSince($0.value) <= 20 }
+            instantFired = instantFired.filter { $0.value.isFresh(within: 20) }
         }
         let now = Date()
         for intent in Instant.parseIntents(partial, cleaned: cleaned)
-        where instantFired[intent.key].map({ now.timeIntervalSince($0) > 20 }) ?? true {
+        where instantFired[intent.key].map({ !$0.isFresh(within: 20, now: now) }) ?? true {
             // A growing search query refires as it grows, but cap it.
             if intent.key.hasPrefix("search:") {
-                searchFiredAt.removeAll { now.timeIntervalSince($0) > 20 }
+                searchFiredAt.removeAll { !$0.isFresh(within: 20, now: now) }
                 if searchFiredAt.count >= 3 { continue }
                 searchFiredAt.append(now)
             }
             instantFired[intent.key] = now
+            // Model batches cap at 8; instant fires queued without
+            // bound behind a busy worker, acting on a stale screen.
+            guard queue.count < 8 else { continue }
             instantCount += 1
             log.info("instant \(intent.key, privacy: .public)")
             if !taskRunning { taskRunning = true; usedHands = false; takeover.taskStarted(at: Self.now) }
@@ -1116,7 +1125,7 @@ final class Agent: ObservableObject {
         if phase == .ready || phase == .connecting || localBusy { overlay.showStop() } else { overlay.hideStop() }
         if phase != .ready { overlay.mood = .offline }
         else if worker != nil { overlay.mood = .working }
-        else if Date().timeIntervalSince(lastSpeechAt) < 0.6 { overlay.mood = .hearing }
+        else if lastSpeechAt.isFresh(within: 0.6) { overlay.mood = .hearing }
         else { overlay.mood = .listening }
     }
 }

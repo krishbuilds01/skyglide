@@ -12,6 +12,7 @@ final class VoicePreview: ObservableObject {
     private var player: AVAudioPlayer?
     private var cache: [Voice: Data] = [:]
     private var prefetching = false
+    private var playGeneration = 0
     private var inFlight: [Voice: Task<Data?, Never>] = [:]
 
     private var folder: URL {
@@ -39,14 +40,25 @@ final class VoicePreview: ObservableObject {
 
     func isCached(_ voice: Voice) -> Bool {
         if cached.contains(voice) || cache[voice] != nil { return true }
-        let exists = FileManager.default.fileExists(
-            atPath: folder.appendingPathComponent("\(voice.rawValue).wav").path)
+        // Existence alone marked a truncated/huge file cached; the
+        // fetch path then refetched while the panel showed ready.
+        let file = folder.appendingPathComponent("\(voice.rawValue).wav")
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: file.path))?[.size] as? Int ?? 0
+        let exists = size > 44 && size <= 3_000_000
         if exists { cached.insert(voice) }
         return exists
     }
 
     static func play(_ voice: Voice) async {
-        if let wav = await shared.fetch(voice) { shared.playWav(wav) }
+        // Rapid picks: the slower fetch used to play last, over the
+        // voice the user actually settled on.
+        shared.playGeneration += 1
+        let generation = shared.playGeneration
+        if let wav = await shared.fetch(voice),
+           generation == shared.playGeneration {
+            shared.playWav(wav)
+        }
     }
 
     private func fetch(_ voice: Voice) async -> Data? {

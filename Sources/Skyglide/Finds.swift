@@ -111,7 +111,7 @@ enum SmartTurn {
     private static var availableCache: (value: Bool, at: Date)?
     static var isAvailable: Bool {
         if let cached = availableCache,
-           Date().timeIntervalSince(cached.at) < 60 {
+           cached.at.isFresh(within: 60) {
             return cached.value
         }
         let size = (try? FileManager.default.attributesOfItem(

@@ -5,6 +5,16 @@ import Foundation
 /// text, lengths only). Where an action can be honestly reversed the
 /// entry carries what the undo needs; clicks and opens cannot, and
 /// undo says so instead of faking it.
+extension Date {
+    /// Age in [0, limit]. A bare `timeIntervalSince < limit` read a
+    /// future stamp (clock set back) as fresh forever — the confirm
+    /// approval, marks and caches never expired (bench/cont18-mac.js).
+    func isFresh(within limit: TimeInterval, now: Date = Date()) -> Bool {
+        let age = now.timeIntervalSince(self)
+        return age >= 0 && age <= limit
+    }
+}
+
 enum History {
     struct Entry: Codable {
         var at: String
@@ -58,7 +68,22 @@ enum History {
                     .split(whereSeparator: { $0.isWhitespace })
                     .joined(separator: " ")
                 e.tool = String(e.tool.prefix(64))
+                    .split(whereSeparator: { $0.isWhitespace })
+                    .joined(separator: " ")
                 e.at = String(e.at.prefix(40))
+                // Undo fields were trusted whole: a hand-edited log
+                // carried megabyte paths into move/trash undo.
+                e.undoName = e.undoName.map { String($0.prefix(200)) }
+                e.undoFrom = e.undoFrom.map { String($0.prefix(1000)) }
+                e.undoTo = e.undoTo.map { String($0.prefix(1000)) }
+                if let count = e.undoCount {
+                    e.undoCount = min(max(count, 0), 10000)
+                }
+                if let kind = e.undoKind, !["clipboard", "routine",
+                    "restore_text", "backspace", "move_back",
+                    "remove_empty_folder"].contains(kind) {
+                    e.undoKind = nil
+                }
                 if let text = e.undoText, text.count > 200_000 {
                     e.undoText = String(text.prefix(200_000))
                 }
@@ -118,18 +143,50 @@ enum History {
         case "save_routine": return "saved routine \"\(clean(args["name"] as? String ?? ""))\""
         case "open_app": return "opened \(clean(args["name"] as? String ?? ""))"
         case "navigate", "browser_open":
-            // No query/fragment/credentials in the log (history.js parity).
-            var raw = args["url"] as? String ?? ""
-            if let scheme = raw.range(of: "://"),
-               let at = raw.range(of: "@", range: scheme.upperBound..<raw.endIndex),
-               !raw[scheme.upperBound..<at.lowerBound].contains("/") {
-                raw.removeSubrange(scheme.upperBound...at.lowerBound)
-            } else if !raw.contains("://"), let at = raw.firstIndex(of: "@"),
-                      !raw[..<at].contains("/") {
-                raw.removeSubrange(...at) // user:pass@host, no scheme
+            // No query/fragment/credentials in the log (history.js
+            // parity). Byte scan, head only: splitting a 50k signed
+            // URL whole, and stripping to the FIRST @, leaked the
+            // tail of a password containing @ (bench/cont18-mac.js).
+            let raw = args["url"] as? String ?? ""
+            let bytes = Array(raw.utf8.prefix(8192))
+            var authStart = 0
+            if bytes.count >= 3 {
+                for i in 0...(bytes.count - 3) {
+                    // :// only counts as a scheme before any /?#.
+                    if bytes[i] == 47 || bytes[i] == 63 || bytes[i] == 35 {
+                        break
+                    }
+                    if bytes[i] == 58 && bytes[i + 1] == 47
+                        && bytes[i + 2] == 47 {
+                        authStart = i + 3
+                        break
+                    }
+                }
             }
-            let stripped = raw.split(whereSeparator: { $0 == "?" || $0 == "#" })
-                .first.map(String.init) ?? raw
+            var lastAt = -1
+            var authorityEnded = false
+            for i in authStart..<bytes.count {
+                if bytes[i] == 47 || bytes[i] == 63 || bytes[i] == 35 {
+                    authorityEnded = true
+                    break
+                }
+                if bytes[i] == 64 { lastAt = i }
+            }
+            let head: String
+            if !authorityEnded && raw.utf8.count > bytes.count {
+                // Authority runs past the scan cap: the @ splitting
+                // credentials from host may sit beyond it, so log
+                // the scheme alone rather than a password head.
+                head = String(decoding: bytes[..<authStart], as: UTF8.self)
+            } else if lastAt >= 0 {
+                head = String(decoding: bytes[..<authStart], as: UTF8.self)
+                    + String(decoding: bytes[(lastAt + 1)...].prefix(500),
+                             as: UTF8.self)
+            } else {
+                head = String(decoding: bytes.prefix(500), as: UTF8.self)
+            }
+            let stripped = head.split(whereSeparator: { $0 == "?" || $0 == "#" })
+                .first.map(String.init) ?? head
             return "opened \(clean(stripped))"
         case "click_named": return "clicked \"\(clean(args["label"] as? String ?? ""))\""
         case "move_file":
