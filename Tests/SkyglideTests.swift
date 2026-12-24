@@ -3706,4 +3706,79 @@ import Testing
         #expect(Schedules.parse(
             "is hafte somvaar subah 9 baje") != nil)
     }
+
+    @Test func cont41KholDoPachisGoodMorning() throws {
+        // Exact kholo command said khol/khol-do, not open-target.
+        #expect(Instant.parseIntents("naya tab khol do")
+            .first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("history khol")
+            .first?.args["keys"] == "cmd+y")
+        #expect(Instant.parseIntents("downloads khol do")
+            .first?.args["keys"] == "cmd+shift+j")
+        #expect(Instant.parseIntents("window band karo").isEmpty)
+        // Namaste / good-morning up front.
+        #expect(Instant.parseIntents("namaste youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("good morning scroll down")
+            .first?.args["direction"] == "down")
+        // Ko is grammar, not part of the search query.
+        #expect(Instant.parseIntents("cats ko youtube pe dhundo")
+            .first?.args["url"]?.contains("search_query=cats") == true)
+        #expect(Instant.parseIntents("search karo cats ko")
+            .first?.args["url"]?.contains("q=cats") == true)
+        #expect(Instant.parseIntents("arijit ko chalao")
+            .first?.args["url"]?.contains("search_query=arijit") == true)
+        // On/off, sound, joined-up targets.
+        #expect(Instant.parseIntents("volume off")
+            .first?.args["key"] == "mute")
+        #expect(Instant.parseIntents("sound badhao")
+            .first?.args["key"] == "volume_up")
+        #expect(Instant.parseIntents("music band karo")
+            .first?.args["key"] == "play_pause")
+        #expect(Instant.parseIntents("open khanacademy")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open eclipse")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open github desktop")
+            .first?.tool == "open_app")
+        #expect(Instant.clickCandidate("save wala button dabao")
+            == "save")
+        #expect(Instant.clickCandidate("settings click karna hai")
+            == "settings")
+        #expect(Instant.isStop("band kar"))
+        #expect(Instant.isStop("thehar jao"))
+        // Wake good-morning, shubh prabhat, skye-glide split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "good morning skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "shubh prabhat skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skye glide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglight open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglight is on") == nil)
+        // Schedules: pachis, twenty-five, trailing cadence,
+        // kal ke baad, ikkeesvi tareekh, tadke, disambar, som.
+        #expect(Schedules.parse("pachis minute baad") != nil)
+        #expect(Schedules.parse("twenty-five minute baad") != nil)
+        #expect(Schedules.parse(
+            "somvaar subah 9 baje har hafte") != nil)
+        #expect(Schedules.parse(
+            "1 tareekh subah 9 baje har mahine") != nil)
+        #expect(Schedules.parse(
+            "25 disambar subah 9 baje har saal") != nil)
+        #expect(Schedules.parse("kal ke baad subah 9 baje") != nil)
+        #expect(Schedules.parse("parso ke baad subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har mahine ki ikkeesvi tareekh subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har mahine ki pehli tareekh subah 9 baje") != nil)
+        #expect(Schedules.parse("har tadke 5 baje") != nil)
+        #expect(Schedules.parse("roz sandhya 6 baje") != nil)
+        #expect(Schedules.parse("har som subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har ikkeesve din subah 9 baje") != nil)
+    }
 }

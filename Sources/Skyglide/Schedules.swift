@@ -44,7 +44,21 @@ enum Schedules {
         "solah": "16", "satrah": "17", "atharah": "18",
         "unnees": "19", "bees": "20", "tees": "30",
         "chalis": "40", "pachaas": "50", "saath": "60",
-        "sattar": "70", "assi": "80", "nabbe": "90", "sau": "100"]
+        "sattar": "70", "assi": "80", "nabbe": "90", "sau": "100",
+        // "pachis minute baad": Hinglish past twenty, said whole.
+        "ikkis": "21", "bais": "22", "teis": "23",
+        "chaubees": "24", "pachis": "25", "pachchees": "25",
+        "chhabis": "26", "sattais": "27", "atthais": "28",
+        "untis": "29", "iktis": "31", "battis": "32",
+        "taintis": "33", "chauntis": "34", "paintis": "35",
+        "chhattis": "36", "saintis": "37", "artis": "38",
+        "untalis": "39", "iktalis": "41", "bayalis": "42",
+        "taintalis": "43", "chaualis": "44", "paintalis": "45",
+        "chhiyalis": "46", "saintalis": "47", "artalis": "48",
+        "unchaas": "49", "ikyaavan": "51", "bavan": "52",
+        "tirpan": "53", "chauvan": "54", "pachpan": "55",
+        "chhappan": "56", "sattaavan": "57", "athavan": "58",
+        "unsath": "59"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -58,7 +72,13 @@ enum Schedules {
         "gyarahve": "11", "gyarahva": "11",
         "barahve": "12", "barahva": "12",
         "terahve": "13", "chaudahve": "14",
-        "pandrahve": "15"]
+        "pandrahve": "15",
+        "solahve": "16", "satrahve": "17", "atharahve": "18",
+        "unneesve": "19", "beesve": "20", "ikkeesve": "21",
+        "baeesve": "22", "teeesve": "23", "chaubeesve": "24",
+        "pachcheesve": "25", "chhabbeesve": "26",
+        "sattaeesve": "27", "atthaeesve": "28",
+        "unteesve": "29", "teesve": "30", "ikteesve": "31"]
     private static let pluralDays = ["sundays": "sunday",
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
@@ -66,7 +86,10 @@ enum Schedules {
     private static let hinglishDayparts = ["subah": "morning",
         "savere": "morning", "savera": "morning",
         "dopahar": "afternoon", "shaam": "evening",
-        "sham": "evening", "raat": "night"]
+        "sham": "evening", "raat": "night",
+        // "har tadke 5 baje" / "sandhya 6 baje".
+        "tadke": "morning", "bhor": "morning",
+        "sandhya": "evening"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -80,7 +103,10 @@ enum Schedules {
         // Hindi weekday names, said Hinglish: "agle somvaar".
         "ravivaar", "ravivar", "somvaar", "somvar", "mangalvaar",
         "mangalvar", "budhvaar", "budhvar", "guruvaar", "guruvar",
-        "shukravaar", "shukravar", "shanivaar", "shanivar"]
+        "shukravaar", "shukravar", "shanivaar", "shanivar",
+        // Short weekday, said Hinglish: "har som subah 9".
+        "ravi", "som", "mangal", "budh", "guru",
+        "shukra", "shani"]
     private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
@@ -88,13 +114,20 @@ enum Schedules {
         "ravivaar": 1, "ravivar": 1, "somvaar": 2, "somvar": 2,
         "mangalvaar": 3, "mangalvar": 3, "budhvaar": 4, "budhvar": 4,
         "guruvaar": 5, "guruvar": 5, "shukravaar": 6, "shukravar": 6,
-        "shanivaar": 7, "shanivar": 7]
+        "shanivaar": 7, "shanivar": 7,
+        "ravi": 1, "som": 2, "mangal": 3, "budh": 4,
+        "guru": 5, "shukra": 6, "shani": 7]
     private static let months = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
         "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
         "october": 10, "nov": 11, "november": 11, "dec": 12,
-        "december": 12]
+        "december": 12,
+        // Hindi month names: "har saal 25 disambar subah 9".
+        "janvari": 1, "farvari": 2, "aprail": 4,
+        "joon": 6, "julaai": 7, "agast": 8,
+        "sitambar": 9, "aktoobar": 10, "navambar": 11,
+        "disambar": 12]
     private static let maxDom = [31, 29, 31, 30, 31, 30, 31, 31, 30,
                                  31, 30, 31]
     private static let nthMap = ["first": 1, "1st": 1, "second": 2,
@@ -204,6 +237,14 @@ enum Schedules {
         var parts = lowered
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
             .filter { $0 != "at" } // tabs too, like schedule.js \s+
+        // "twenty-five minute baad" is twenty five, not a date
+        // or a day range (those halves are not number words).
+        parts = parts.flatMap { part -> [String] in
+            let halves = part.split(separator: "-").map(String.init)
+            return halves.count == 2
+                && halves.allSatisfy { Self.wordNums[$0] != nil }
+                ? halves : [part]
+        }
         // Hinglish clock: "kal subah 9 baje" / "har roz shaam 6
         // baje" / "aaj raat 9 baje" is tomorrow/daily/tonight at
         // the daypart hour the parser below already knows.
@@ -326,6 +367,21 @@ enum Schedules {
                     mapped.append("1.25")
                 } else if part == "paune" {
                     mapped.append("0.75")
+                } else if part == "kal", index + 2 < parts.count,
+                          parts[index + 1] == "ke",
+                          parts[index + 2] == "baad" {
+                    // "kal ke baad subah 9" is parso, said long.
+                    mapped.append("parso"); index += 2
+                } else if part == "kal", index + 3 < parts.count,
+                          parts[index + 1] == "ke",
+                          ["agle", "agli", "agla"]
+                            .contains(parts[index + 2]),
+                          parts[index + 3] == "din" {
+                    mapped.append("parso"); index += 3
+                } else if part == "parso", index + 2 < parts.count,
+                          parts[index + 1] == "ke",
+                          parts[index + 2] == "baad" {
+                    mapped.append("narso"); index += 2
                 } else if part == "kal" {
                     mapped.append("tomorrow")
                 } else if part == "aaj" {
@@ -387,7 +443,18 @@ enum Schedules {
                                      "satrahvi": "17th",
                                      "atharahvi": "18th",
                                      "unneesvi": "19th",
-                                     "beesvi": "20th"][part],
+                                     "beesvi": "20th",
+                                     "ikkeesvi": "21st",
+                                     "baeesvi": "22nd",
+                                     "teeesvi": "23rd",
+                                     "chaubeesvi": "24th",
+                                     "pachcheesvi": "25th",
+                                     "chhabbeesvi": "26th",
+                                     "sattaeesvi": "27th",
+                                     "atthaeesvi": "28th",
+                                     "unteesvi": "29th",
+                                     "teesvi": "30th",
+                                     "ikteesvi": "31st"][part],
                           index + 1 < parts.count,
                           ["tareekh", "tarikh"]
                             .contains(parts[index + 1]) {
@@ -488,6 +555,13 @@ enum Schedules {
         // "subah 9 baje roz" is daily said last.
         if parts.count >= 3, parts.last == "daily" {
             parts = ["daily"] + Array(parts.dropLast())
+        }
+        // "somvaar subah 9 har hafte" / "1 tareekh subah 9 har
+        // mahine": the cadence said last is still the cadence.
+        if parts.count >= 3, let last = parts.last,
+           ["weekly", "monthly", "yearly"].contains(last),
+           parts.first != last {
+            parts = [last] + Array(parts.dropLast())
         }
         // "at 9pm tomorrow" / "9pm tonight" word order (JS parity).
         if parts.count == 2, ["tomorrow", "tonight"].contains(parts[1]) {
@@ -686,6 +760,21 @@ enum Schedules {
            ["daily", "weekday", "weekdays", "weekend", "weekends",
             "tomorrow", "tonight"].contains(parts[0]) {
             parts.removeLast()
+        }
+        // Daypart+hour collapse before the monthly canonical
+        // below: it bailed nil on [monthly, 1st, morning, 9]
+        // ("har mahine ki pehli tareekh subah 9") before the
+        // later collapse ever ran.
+        if parts.count >= 3,
+           let when = daypartTime[parts[parts.count - 2]],
+           let hour = Int(parts[parts.count - 1]
+               .split(separator: ":").first ?? ""),
+           (1...12).contains(hour),
+           !parts[parts.count - 1].hasSuffix("am"),
+           !parts[parts.count - 1].hasSuffix("pm") {
+            parts[parts.count - 1] += when.hasSuffix("am") ? "am" : "pm"
+            parts.remove(at: parts.count - 2)
+            if parts == ["every", parts[1]] { parts[0] = "daily" }
         }
         // Monthly said plainly (JS parity): canonicalise to the
         // "monthly on the N time" shape the parser below knows.
