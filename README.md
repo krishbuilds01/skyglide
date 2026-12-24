@@ -2,7 +2,7 @@
 
 <img src="docs/readme-header.png" width="100%" alt="Skyglide">
 
-**The free, hands-free alternative to OpenAI Skydive — for Mac, Windows and Linux.**
+**Free, open-source voice control for your computer. Talk and Skyglide clicks, types and opens apps on Mac, Windows and Linux. Powered by Gemini Live free tier. A free alternative to OpenAI Skydive.**
 
 Say **"Hey Skyglide"** and tell your computer what to do. It clicks, types,
 scrolls, drags, opens apps, browses the web, writes on your screen and
@@ -15,7 +15,11 @@ API key.
 
 
 
-https://github.com/user-attachments/assets/827afa44-5a60-4d49-acc8-d06deb256ca5
+
+
+https://github.com/user-attachments/assets/9266c27d-2ab9-484c-92af-d806f9ce5720
+
+
 
 
 
