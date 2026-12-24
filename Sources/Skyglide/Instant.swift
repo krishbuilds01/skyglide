@@ -498,6 +498,19 @@ enum Instant {
         "bigcommerce": "https://www.bigcommerce.com",
         "webstudio": "https://webstudio.is",
         "glide": "https://www.glideapps.com",
+        // Retool/Appsmith/Plane, said plainly.
+        "retool": "https://retool.com",
+        "appsmith": "https://www.appsmith.com",
+        "budibase": "https://budibase.com",
+        "tooljet": "https://tooljet.com",
+        "plane": "https://plane.so",
+        "huly": "https://huly.io",
+        "openproject": "https://www.openproject.org",
+        "taiga": "https://taiga.io",
+        "redmine": "https://www.redmine.org",
+        "odoo": "https://www.odoo.com",
+        "erpnext": "https://erpnext.com",
+        "dolibarr": "https://www.dolibarr.org",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -625,6 +638,11 @@ enum Instant {
         "woo commerce": "https://woocommerce.com",
         "type form": "https://www.typeform.com",
         "jot form": "https://www.jotform.com",
+        "open project": "https://www.openproject.org",
+        "erp next": "https://erpnext.com",
+        "tool jet": "https://tooljet.com",
+        "app smith": "https://www.appsmith.com",
+        "budi base": "https://budibase.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -722,6 +740,8 @@ enum Instant {
         "activitymonitor", "fontbook",
         "quicktime player", "diskutility",
         "appstore", "timemachine", "tv",
+        "journal", "passwords",
+        "iphone mirroring", "mirroring",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -1526,6 +1546,19 @@ enum Instant {
         "f10 dabaa dena": ("press_key", ["key": "f10"]),
         "f11 dabaa dena": ("press_key", ["key": "f11"]),
         "f12 dabaa dena": ("press_key", ["key": "f12"]),
+        // F1-f12 dabaa dijiyega: dijiye/dena were in.
+        "f1 dabaa dijiyega": ("press_key", ["key": "f1"]),
+        "f2 dabaa dijiyega": ("press_key", ["key": "f2"]),
+        "f3 dabaa dijiyega": ("press_key", ["key": "f3"]),
+        "f4 dabaa dijiyega": ("press_key", ["key": "f4"]),
+        "f5 dabaa dijiyega": ("press_key", ["key": "f5"]),
+        "f6 dabaa dijiyega": ("press_key", ["key": "f6"]),
+        "f7 dabaa dijiyega": ("press_key", ["key": "f7"]),
+        "f8 dabaa dijiyega": ("press_key", ["key": "f8"]),
+        "f9 dabaa dijiyega": ("press_key", ["key": "f9"]),
+        "f10 dabaa dijiyega": ("press_key", ["key": "f10"]),
+        "f11 dabaa dijiyega": ("press_key", ["key": "f11"]),
+        "f12 dabaa dijiyega": ("press_key", ["key": "f12"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -2064,7 +2097,31 @@ enum Instant {
                                     "taayajii ",
                                     "khaalujii ",
                                     "maamaajii ",
-                                    "chaachaajii "]
+                                    "chaachaajii ",
+                                    // "chaachijii/maamijii
+                                    // youtube kholo".
+                                    "chaachijii ",
+                                    "maamijii ",
+                                    "naanajii ",
+                                    "taaujiii ",
+                                    "buaajiii ",
+                                    "khalaajiii ",
+                                    "mausijiii ",
+                                    "phuphijiii ",
+                                    "jeejajiii ",
+                                    "bahanjii ",
+                                    "bahenjii ",
+                                    "bhaiyajii ",
+                                    "didijii ",
+                                    "jijajii ",
+                                    "saalajii ",
+                                    "saalijii ",
+                                    "bhabhijii ",
+                                    "daadijiii ",
+                                    "taayajiii ",
+                                    "khaalujiii ",
+                                    "maamaajiii ",
+                                    "chaachaajiii "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -2564,7 +2621,29 @@ enum Instant {
                                     " taayajii",
                                     " khaalujii",
                                     " maamaajii",
-                                    " chaachaajii"]
+                                    " chaachaajii",
+                                    " chaachijii",
+                                    " maamijii",
+                                    " naanajii",
+                                    " taaujiii",
+                                    " buaajiii",
+                                    " khalaajiii",
+                                    " mausijiii",
+                                    " phuphijiii",
+                                    " jeejajiii",
+                                    " bahanjii",
+                                    " bahenjii",
+                                    " bhaiyajii",
+                                    " didijii",
+                                    " jijajii",
+                                    " saalajii",
+                                    " saalijii",
+                                    " bhabhijii",
+                                    " daadijiii",
+                                    " taayajiii",
+                                    " khaalujiii",
+                                    " maamaajiii",
+                                    " chaachaajiii"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true

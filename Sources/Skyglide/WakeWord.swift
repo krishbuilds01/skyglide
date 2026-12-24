@@ -173,7 +173,14 @@ final class WakeListener {
         // "taaijii/jeeju skyglide" is a call too.
         "taaijii", "khaliji", "mousiji", "naaniji", "bhatijaa", "bhatijii", "potaa", "potii", "jeeju", "jiju", "bahnoi", "bahenoi", "bahan", "daadii", "naanaa", "naanii", "chaachaa", "chaachii", "maamaa", "maamii", "khaalaa", "khaaluu", "phuphii", "taayii",
         // "chaachiji/maamiji skyglide" is a call too.
-        "chaachiji", "maamiji", "naanaji", "taaujii", "buaajii", "khalaajii", "mausijii", "phuphijii", "jeejajii", "bahanji", "bahenji", "bhaiyaa", "didii", "jiji", "jijii", "saalaa", "saalii", "bhabhii", "mausii", "daadijii", "taayajii", "khaalujii", "maamaajii", "chaachaajii"]
+        "chaachiji", "maamiji", "naanaji", "taaujii", "buaajii", "khalaajii", "mausijii", "phuphijii", "jeejajii", "bahanji", "bahenji", "bhaiyaa", "didii", "jiji", "jijii", "saalaa", "saalii", "bhabhii", "mausii", "daadijii", "taayajii", "khaalujii", "maamaajii", "chaachaajii",
+        // "chaachijii/maamijii skyglide" is a call too.
+        "chaachijii", "maamijii", "naanajii", "taaujiii",
+        "buaajiii", "khalaajiii", "mausijiii", "phuphijiii",
+        "jeejajiii", "bahanjii", "bahenjii", "bhaiyajii",
+        "didijii", "jijajii", "saalajii", "saalijii",
+        "bhabhijii", "daadijiii", "taayajiii", "khaalujiii",
+        "maamaajiii", "chaachaajiii"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -202,7 +209,8 @@ final class WakeListener {
         "skygladdiii", "skyglaadiii", "skygladiii",
         "skygladdiiii", "skyglaadiiii", "skygladiiii",
         "skygladdiiiii", "skyglaadiiiii", "skygladiiiii",
-        "skygladdiiiiii", "skyglaadiiiiii", "skygladiiiiii"]
+        "skygladdiiiiii", "skyglaadiiiiii", "skygladiiiiii",
+        "skygladdiiiiiii", "skyglaadiiiiiii", "skygladiiiiiii"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -331,7 +339,8 @@ final class WakeListener {
                 "gladdiii", "glaadiii", "gladiii",
                 "gladdiiii", "glaadiiii", "gladiiii",
                 "gladdiiiii", "glaadiiiii", "gladiiiii",
-                "gladdiiiiii", "glaadiiiiii", "gladiiiiii"]
+                "gladdiiiiii", "glaadiiiiii", "gladiiiiii",
+                "gladdiiiiiii", "glaadiiiiiii", "gladiiiiiii"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
