@@ -507,6 +507,16 @@ enum Schedules {
     }
 
     static func parse(_ textIn: String) -> Spec? {
+        if let spec = parseOnce(textIn) { return spec }
+        // Elongated ASR ("har somwaaraaaaa", "roz fajarrrrrr",
+        // "9 janawariiiii") retries squeezed, on a miss only.
+        for variant in Instant.squeezed(textIn.lowercased()) {
+            if let spec = parseOnce(variant) { return spec }
+        }
+        return nil
+    }
+
+    private static func parseOnce(_ textIn: String) -> Spec? {
         // No real spec is longer; a huge one was lowercased and
         // split whole on every due() check.
         guard textIn.count <= 200 else { return nil }

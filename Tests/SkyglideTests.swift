@@ -5195,4 +5195,59 @@ import Testing
         #expect(Schedules.parse(
             "har saal 9 janawariiii subah 9 baje") != nil)
     }
+
+    @Test func cont66SqueezedElongationKholoDijiyegaaaSomwaaraaaaa() throws {
+        // Any elongation now squeezes to a listed form, no new
+        // list entry per length (chaachijiiiii was absent).
+        #expect(Instant.squeezed("scrolll downnn").first
+            == "scroll down")
+        #expect(Instant.squeezed("open chrome").isEmpty)
+        #expect(Instant.parseIntents("chaachijiiiii youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scrolll downnn")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down bhabhijiiiii")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("home dabaa dijiyegaaa")
+            .first?.args["key"] == "home")
+        #expect(Instant.parseIntents("open goooogle")
+            .first?.tool == "browser_open")
+        #expect(Instant.clickCandidate("clickkk save") == "save")
+        #expect(Instant.isStop("stooop"))
+        #expect(Instant.isStop("rukooo"))
+        // Loggly/crazy egg/boot camp assistant, said plainly.
+        #expect(Instant.parseIntents("open loggly")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open crazy egg")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open boot camp assistant")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open audio midi setup")
+            .first?.tool == "open_app")
+        // Wake squeezes for matching, returns words as heard.
+        #expect(WakeListener.wordsAfterCall(
+            in: "chaachijiiiii skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skygladdiiiiiiiiii open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky gladdiiiiiiiiii open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky gladdiiiiiiiiii is on") == nil)
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglide play loooove")
+            == ["play", "loooove"])
+        // Schedules squeeze on a miss only.
+        #expect(Schedules.parse(
+            "har somwaaraaaaa subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "har jummawaaraaaaa subah 9 baje") != nil)
+        #expect(Schedules.parse("roz fajarrrrrr 5 baje") != nil)
+        #expect(Schedules.parse("roz iftariiiiii 7 baje") != nil)
+        #expect(Schedules.parse(
+            "har saal 9 janawariiiii subah 9 baje") != nil)
+        #expect(Schedules.parse("wheneverrr") == nil)
+    }
 }

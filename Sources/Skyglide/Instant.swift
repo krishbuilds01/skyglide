@@ -539,6 +539,21 @@ enum Instant {
         "heap": "https://www.heap.io",
         "segment": "https://segment.com",
         "rudderstack": "https://www.rudderstack.com",
+        // Loggly/Papertrail/Airbrake, said plainly.
+        "loggly": "https://www.loggly.com",
+        "papertrail": "https://www.papertrail.com",
+        "airbrake": "https://airbrake.io",
+        "raygun": "https://raygun.com",
+        "umami": "https://umami.is",
+        "matomo": "https://matomo.org",
+        "clicky": "https://clicky.com",
+        "mouseflow": "https://mouseflow.com",
+        "crazyegg": "https://www.crazyegg.com",
+        "optimizely": "https://www.optimizely.com",
+        "vwo": "https://vwo.com",
+        "splitio": "https://www.split.io",
+        "configcat": "https://configcat.com",
+        "flagsmith": "https://www.flagsmith.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -684,6 +699,10 @@ enum Instant {
         "uptime robot": "https://uptimerobot.com",
         "better stack": "https://betterstack.com",
         "rudder stack": "https://www.rudderstack.com",
+        "crazy egg": "https://www.crazyegg.com",
+        "split io": "https://www.split.io",
+        "config cat": "https://configcat.com",
+        "flag smith": "https://www.flagsmith.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -787,6 +806,8 @@ enum Instant {
         "image playground", "dvd player",
         "script editor", "color picker",
         "system information", "airport utility",
+        "boot camp assistant", "audio midi setup",
+        "remote desktop",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -2333,6 +2354,46 @@ enum Instant {
         return !previousWasSpace // empty or trailing space is not clean
     }
 
+    /// Elongated ASR ("chaachijiiiii", "scrolll downnn",
+    /// "dabaa dijiyegaaa") missed every list, and each new
+    /// length needed a new list entry. On a miss only, squeeze
+    /// letter runs of 3+ and retry: vowels and l/s/f/z keep 2
+    /// ("scrolll"->"scroll", "dijiyegaaa"->"dijiyegaa"), other
+    /// consonants keep 1 ("downnn"->"down"); then all-2 and
+    /// all-1 as further tries. Hits never pay for this, and a
+    /// search query that already matched is never rewritten.
+    static func squeezed(_ text: String) -> [String] {
+        func squeeze(_ keep: (UInt8) -> Int) -> String {
+            // Runs under 3 stay whole ("scroll", "hello"); only
+            // a run of 3+ squeezes down to keep().
+            let bytes = [UInt8](text.utf8)
+            var out: [UInt8] = []
+            var index = 0
+            while index < bytes.count {
+                var end = index
+                while end < bytes.count, bytes[end] == bytes[index] {
+                    end += 1
+                }
+                let run = end - index
+                let kept = run < 3 ? run : keep(bytes[index])
+                out.append(contentsOf: bytes[index..<(index + kept)])
+                index = end
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+        let smart = squeeze { byte in
+            // aeiou + l/s/f/z double naturally; the rest single.
+            [97, 101, 105, 111, 117, 108, 115, 102, 122]
+                .contains(byte) ? 2 : 1
+        }
+        var tries: [String] = []
+        for variant in [smart, squeeze { _ in 2 }, squeeze { _ in 1 }]
+        where variant != text && !tries.contains(variant) {
+            tries.append(variant)
+        }
+        return tries
+    }
+
     private static func nav(_ url: String, _ label: String) -> Intent {
         Intent(tool: "browser_open", args: ["url": url], key: "nav:\(url)", label: label)
     }
@@ -3413,6 +3474,14 @@ enum Instant {
         for (index, part) in parts.enumerated() {
             let complete = index < parts.count - 1
             var intent = segmentIntent(cleaned: part, complete: complete, opened: opened)
+            if intent == nil {
+                for variant in squeezed(part) {
+                    intent = segmentIntent(cleaned: variant,
+                                           complete: complete,
+                                           opened: opened)
+                    if intent != nil { break }
+                }
+            }
             if intent == nil, !opened.isEmpty, part.hasPrefix("go ") {
                 let query = String(part.dropFirst(3))
                 if complete || query.contains(" ") {
@@ -3424,8 +3493,16 @@ enum Instant {
                 if intent.key.hasPrefix("nav:") { opened = intent.label }
             }
         }
-        if out.isEmpty, parts.count > 1, let whole = segmentIntent(cleaned: cleaned, complete: false) {
-            return [whole]
+        if out.isEmpty, parts.count > 1 {
+            if let whole = segmentIntent(cleaned: cleaned, complete: false) {
+                return [whole]
+            }
+            for variant in squeezed(cleaned) {
+                if let whole = segmentIntent(cleaned: variant,
+                                             complete: false) {
+                    return [whole]
+                }
+            }
         }
         return out
     }
@@ -3465,6 +3542,20 @@ enum Instant {
     /// questions, negations, keys ("press enter") and anything that is
     /// not clearly naming a control.
     static func clickCandidate(_ partial: String, cleaned preCleaned: String? = nil) -> String? {
+        if let hit = clickCandidateOnce(partial, cleaned: preCleaned) {
+            return hit
+        }
+        // "clickkk saveee" pre-moves too (never a click itself).
+        let cleaned = preCleaned ?? clean(partial)
+        for variant in squeezed(cleaned) {
+            if let hit = clickCandidateOnce(variant, cleaned: variant) {
+                return hit
+            }
+        }
+        return nil
+    }
+
+    private static func clickCandidateOnce(_ partial: String, cleaned preCleaned: String? = nil) -> String? {
         var seg = stripTail(stripPrefixes(preCleaned ?? clean(partial)))
         guard !isBlocked(seg) else { return nil }
         // Last click segment wins: "open chrome and click sign in".
@@ -3552,8 +3643,13 @@ enum Instant {
     /// Bare stop while working = barge-in, not a task for the model.
     static func isStop(_ text: String, cleaned preCleaned: String? = nil) -> Bool {
         // "please stop" / "hey skyglide stop" is still a stop.
-        stopPhrases.contains(stripTail(
-            stripPrefixes(stripTail(preCleaned ?? clean(text)))))
+        let cleaned = preCleaned ?? clean(text)
+        func hit(_ seg: String) -> Bool {
+            stopPhrases.contains(stripTail(
+                stripPrefixes(stripTail(seg))))
+        }
+        // "stooop" / "rukooo" is still a stop.
+        return hit(cleaned) || squeezed(cleaned).contains(where: hit)
     }
 
     /// Model tool call that repeats a fast-path fire within the window:

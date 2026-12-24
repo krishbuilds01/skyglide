@@ -240,6 +240,28 @@ final class WakeListener {
         // "excuse me skyglide" / "hey buddy skyglide".
         "me", "buddy", "friend"]
 
+    /// Letter runs of 3+ squeezed for matching only: vowels
+    /// and l/s/f/z keep 2, other consonants keep 1, so any
+    /// elongation of a listed greeting/name form matches.
+    private nonisolated static func squeezed(_ word: String) -> String {
+        let bytes = [UInt8](word.utf8)
+        var out: [UInt8] = []
+        var index = 0
+        while index < bytes.count {
+            var end = index
+            while end < bytes.count, bytes[end] == bytes[index] {
+                end += 1
+            }
+            let run = end - index
+            let keep = [97, 101, 105, 111, 117, 108, 115, 102, 122]
+                .contains(bytes[index]) ? 2 : 1
+            let kept = run < 3 ? run : keep
+            out.append(contentsOf: bytes[index..<(index + kept)])
+            index = end
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
     /// What follows "Hey Skyglide" anywhere, or the name at the start of a sentence. Nil without it.
     nonisolated static func wordsAfterCall(in textIn: String) -> [String]? {
         // A runaway partial was tokenized whole on every update,
@@ -322,6 +344,10 @@ final class WakeListener {
             raw = tokens
         }
         var words: [String] = []
+        // Matching uses squeezed tokens ("chaachijiiiii",
+        // "skygladdiiiiiiiiii", "heyyy" -> the listed forms);
+        // returned words stay exactly as heard.
+        var match: [String] = []
         var wordStarts: Set<Int> = []
         words.reserveCapacity(raw.count)
         var index = 0
@@ -332,7 +358,7 @@ final class WakeListener {
             // "sky glides" / "sky glyde" are the name split in two.
             // "sky light" is what some voices make of the name.
             // "skye glide" / "skai glide" are the same split.
-            if ["sky", "skye", "skai"].contains(raw[index]),
+            if ["sky", "skye", "skai"].contains(squeezed(raw[index])),
                index + 1 < raw.count,
                ["glide", "glides", "glyde", "glydes", "light", "guide", "glided",
                 "glider", "glyder", "lights", "glidee", "glydee",
@@ -358,10 +384,12 @@ final class WakeListener {
                 "gladdiiiiiii", "glaadiiiiiii", "gladiiiiiii",
                 "gladdiiiiiiii", "glaadiiiiiiii", "gladiiiiiiii",
                 "gladdiiiiiiiii", "glaadiiiiiiiii", "gladiiiiiiiii"]
-                .contains(raw[index + 1]) {
-                words.append("skyglide"); index += 2
+                .contains(squeezed(raw[index + 1])) {
+                words.append("skyglide"); match.append("skyglide")
+                index += 2
             } else {
-                words.append(raw[index]); index += 1
+                words.append(raw[index])
+                match.append(squeezed(raw[index])); index += 1
             }
         }
         // Up to two filler words may sit between greeting and
@@ -372,14 +400,14 @@ final class WakeListener {
         guard let call = words.indices.first(where: {
             // A variant at a sentence start ("Skylide, open…")
             // is the call; mid-sentence it still needs a greeting.
-            soundsLike.contains(words[$0])
+            soundsLike.contains(match[$0])
                 && (wordStarts.contains($0)
-                    || ($0 > 0 && greetings.contains(words[$0 - 1]))
-                    || ($0 > 1 && fillers.contains(words[$0 - 1])
-                        && greetings.contains(words[$0 - 2]))
-                    || ($0 > 2 && fillers.contains(words[$0 - 1])
-                        && fillers.contains(words[$0 - 2])
-                        && greetings.contains(words[$0 - 3])))
+                    || ($0 > 0 && greetings.contains(match[$0 - 1]))
+                    || ($0 > 1 && fillers.contains(match[$0 - 1])
+                        && greetings.contains(match[$0 - 2]))
+                    || ($0 > 2 && fillers.contains(match[$0 - 1])
+                        && fillers.contains(match[$0 - 2])
+                        && greetings.contains(match[$0 - 3])))
         }) else { return nil }
         // Calling twice is still only calling: skip greetings, the name
         // again and a possessive "s" right after the call, but keep
@@ -387,7 +415,7 @@ final class WakeListener {
         // request ("hey skyglide 5") read as a bare call.
         var start = call + 1
         while start < words.count,
-              soundsLike.contains(words[start]) || greetings.contains(words[start])
+              soundsLike.contains(match[start]) || greetings.contains(match[start])
                 || words[start] == "s" {
             start += 1
         }
