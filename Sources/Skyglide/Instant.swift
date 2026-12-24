@@ -266,6 +266,13 @@ enum Instant {
         "gamma": "https://gamma.app",
         "v0": "https://v0.app",
         "characterai": "https://character.ai",
+        // Sora/Kling/Pika, said plainly, not in table.
+        "sora": "https://sora.chatgpt.com",
+        "kling": "https://klingai.com",
+        "pika": "https://pika.art",
+        "ideogram": "https://ideogram.ai",
+        "leonardo": "https://leonardo.ai",
+        "udio": "https://www.udio.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -377,6 +384,7 @@ enum Instant {
         "mimestream", "superhuman", "amie", "morgen",
         "hidden bar", "the unarchiver", "tidal", "deezer",
         "windsurf", "trae", "antigravity", "kiro",
+        "anki", "zotero", "calibre",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -882,6 +890,16 @@ enum Instant {
         "bookmarks dikhao": ("hotkey", ["keys": "cmd+shift+o"]),
         "page pe dhundo": ("hotkey", ["keys": "cmd+f"]),
         "find karo page pe": ("hotkey", ["keys": "cmd+f"]),
+        // Paste/cut/save/print kar do, said plainly.
+        "paste kar do": ("hotkey", ["keys": "cmd+v"]),
+        "paste kar lo": ("hotkey", ["keys": "cmd+v"]),
+        "cut kar do": ("hotkey", ["keys": "cmd+x"]),
+        "save kar do": ("hotkey", ["keys": "cmd+s"]),
+        "save kar lo": ("hotkey", ["keys": "cmd+s"]),
+        "print kar do": ("hotkey", ["keys": "cmd+p"]),
+        "poora select karo": ("hotkey", ["keys": "cmd+a"]),
+        "poora select kar do": ("hotkey", ["keys": "cmd+a"]),
+        "awaz poori band karo": ("system_key", ["key": "mute"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -1004,7 +1022,12 @@ enum Instant {
                                     // "guruji/teacher/yaaron/
                                     // doston youtube kholo".
                                     "guruji ", "teacher ",
-                                    "yaaron ", "doston "]
+                                    "yaaron ", "doston ",
+                                    // "papa/mummy/behen/chotu/
+                                    // raja youtube kholo".
+                                    "papa ", "mummy ",
+                                    "behen ", "chotu ",
+                                    "raja "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1120,7 +1143,9 @@ enum Instant {
                                     " dhanyawad", " buddy",
                                     " chacha", " guruji",
                                     " teacher", " yaaron",
-                                    " doston"]
+                                    " doston", " papa",
+                                    " mummy", " behen",
+                                    " chotu", " raja"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true
@@ -1736,6 +1761,7 @@ enum Instant {
                 || first == 101 || first == 108
                 || first == 102 || first == 117
                 || first == 116
+                || first == 114
                 || first == 121 else { return seg }
         var seg = seg
         var stripped = true

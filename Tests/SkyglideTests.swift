@@ -4010,4 +4010,61 @@ import Testing
         #expect(Schedules.parse("chaalis minute baad") != nil)
         #expect(Schedules.parse("ikkees minute baad") != nil)
     }
+
+    @Test func cont45PapaKholoPasteKarDoPehleDin() throws {
+        // Papa/mummy/behen/chotu/raja prefix and tail.
+        #expect(Instant.parseIntents("papa youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("mummy scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("raja youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down chotu")
+            .first?.args["direction"] == "down")
+        // Paste/cut/save/print kar do, poora select.
+        #expect(Instant.parseIntents("paste kar do")
+            .first?.args["keys"] == "cmd+v")
+        #expect(Instant.parseIntents("cut kar do")
+            .first?.args["keys"] == "cmd+x")
+        #expect(Instant.parseIntents("save kar do")
+            .first?.args["keys"] == "cmd+s")
+        #expect(Instant.parseIntents("print kar do")
+            .first?.args["keys"] == "cmd+p")
+        #expect(Instant.parseIntents("poora select karo")
+            .first?.args["keys"] == "cmd+a")
+        #expect(Instant.parseIntents("awaz poori band karo")
+            .first?.args["key"] == "mute")
+        #expect(Instant.parseIntents("open sora")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open kling")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open anki")
+            .first?.tool == "open_app")
+        // Wake papa/raja, skygliide, sky glede split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "papa skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "raja skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skygliide open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glede open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glede is on") == nil)
+        // Schedules: pehle din, ki grammar, aadhi raat ko,
+        // din bhar, sanjh, paintees spelling.
+        #expect(Schedules.parse(
+            "mahine ke pehle din subah 9 baje") != nil)
+        #expect(Schedules.parse("kal ki subah 9 baje") != nil)
+        #expect(Schedules.parse("aaj ki raat 9 baje") != nil)
+        #expect(Schedules.parse(
+            "somvaar ki subah 9 baje") != nil)
+        #expect(Schedules.parse("roz aadhi raat ko") != nil)
+        #expect(Schedules.parse("din bhar baad") != nil)
+        #expect(Schedules.parse("roz sanjh 6 baje") != nil)
+        #expect(Schedules.parse("paintees minute baad") != nil)
+    }
 }

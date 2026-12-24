@@ -82,7 +82,11 @@ enum Schedules {
         "ikkees": "21", "baees": "22",
         "chhabbees": "26", "sattaees": "27",
         "atthaaees": "28", "untees": "29",
-        "iktees": "31"]
+        "iktees": "31",
+        // More spelling variants: paintees, chhattees.
+        "paintees": "35", "chhattees": "36",
+        "saintees": "37", "adtees": "38",
+        "untaalees": "39", "iktaalees": "41"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -113,7 +117,8 @@ enum Schedules {
         "sham": "evening", "raat": "night",
         // "har tadke 5 baje" / "sandhya 6 baje".
         "tadke": "morning", "bhor": "morning",
-        "sandhya": "evening", "dupahar": "afternoon"]
+        "sandhya": "evening", "dupahar": "afternoon",
+        "sanjh": "evening"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -369,7 +374,8 @@ enum Schedules {
                                 // "kal shaam ko 6 baje": ko after
                                 // the daypart is grammar too.
                                 "morning", "afternoon", "evening",
-                                "night"].contains(last) {
+                                "night", "midnight",
+                                "noon"].contains(last) {
                     // "somvaar ko subah 9 baje": ko is grammar.
                 } else if ["saade", "sava", "paune"].contains(part),
                           index + 1 < parts.count,
@@ -466,7 +472,7 @@ enum Schedules {
                     mapped.append("midnight"); index += 1
                 } else if part == "bhar",
                           let last = mapped.last,
-                          ["week", "month", "monthly"]
+                          ["week", "month", "monthly", "day"]
                             .contains(last) {
                     // "hafte bhar baad" / "mahine bhar
                     // baad" is in a week/month; bhar is
@@ -523,8 +529,22 @@ enum Schedules {
                         && parts[index + 1] == "baad"
                     mapped.append(counted || after
                                   ? "month" : "monthly")
+                } else if ["pehle", "pehla"].contains(part),
+                          mapped.last == "monthly",
+                          index + 1 < parts.count,
+                          parts[index + 1] == "din" {
+                    // "mahine ke pehle din subah 9" is
+                    // monthly on the 1st, said Hinglish.
+                    mapped.append("1st"); index += 1
                 } else if part == "ki", mapped.last == "monthly" {
                     // the ki in "mahine ki 1 tareekh" is grammar
+                } else if part == "ki",
+                          let last = mapped.last,
+                          Self.dayNames.contains(last)
+                            || ["tomorrow", "tonight", "parso",
+                                "narso"].contains(last) {
+                    // "kal ki subah 9" / "somvaar ki
+                    // subah 9": ki is grammar there.
                 } else if part == "ke",
                           let last = mapped.last,
                           ["morning", "afternoon", "evening", "night",
