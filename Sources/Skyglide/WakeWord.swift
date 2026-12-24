@@ -154,7 +154,9 @@ final class WakeListener {
         "jethima", "pishi", "dadu", "thamma", "boudi", "mavshi", "atya", "baa",
         "bapa", "foi", "masa", "masi", "ben", "thangi", "doddamma", "chikkamma",
         "atte", "mava", "pinni", "babai", "periyamma", "athai", "paati", "thatha",
-        "ammaji", "sardarji"]
+        "ammaji", "sardarji",
+        // "jija/bahu/guru skyglide" is a call too.
+        "jija", "sali", "bahu", "guru", "shishya", "mosaji", "mosiji", "kaku", "kakima", "dewrani", "nanand", "nawasa", "nawasi", "parpota", "babuji", "buaji", "fufaji", "mausiji", "dadiji", "bhaiyya", "bhau", "kakaji", "kakiji"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",
@@ -174,7 +176,8 @@ final class WakeListener {
         "skyglydde", "skyglaydee", "skiglydde",
         "skygliidee", "skyglyiddee",
         "skyglyidee", "skyglidddee", "skyglaidee",
-        "skygliidd", "skyglaydd", "skiglidee", "skyglaidd"]
+        "skygliidd", "skyglaydd", "skiglidee", "skyglaidd",
+        "skyglad", "skyglaiid", "skyglayid", "skyglaydde"]
     // Built once, not a Set literal per partial per alternative.
     private nonisolated static let fillers: Set<String> = ["there", "so", "then", "now",
         "you", "um", "uh", "please", "ji",
@@ -294,7 +297,8 @@ final class WakeListener {
                 "glydd", "glidde", "glydee", "glyidde",
                 "glayde", "glydde", "glaydee", "gliidee",
                 "glyidee", "glidddee", "glaidee",
-                "gliidd", "glaydd", "glaidd"]
+                "gliidd", "glaydd", "glaidd",
+                "glad", "glaiid", "glayid", "glaydde"]
                 .contains(raw[index + 1]) {
                 words.append("skyglide"); index += 2
             } else {
