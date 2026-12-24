@@ -59,7 +59,12 @@ enum Browser {
 
     static func open(_ url: String) async throws -> String {
         _ = try await eval("location.href = \(quoted(url)); 'opening'")
-        try await Task.sleep(nanoseconds: 2_500_000_000)
+        // Poll until the page is usable instead of a fixed 2.5s wait.
+        for _ in 0..<20 {
+            try await Task.sleep(nanoseconds: 200_000_000)
+            if let state = try? await eval("document.readyState"),
+               state == "interactive" || state == "complete" { break }
+        }
         return try await read()
     }
 
@@ -88,7 +93,7 @@ enum Browser {
           return 'clicked: ' + name(hit);
         })()
         """)
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        try await Task.sleep(nanoseconds: 400_000_000)
         return result
     }
 
