@@ -289,6 +289,19 @@ enum Instant {
         "klingai": "https://klingai.com",
         "runwayml": "https://runwayml.com",
         "hailuoai": "https://hailuoai.video",
+        // Veed/Opus/Submagic, said plainly, not in table.
+        "veed": "https://www.veed.io",
+        "opusclip": "https://www.opus.pro",
+        "opus": "https://www.opus.pro",
+        "submagic": "https://www.submagic.co",
+        "fathom": "https://fathom.video",
+        "granola": "https://www.granola.ai",
+        "phind": "https://www.phind.com",
+        "devin": "https://devin.ai",
+        "base44": "https://base44.com",
+        "kagi": "https://kagi.com",
+        "ecosia": "https://www.ecosia.org",
+        "capcutweb": "https://www.capcut.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -351,6 +364,8 @@ enum Instant {
         "meta ai": "https://www.meta.ai",
         "google ai studio": "https://aistudio.google.com",
         "notebook lm": "https://notebooklm.google.com",
+        "capcut web": "https://www.capcut.com",
+        "opus clip": "https://www.opus.pro",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -404,6 +419,8 @@ enum Instant {
         "linear", "dia", "comet", "ollama", "lm studio",
         "thunderbird", "gpt4all", "anythingllm",
         "cherry studio", "codex",
+        "filmora", "wondershare filmora",
+        "notion calendar", "microsoft copilot",
     ]
 
     /// Exact reversible commands: segment -> (tool, args). Key/label are
@@ -953,6 +970,22 @@ enum Instant {
         "full screen kar do": ("hotkey", ["keys": "ctrl+cmd+f"]),
         "minimize kar do": ("hotkey", ["keys": "cmd+m"]),
         "tab close karo": ("hotkey", ["keys": "cmd+w"]),
+        // Back/forward karo, new tab kholo, find next:
+        // back jao and naya tab were in, these waited.
+        "back karo": ("go_back", [:]),
+        "back kar do": ("go_back", [:]),
+        "forward karo": ("go_forward", [:]),
+        "forward kar do": ("go_forward", [:]),
+        "new tab kholo": ("hotkey", ["keys": "cmd+t"]),
+        "find next": ("hotkey", ["keys": "cmd+g"]),
+        "find previous": ("hotkey", ["keys": "cmd+shift+g"]),
+        "agla dhundo": ("hotkey", ["keys": "cmd+g"]),
+        "pichla dhundo": ("hotkey", ["keys": "cmd+shift+g"]),
+        "reader mode": ("hotkey", ["keys": "cmd+shift+r"]),
+        "reader mode kholo": ("hotkey", ["keys": "cmd+shift+r"]),
+        "find and replace": ("hotkey",
+                             ["keys": "cmd+option+f"]),
+        "replace kholo": ("hotkey", ["keys": "cmd+option+f"]),
     ]
 
     /// First words that block a segment (questions, negations, stops).
@@ -1091,7 +1124,13 @@ enum Instant {
                                     "dadaji ", "nanaji ",
                                     "dadi ", "nani ", "bua ",
                                     "mausi ", "tauji ",
-                                    "beti "]
+                                    "beti ",
+                                    // "chachi/taiji/phuphi/
+                                    // jijaji youtube kholo".
+                                    "chachi ", "mami ",
+                                    "taiji ", "phuphi ",
+                                    "phupha ", "jijaji ",
+                                    "devar ", "nanad "]
     private static let dabaoSuffixes = [" pe click kar do",
                                         " par click kar do",
                                         " pe click karo", " par click karo",
@@ -1216,7 +1255,16 @@ enum Instant {
                                     " dadaji", " nanaji",
                                     " dadi", " nani", " bua",
                                     " mausi", " tauji",
-                                    " beti"]
+                                    " beti",
+                                    " chachi", " mami",
+                                    " taiji", " phuphi",
+                                    " phupha", " jijaji",
+                                    " devar", " nanad",
+                                    // Prefix was in, tail
+                                    // was not: dada/didi.
+                                    " dada", " didi",
+                                    " bhaiya", " mama",
+                                    " uncle"]
     private static func stripTail(_ seg: String) -> String {
         var seg = seg
         var stripped = true

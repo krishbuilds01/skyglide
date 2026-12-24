@@ -4190,4 +4190,66 @@ import Testing
         #expect(Schedules.parse("iksaath minute baad") != nil)
         #expect(Schedules.parse("baasath minute baad") != nil)
     }
+
+    @Test func cont48ChachiKholoBackKaroGyarahveDin() throws {
+        // Chachi/taiji/phuphi/jijaji prefix and tail.
+        #expect(Instant.parseIntents("chachi youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("taiji scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("jijaji youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down phuphi")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down dada")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down didi")
+            .first?.args["direction"] == "down")
+        // Back/forward karo, new tab kholo, find next.
+        #expect(Instant.parseIntents("back karo")
+            .first?.tool == "go_back")
+        #expect(Instant.parseIntents("forward karo")
+            .first?.tool == "go_forward")
+        #expect(Instant.parseIntents("new tab kholo")
+            .first?.args["keys"] == "cmd+t")
+        #expect(Instant.parseIntents("find next")
+            .first?.args["keys"] == "cmd+g")
+        #expect(Instant.parseIntents("find previous")
+            .first?.args["keys"] == "cmd+shift+g")
+        #expect(Instant.parseIntents("reader mode")
+            .first?.args["keys"] == "cmd+shift+r")
+        #expect(Instant.parseIntents("open veed")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open opus")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open filmora")
+            .first?.tool == "open_app")
+        #expect(Instant.parseIntents("open notion calendar")
+            .first?.tool == "open_app")
+        // Wake chachi/jijaji, skyglydd, sky glydd split.
+        #expect(WakeListener.wordsAfterCall(
+            in: "chachi skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "jijaji skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey skyglydd open chrome") == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "hey sky glydd open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the sky glydd is on") == nil)
+        // Schedules: gyarahve din, prabhat, chhiyaasaath.
+        #expect(Schedules.parse(
+            "mahine ke gyarahve din subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "mahine ke beesve din subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "mahine ke ikteesve din subah 9 baje") != nil)
+        #expect(Schedules.parse("roz prabhat 5 baje") != nil)
+        #expect(Schedules.parse("roz godhuli 6 baje") != nil)
+        #expect(Schedules.parse("chhiyaasaath minute baad") != nil)
+        #expect(Schedules.parse("pachhaasi minute baad") != nil)
+    }
 }

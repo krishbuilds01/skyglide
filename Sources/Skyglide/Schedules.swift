@@ -102,7 +102,16 @@ enum Schedules {
         "ikyaasi": "81", "bayaasi": "82",
         "tiraasi": "83", "chauraasi": "84",
         "ikyaanve": "91", "baanve": "92",
-        "tiraanve": "93", "ninyaanve": "99"]
+        "tiraanve": "93", "ninyaanve": "99",
+        // Aa spellings 66-98: chhiyaasaath, pachhaasi.
+        "chhiyaasaath": "66", "sarsaath": "67",
+        "arsaath": "68", "sataattar": "77",
+        "athaattar": "78", "pachhaasi": "85",
+        "chhiyaasi": "86", "sataasi": "87",
+        "athaasi": "88", "nawaasi": "89",
+        "chauraanve": "94", "pachaanve": "95",
+        "chhiyaanve": "96", "sattaanve": "97",
+        "athaanve": "98"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
     private static let ordinalEvery = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
@@ -140,7 +149,10 @@ enum Schedules {
         "dopahr": "afternoon",
         // Subeh/saanjh/dupahr spellings, said plainly.
         "subeh": "morning", "saanjh": "evening",
-        "dupahr": "afternoon"]
+        "dupahr": "afternoon",
+        // Prabhat/godhuli/raatri, said plainly.
+        "prabhat": "morning", "godhuli": "evening",
+        "raatri": "night"]
     private static let daypartTime = ["morning": "9:00am",
         "mornings": "9:00am", "afternoon": "2:00pm",
         "afternoons": "2:00pm", "evening": "6:00pm",
@@ -578,7 +590,32 @@ enum Schedules {
                                      "nauve": "9th",
                                      "nauva": "9th",
                                      "dasve": "10th",
-                                     "dasva": "10th"][part],
+                                     "dasva": "10th",
+                                     // "mahine ke gyarahve
+                                     // din" is the 11th.
+                                     "gyarahve": "11th",
+                                     "gyarahva": "11th",
+                                     "barahve": "12th",
+                                     "barahva": "12th",
+                                     "terahve": "13th",
+                                     "chaudahve": "14th",
+                                     "pandrahve": "15th",
+                                     "solahve": "16th",
+                                     "satrahve": "17th",
+                                     "atharahve": "18th",
+                                     "unneesve": "19th",
+                                     "beesve": "20th",
+                                     "ikkeesve": "21st",
+                                     "baeesve": "22nd",
+                                     "teeesve": "23rd",
+                                     "chaubeesve": "24th",
+                                     "pachcheesve": "25th",
+                                     "chhabbeesve": "26th",
+                                     "sattaeesve": "27th",
+                                     "atthaeesve": "28th",
+                                     "unteesve": "29th",
+                                     "teesve": "30th",
+                                     "ikteesve": "31st"][part],
                           mapped.last == "monthly",
                           index + 1 < parts.count,
                           parts[index + 1] == "din" {
