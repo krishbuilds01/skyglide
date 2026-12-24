@@ -167,3 +167,12 @@ test('compound durations and tomorrow', () => {
   assert.deepEqual(s.due(new Date(2026, 11, 26, 9, 0)), []);
   fs.rmSync(file, { force: true });
 });
+
+test('an hour / half hour / week specs parse', () => {
+  assert.deepEqual(parseSpec('in an hour'), { kind: 'once', ms: 3600000 });
+  assert.deepEqual(parseSpec('every half hour'), { kind: 'every', ms: 1800000 });
+  assert.deepEqual(parseSpec('in half an hour'), { kind: 'once', ms: 1800000 });
+  assert.deepEqual(parseSpec('in 1 week'), { kind: 'once', ms: 604800000 });
+  assert.deepEqual(parseSpec('every 1w'), { kind: 'every', ms: 604800000 });
+  assert.equal(parseSpec('in 2 weeks'), null); // over the 7d cap
+});

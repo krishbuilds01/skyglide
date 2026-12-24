@@ -143,3 +143,9 @@ test('summarize strips credentials with no scheme too', () => {
   assert.equal(summarize('navigate', { url: 'example.com/@user' }),
     'opened example.com/@user');
 });
+
+test('cancelled with trailing newline is not recorded', () => {
+  const h = createHistory(tmpFile());
+  assert.equal(h.record('click', { x: 1, y: 1 }, 'cancelled\n', {}), null);
+  assert.equal(h.entries.length, 0);
+});

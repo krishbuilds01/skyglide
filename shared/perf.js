@@ -14,11 +14,17 @@ const norm = (s) => {
   const key = String(s ?? '');
   let v = normCache.get(key);
   if (v == null) {
-    if (normCache.size > 512) normCache.clear();
+    // Evict the oldest half, not everything: clear() at 512 made a rich
+    // page (>512 labels) re-norm every label on every observe.
+    if (normCache.size > 4096)
+      for (const k of normCache.keys()) { normCache.delete(k);
+        if (normCache.size <= 2048) break; }
     v = key.toLowerCase().normalize('NFKC').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
       .replace(/ø/g, 'o').replace(/đ/g, 'd').replace(/ł/g, 'l')
+      .replace(/þ/g, 'th').replace(/ð/g, 'd').replace(/ħ/g, 'h')
+      .replace(/ŧ/g, 't').replace(/ı/g, 'i').replace(/ŋ/g, 'n')
       .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     normCache.set(key, v);
   }
@@ -45,7 +51,10 @@ function scoreLabel(candidate, query) {
 function scoreNormed(c, q) {
   if (!c || !q) return 0;
   if (c === q) return 100;
-  if (c.replace(/ /g, '') === q.replace(/ /g, '')) return 98; // fullscreen = full screen
+  // Spaceless compare only when a space exists: two replaces per control
+  // on every match was the hot path for single-word labels.
+  if ((c.includes(' ') || q.includes(' ')) &&
+      c.replace(/ /g, '') === q.replace(/ /g, '')) return 98; // fullscreen = full screen
   const pen = Math.min(9, (c.length - q.length) / 12);
   if (c.startsWith(q) && bound(c, q.length)) return 84 - pen;
   if (wordHit(c, q)) return 72 - pen;
@@ -178,6 +187,11 @@ function fromPx(px, offset, size) {
 // Tile regions covering the work area exactly (odd widths: the right/bottom
 // region takes the extra pixel instead of leaving a 1px gap).
 function regions(layout, wa) {
+  // "top left" / "top-left" / Mac's quarters/maximize aliases: one
+  // layout vocabulary on every platform, not a rejected guess.
+  layout = String(layout || '').toLowerCase().replace(/[\s-]+/g, '_');
+  layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
+    split: 'halves', maximize: 'full', fullscreen: 'full' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const rw = wa.width - hw, rh = wa.height - hh;
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
@@ -248,7 +262,7 @@ const missedClick = (name) => MISSED_CLICK.includes(name);
 function stepSettleMs(name, args, mode) {
   const a = args || {};
   const enter = a.press_enter ||
-    /(^|\+)(enter|return)$/i.test(String(a.key || a.keys || '').trim());
+    /(^|\+)(enter|return)(\+|$)/i.test(String(a.key || a.keys || '').trim());
   const base = { open_app: 320, navigate: 320, go_back: 160,
     go_forward: 160, show_desktop: 160, tile_windows: 140 }[name]
     ?? (enter && ['type', 'press_key', 'hotkey'].includes(name) ? 150 : 0);
@@ -303,7 +317,7 @@ function cdpTargetCache(fetchList, ttl = 4000, now = Date.now) {
 // ambiguous target must never let the next step (send/pay/delete/type)
 // run anyway. Mac mirrors this list in Agent.swift.
 function toolFailed(result) {
-  const r = String(result ?? '').trimStart();
+  const r = String(result ?? '').trim(); // 'cancelled\n' still stops the batch
   return r === 'cancelled' ||
     /^(error:|not found|ambiguous|no field|partial:|No routine named|Nothing matching|No fresh|Cannot read|overlay gone)/.test(r);
 }
@@ -357,7 +371,21 @@ function webUrl(text) {
         (+ip[1] === 100 && +ip[2] >= 64 && +ip[2] <= 127) ||
         (+ip[1] === 169 && +ip[2] === 254) ||
         (+ip[1] === 198 && (+ip[2] === 18 || +ip[2] === 19)));
-      if (priv || (!u.hostname.includes('.') && !u.hostname.includes(':')))
+      // Expanded/mapped IPv6 the regex cannot see: URL normalises
+      // [0:0:0:0:0:0:0:1] to ::1 and [::ffff:192.168.1.1] to
+      // ::ffff:c0a8:101 — private either way, plain http.
+      const h6 = u.hostname.toLowerCase().replace(/^\[|\]$/g, ''); // Node keeps brackets
+      const mapped = h6.match(/^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/);
+      const m1 = mapped ? parseInt(mapped[1], 16) >> 8 : -1;
+      const m2 = mapped ? parseInt(mapped[1], 16) & 255 : -1;
+      const priv6 = h6 === '::1' || h6 === '::' ||
+        /^f[cd][0-9a-f]{2}:/.test(h6) || /^fe[89ab][0-9a-f]:/.test(h6) ||
+        (mapped && (m1 === 10 || m1 === 127 || m1 === 0 ||
+          (m1 === 172 && m2 >= 16 && m2 <= 31) ||
+          (m1 === 192 && m2 === 168) ||
+          (m1 === 100 && m2 >= 64 && m2 <= 127) ||
+          (m1 === 169 && m2 === 254)));
+      if (priv || priv6 || (!u.hostname.includes('.') && !u.hostname.includes(':')))
         u.protocol = 'http:';
     }
     return u.href;
@@ -424,7 +452,7 @@ const ytSearchUrl = (q) =>
 // (web components); walk them too. Closed roots stay unreachable, honestly.
 const COLLECT_JS = `const collect=sel=>{const out=[],seen=new Set();const walk=root=>{root.querySelectorAll(sel).forEach(e=>{if(!seen.has(e)){seen.add(e);out.push(e)}});root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)walk(e.shadowRoot)})};walk(document);return out;};`;
 const CLICK_SEL = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=treeitem],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=image],input[type=checkbox],input[type=radio],select,summary,[tabindex]:not([tabindex="-1"]),[onclick]';
-const NORM_JS = `const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
+const NORM_JS = `const norm=s=>String(s??'').toLowerCase().normalize('NFKC').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/ß/g,'ss').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ø/g,'o').replace(/đ/g,'d').replace(/ł/g,'l').replace(/þ/g,'th').replace(/ð/g,'d').replace(/ħ/g,'h').replace(/ŧ/g,'t').replace(/ı/g,'i').replace(/ŋ/g,'n').replace(/&/g,' and ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();const bd=(c,i)=>!c[i]||c[i]===' '||!/^[a-z0-9]$/.test(c[i]);const wh=(c,q)=>{for(let i=c.indexOf(q);i>=0;i=c.indexOf(q,i+1))if((i===0||c[i-1]===' ')&&bd(c,i+q.length))return true;return false;};`;
 
 function browserClickJs(label) {
   return `(async()=>{${NORM_JS}${COLLECT_JS}

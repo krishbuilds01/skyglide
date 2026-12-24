@@ -169,3 +169,23 @@ test('shifted symbols are shift+base, never a silent modifier-only press', () =>
   assert.deepEqual(ydKeyArgs('ctrl++'),
     ['key', '29:1', '42:1', '13:1', '13:0', '42:0', '29:0']);
 });
+
+test('key names with spaces/hyphens and ctrl++ are not modifier-only', () => {
+  const { modifierOnly, ydHoldArgs, regions } = require('./tools');
+  assert.equal(keyCombo('page down'), 'Next');
+  assert.equal(keyCombo('page-down'), 'Next');
+  assert.equal(keyCombo('arrow left'), 'Left');
+  assert.equal(keyCombo('ctrl+alt+del'), 'ctrl+alt+Delete');
+  assert.equal(keyCombo('pgdn'), 'Next');
+  assert.equal(keyCombo('space bar'), 'space');
+  assert.equal(keyCombo('forward delete'), 'Delete');
+  assert.equal(keyCombo('caps lock'), 'Caps_Lock');
+  assert.equal(keyCombo('ctrl+-'), 'ctrl+minus'); // lone - is minus, not a separator
+  assert.ok(!modifierOnly('ctrl++')); // zoom in was refused as modifiers alone
+  assert.ok(modifierOnly('ctrl+shift'));
+  assert.deepEqual(ydKeyArgs('page down'), ['key', '109:1', '109:0']);
+  assert.deepEqual(ydHoldArgs('+', true), ['key', '42:1', '13:1']);
+  assert.equal(regions('quarters', { x: 0, y: 0, width: 100, height: 80 }).length, 4);
+  assert.deepEqual(regions('top left', { x: 0, y: 0, width: 100, height: 80 }),
+    [[0, 0, 50, 40]]);
+});

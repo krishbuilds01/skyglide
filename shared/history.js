@@ -92,7 +92,7 @@ function createHistory(file) {
     // Log one finished call. Failed calls (error: ...) are not history.
     record(name, a, result, before) {
       // Failed/cancelled steps are not history (and carry no undo).
-      const r = String(result ?? '');
+      const r = String(result ?? '').trim(); // 'cancelled\n' is not history
       if (SKIP.has(name) || r.startsWith('error:') || r === 'cancelled' ||
           /^(not found|ambiguous|no field|partial:|No fresh|Nothing matching|No routine named|Cannot read)/.test(r)) return null;
       const entry = {

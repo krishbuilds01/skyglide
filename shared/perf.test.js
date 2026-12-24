@@ -408,3 +408,27 @@ test('webUrl rejects hosts that can never resolve', () => {
   assert.equal(p.webUrl('example.com.'), 'https://example.com./');
   assert.equal(p.webUrl('my_host.local'), 'http://my_host.local/');
 });
+
+test('expanded/mapped IPv6 private is http, public stays https', () => {
+  assert.equal(p.webUrl('[0:0:0:0:0:0:0:1]:3000'), 'http://[::1]:3000/');
+  assert.equal(p.webUrl('[::ffff:192.168.1.1]'), 'http://[::ffff:c0a8:101]/');
+  assert.equal(p.webUrl('[::ffff:10.0.0.5]:8080'), 'http://[::ffff:a00:5]:8080/');
+  assert.equal(p.webUrl('[::ffff:8.8.8.8]'), 'https://[::ffff:808:808]/');
+  assert.equal(p.webUrl('https://[::ffff:192.168.1.1]'),
+    'https://[::ffff:c0a8:101]/'); // explicit scheme wins
+});
+
+test('norm folds thorn/eth/stroke letters; tiling aliases; enter settle', () => {
+  assert.equal(p.scoreLabel('Þór', 'thor'), 100);
+  assert.equal(p.scoreLabel('Ðavid', 'david'), 100);
+  assert.equal(p.scoreLabel('Ħello', 'hello'), 100);
+  assert.match(p.browserClickJs('thor'), /þ/); // in-page parity
+  const wa = { x: 0, y: 0, width: 100, height: 80 };
+  assert.deepEqual(p.regions('top left', wa), [[0, 0, 50, 40]]);
+  assert.deepEqual(p.regions('top-left', wa), p.regions('top_left', wa));
+  assert.equal(p.regions('quarters', wa).length, 4);
+  assert.deepEqual(p.regions('maximize', wa), [[0, 0, 100, 80]]);
+  assert.equal(p.regions('banana', wa), null);
+  assert.equal(p.stepSettleMs('hotkey', { keys: 'enter+ctrl' }), 150);
+  assert.equal(p.toolFailed('cancelled\n'), true);
+});

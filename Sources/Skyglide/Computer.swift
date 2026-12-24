@@ -192,7 +192,10 @@ final class Computer {
     ]
 
     func pressSystemKey(_ name: String, times: Int) async throws {
-        guard let key = Self.systemKeys[name] else { throw ActionError("Unknown key \"\(name)\"") }
+        // "volume up" / "Volume-Up" like Linux/Windows system_key.
+        let norm = name.lowercased().replacingOccurrences(of: " ", with: "_")
+            .replacingOccurrences(of: "-", with: "_")
+        guard let key = Self.systemKeys[norm] else { throw ActionError("Unknown key \"\(name)\"") }
         let count = max(1, min(times, 16))
         for n in 0..<count {
             try Task.checkCancellation()

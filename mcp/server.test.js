@@ -125,3 +125,11 @@ test('scroll amount, protocol negotiation, enter-only type', async () => {
   assert.match((await callTool('type', { text: '', press_enter: true }))
     .content[0].text, /typed/);
 });
+
+test('click button / scroll direction are case-insensitive', async () => {
+  const { callTool } = require('./server');
+  assert.match((await callTool('click', { x: 5, y: 5, button: 'Right' }))
+    .content[0].text, /clicked|right/i);
+  assert.match((await callTool('scroll', { direction: 'Down' }))
+    .content[0].text, /scroll/i);
+});

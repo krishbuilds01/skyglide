@@ -75,12 +75,16 @@ function find(name, dir) {
   if (!frag) return 'error: find needs a name'; // "/" alone matched everything
   let seen = 0, capped = false, deep = false;
   const visited = new Set(); // symlinked folders: follow, but never loop
-  const walk = (current, depth, rel) => {
-    try {
-      const real = fs.realpathSync(current);
-      if (visited.has(real)) return;
-      visited.add(real);
-    } catch { return; }
+  const walk = (current, depth, rel, viaLink = true) => {
+    // realpath per directory was most of a many-folder find; only a
+    // symlinked folder (or the root) can loop back into the tree.
+    if (viaLink) {
+      try {
+        const real = fs.realpathSync(current);
+        if (visited.has(real)) return;
+        visited.add(real);
+      } catch { return; }
+    }
     // A whole-home scan with no visit cap froze the app (sync walk).
     if (depth > 8) { deep = true; return; } // silent cap said "nothing matching"
     if (hits.length >= 50) return;
@@ -102,11 +106,11 @@ function find(name, dir) {
       if (entry.name.toLowerCase().includes(frag) ||
           (frag.includes('/') && relPath.toLowerCase().includes(frag)))
         hits.push(full);
-      if (entry.isDirectory() ||
-          (entry.isSymbolicLink() && (() => {
-            try { return fs.statSync(full).isDirectory(); } catch { return false; }
-          })()))
-        walk(full, depth + 1, relPath);
+      const linkDir = entry.isSymbolicLink() && (() => {
+        try { return fs.statSync(full).isDirectory(); } catch { return false; }
+      })();
+      if (entry.isDirectory() || linkDir)
+        walk(full, depth + 1, relPath, linkDir);
       if (hits.length >= 50) return;
     }
   };
@@ -131,6 +135,10 @@ function move(from, to) {
   if (!src || !dest) return 'error: move needs from and to';
   if (!exists(src)) return 'error: no such file ' + src;
   if (isProtected(src)) return 'error: refusing to move your home folder or the filesystem root';
+  // "move x newdir/" means into newdir: a missing one is a missing
+  // folder, not a raw ENOTDIR from rename.
+  if (/[/\\]$/.test(String(to).trim()) && !exists(dest))
+    return 'error: destination folder does not exist: ' + dest;
   const parent = path.dirname(path.resolve(dest));
   try { if (!fs.statSync(parent).isDirectory())
     return 'error: destination folder is a file: ' + parent; }

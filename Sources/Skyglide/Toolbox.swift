@@ -526,7 +526,7 @@ final class Toolbox {
     private func scroll(_ args: [String: Any]) async throws {
         let amount = Int(clamped: min(max(number(args, "amount") ?? 500, 20), 5000))
         let (dx, dy): (Int, Int)
-        switch try text(args, "direction") {
+        switch try text(args, "direction").lowercased().trimmingCharacters(in: .whitespaces) { // "Down" like JS
         case "up": (dx, dy) = (0, -amount)
         case "down": (dx, dy) = (0, amount)
         case "left": (dx, dy) = (-amount, 0)

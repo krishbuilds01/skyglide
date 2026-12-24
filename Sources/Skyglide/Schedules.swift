@@ -67,6 +67,19 @@ enum Schedules {
         if parts == ["every", "hour"] || parts == ["hourly"] {
             parts = ["every", "1h"] // "every hour" is how people say it
         }
+        // "in an hour" / "every half hour" (schedule.js parity).
+        if parts.count == 3, ["every", "in"].contains(parts[0]),
+           ["a", "an"].contains(parts[1]), parts[2] == "hour" {
+            parts = [parts[0], "1h"]
+        }
+        if parts.count == 4, ["every", "in"].contains(parts[0]),
+           parts[1] == "half", ["a", "an"].contains(parts[2]), parts[3] == "hour" {
+            parts = [parts[0], "30m"]
+        }
+        if parts.count == 3, ["every", "in"].contains(parts[0]),
+           parts[1] == "half", parts[2] == "hour" {
+            parts = [parts[0], "30m"]
+        }
         if let last = parts.last, last == "am" || last == "pm", parts.count > 1 {
             parts[parts.count - 2] += last
             parts.removeLast()
@@ -143,7 +156,8 @@ enum Schedules {
                 ("secs", 1), ("sec", 1), ("minutes", 60), ("minute", 60),
                 ("mins", 60), ("min", 60), ("hours", 3600), ("hour", 3600),
                 ("hrs", 3600), ("hr", 3600), ("days", 86400), ("day", 86400),
-                ("s", 1), ("m", 60), ("h", 3600), ("d", 86400)]
+                ("weeks", 604800), ("week", 604800),
+                ("s", 1), ("m", 60), ("h", 3600), ("d", 86400), ("w", 604800)]
             var seconds = 0, chunks = 0
             while !rest.isEmpty {
                 let digits = rest.prefix(while: { $0.isNumber })

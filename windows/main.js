@@ -99,6 +99,9 @@ $ErrorActionPreference = 'Stop'
 const ps = createPs(INIT);
 const VK = { enter: 13, tab: 9, escape: 27, backspace: 8, delete: 46, space: 32, up: 38, down: 40, left: 37, right: 39,
   home: 36, end: 35, pageup: 33, pagedown: 34, page_up: 33, page_down: 34,
+  pgdn: 34, pgup: 33, del: 46, ins: 45, spacebar: 32, space_bar: 32,
+  forward_delete: 46, forwarddelete: 46, back_space: 8,
+  caps_lock: 20, capslock: 20,
   arrow_up: 38, arrow_down: 40, arrow_left: 37, arrow_right: 39,
   insert: 45, ctrl: 17, alt: 18, shift: 16, win: 91, cmd: 91,
   super: 91, meta: 91, command: 91, option: 18, opt: 18,
@@ -116,7 +119,9 @@ const done = (r, ok) => (r.startsWith('error:') ? r : ok);
 // "ctrl++" is ctrl+plus (shift+equal); "ctrl+" is a typo, not ctrl alone.
 function vkKeys(text) {
   const t = String(text || '').trim().toLowerCase();
-  const names = t.split('+').map((k) => k.trim());
+  // "page down" / "arrow left" (Mac strips spaces; Linux parity).
+  const names = t.split('+').map((k) => { k = k.trim();
+    return k.length > 1 ? k.replace(/[\s-]+/g, '_') : k; });
   if (t === '+' || t.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   // plus/shifted symbols expand to shift+base (US layout, Mac/Linux
   // parity): "ctrl+!" was an unknown key, "ctrl+shift+!" too. Shift
@@ -382,7 +387,9 @@ async function toolInner(name, a) {
     case 'hotkey': case 'press_key': {
       const names = String(a.keys || a.key || '').toLowerCase().split('+')
         .map((k) => k.trim()).filter(Boolean);
-      if (names.length && names.every((k) =>
+      // "ctrl++" is ctrl+plus, not modifiers alone (Linux parity).
+      if (!String(a.keys || a.key || '').trim().endsWith('++') &&
+          names.length && names.every((k) =>
           ['ctrl','control','alt','shift','win','cmd','super','meta','command','option','opt'].includes(k)))
         return 'error: "' + (a.keys || a.key) + '" is only modifiers — add a key, or use key_down to hold them';
       const keys = vkKeys(a.keys || a.key);
@@ -455,7 +462,8 @@ async function toolInner(name, a) {
         '[In]::keybd_event(68,0,2,0); [In]::keybd_event(91,0,2,0)'), 'desktop showing');
     case 'system_key': {
       const vk = { volume_up: 175, volume_down: 174, mute: 173, play_pause: 179,
-        next_track: 176, previous_track: 177 }[String(a.key || '')];
+        next_track: 176, previous_track: 177 }[
+        String(a.key || '').toLowerCase().replace(/[\s-]+/g, '_')];
       if (!vk) return 'error: "' + a.key + '" is not a Windows system key (brightness has no key here)';
       const times = Math.min(16, Math.max(1, Math.round(Number(a.times)) || 1));
       return done(await ps(`1..${times} | % { [In]::keybd_event(${vk},0,0,0); ` +

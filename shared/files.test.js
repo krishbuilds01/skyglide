@@ -210,3 +210,26 @@ test('find fragment tolerates leading/trailing slashes', () => {
   assert.match(files.find('sub/', dir), /sub$/m);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('move into a missing folder/ is an honest error, not raw ENOTDIR', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
+  assert.match(files.move(path.join(dir, 'a.txt'), path.join(dir, 'newdir') + '/'),
+    /destination folder does not exist/);
+  assert.ok(fs.existsSync(path.join(dir, 'a.txt'))); // untouched
+  fs.mkdirSync(path.join(dir, 'real'));
+  assert.match(files.move(path.join(dir, 'a.txt'), path.join(dir, 'real') + '/'),
+    /Moved to/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('find still follows a symlinked folder once, never loops', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'real'));
+  fs.writeFileSync(path.join(dir, 'real', 'report.pdf'), 'x');
+  fs.symlinkSync(dir, path.join(dir, 'loop')); // points at its own parent
+  const out = files.find('report', dir);
+  assert.match(out, /report\.pdf/);
+  assert.equal(out.split('\n').filter((l) => l.includes('report.pdf')).length, 1);
+  fs.rmSync(dir, { recursive: true });
+});

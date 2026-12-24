@@ -663,3 +663,18 @@ import Testing
         #expect(!Files.url("$HOME/Downloads").path.contains("$HOME"))
     }
 }
+
+@Suite struct WorkerARTests {
+    @Test func keyAliasesNaturalSchedulesAndMappedIPv6() throws {
+        #expect(try Keys.parse("ctrl+alt+del") == Keys.parse("ctrl+option+forwarddelete"))
+        #expect(try Keys.parse("pgdn") == Keys.parse("pagedown"))
+        #expect(try Keys.parse("caps lock") == Keys.parse("capslock"))
+        #expect(Schedules.parse("in an hour") != nil)
+        #expect(Schedules.parse("every half hour") != nil)
+        #expect(Schedules.parse("in 1 week") != nil)
+        #expect(Schedules.parse("in 2 weeks") == nil)
+        #expect(Browser.webURL("[0:0:0:0:0:0:0:1]:3000")?.hasPrefix("http://") == true)
+        #expect(Browser.webURL("[::ffff:192.168.1.1]")?.hasPrefix("http://") == true)
+        #expect(Browser.webURL("[::ffff:8.8.8.8]")?.hasPrefix("https://") == true)
+    }
+}

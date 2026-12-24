@@ -8,7 +8,10 @@ const KEY = { enter: 'Return', return: 'Return', tab: 'Tab', escape: 'Escape', e
   insert: 'Insert', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift',
   win: 'super', cmd: 'super', super: 'super', meta: 'super',
   command: 'super', option: 'alt', opt: 'alt',
-  page_down: 'Next', page_up: 'Prior',
+  page_down: 'Next', page_up: 'Prior', pgdn: 'Next', pgup: 'Prior',
+  del: 'Delete', ins: 'Insert', spacebar: 'space', space_bar: 'space',
+  forward_delete: 'Delete', forwarddelete: 'Delete', back_space: 'BackSpace',
+  caps_lock: 'Caps_Lock', capslock: 'Caps_Lock',
   arrow_up: 'Up', arrow_down: 'Down', arrow_left: 'Left', arrow_right: 'Right',
   volume_up: 'XF86AudioRaiseVolume', volume_down: 'XF86AudioLowerVolume',
   mute: 'XF86AudioMute', play_pause: 'XF86AudioPlay', next_track: 'XF86AudioNext',
@@ -28,10 +31,17 @@ const SHIFTED = { '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6',
   '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '{': '[', '}': ']',
   '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`' };
 
+// "page down" / "page-down" / "arrow left" is how people (and Mac,
+// which strips spaces) name keys; one spelling per key here too.
+// A lone '-' is the minus key, never a separator.
+const keyName = (k) => k.length > 1 ? k.replace(/[\s-]+/g, '_') : k;
+const keyNames = (keys) => String(keys || '').trim().toLowerCase()
+  .split('+').map((k) => keyName(k.trim()));
+
 // "ctrl+shift+t" -> "ctrl+shift+t" (xdotool key syntax), null if unknown.
 function keyCombo(keys) {
   const text = String(keys || '').trim().toLowerCase();
-  const names = text.split('+').map((k) => k.trim());
+  const names = keyNames(keys);
   // "ctrl++" is ctrl+plus; "ctrl+" alone is a typo, not ctrl by itself.
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   if (!names.length || names.some((k) => !k)) return null;
@@ -62,7 +72,7 @@ function clickArgs(x, y, button, clicks) {
 }
 
 function scrollArgs(x, y, direction, amount) {
-  const btn = { up: 4, down: 5, left: 6, right: 7 }[direction] || 5;
+  const btn = { up: 4, down: 5, left: 6, right: 7 }[String(direction).toLowerCase()] || 5;
   // amount is points (~500 = half a screen); one wheel notch is ~40 points.
   const notches = Math.max(1, Math.min(50, Math.round((amount > 0 ? amount : 500) / 40)));
   return ['mousemove', String(x), String(y), 'click', '--repeat', String(notches), '--delay', '10', String(btn)];
@@ -70,6 +80,9 @@ function scrollArgs(x, y, direction, amount) {
 
 // Tile regions for a work area, same layouts as Mac/Windows.
 function regions(layout, wa) {
+  layout = String(layout || '').toLowerCase().replace(/[\s-]+/g, '_');
+  layout = { quarters: 'quadrants', grid: 'quadrants', '2x2': 'quadrants',
+    split: 'halves', maximize: 'full', fullscreen: 'full' }[layout] || layout;
   const hw = Math.floor(wa.width / 2), hh = Math.floor(wa.height / 2);
   const rw = wa.width - hw, rh = wa.height - hh; // odd sizes: no 1px gap
   const tl = [wa.x, wa.y, hw, hh], tr = [wa.x + hw, wa.y, rw, hh];
@@ -160,6 +173,9 @@ const EVDEV = { escape: 1, esc: 1, tab: 15, enter: 28, return: 28, ctrl: 29,
   control: 29, shift: 42, alt: 56, space: 57, backspace: 14, delete: 111,
   up: 103, down: 108, left: 105, right: 106, home: 102, end: 107,
   pageup: 104, pagedown: 109, page_up: 104, page_down: 109, insert: 110,
+  pgdn: 109, pgup: 104, del: 111, ins: 110, spacebar: 57, space_bar: 57,
+  forward_delete: 111, forwarddelete: 111, back_space: 14,
+  caps_lock: 58, capslock: 58,
   super: 125, win: 125, cmd: 125, meta: 125, command: 125, option: 56, opt: 56,
   arrow_up: 103, arrow_down: 108, arrow_left: 105, arrow_right: 106,
   minus: 12, equal: 13, plus: 13, comma: 51, period: 52, slash: 53,
@@ -176,7 +192,7 @@ for (let i = 1; i <= 12; i++) EVDEV['f' + i] = i <= 10 ? 58 + i : 76 + i;
 // "ctrl+shift+t" -> ydotool key argv, null if a key has no evdev code.
 function ydKeyArgs(keys) {
   const text = String(keys || '').trim().toLowerCase();
-  const names = text.split('+').map((k) => k.trim());
+  const names = keyNames(keys);
   if (text === '+' || text.endsWith('++')) names.splice(names.length - 2, 2, 'plus');
   // plus/shifted symbols need a real shift press: EVDEV plus==equal, so
   // "ctrl++" used to send ctrl+= and "ctrl+!" was rejected outright.
@@ -194,7 +210,9 @@ function ydKeyArgs(keys) {
 }
 // Hold/release one key (key_down/key_up): evdev code with :1 or :0 only.
 function ydHoldArgs(keys, down) {
-  const raw = String(keys || '').toLowerCase().split('+').map((k) => k.trim());
+  const text = String(keys || '').trim().toLowerCase();
+  const raw = keyNames(keys);
+  if (text === '+' || text.endsWith('++')) raw.splice(raw.length - 2, 2, 'plus');
   const names = raw.flatMap((k) => k === 'plus' || SHIFTED[k]
     ? (raw.includes('shift') ? [SHIFTED[k] || '='] : ['shift', SHIFTED[k] || '='])
     : [k]);
@@ -215,6 +233,7 @@ function ydRepeatArgs(keys, times) {
 // are predictable. amount ~500 points = one page.
 function ydScrollSeq(direction, amount) {
   const pages = Math.max(1, Math.min(10, Math.round((amount || 500) / 500)));
+  direction = String(direction).toLowerCase();
   const key = { down: 'pagedown', up: 'pageup', right: 'right', left: 'left' }[direction];
   if (!key) return null;
   return Array.from({ length: direction === 'left' || direction === 'right' ? pages * 5 : pages },
@@ -235,8 +254,11 @@ function isOllama(base) {
 const MODIFIERS = new Set(['ctrl', 'control', 'alt', 'shift', 'win', 'cmd',
   'super', 'meta', 'command', 'option', 'opt', 'fn']);
 function modifierOnly(keys) {
-  const names = String(keys || '').toLowerCase().split('+')
-    .map((k) => k.trim()).filter(Boolean);
+  const text = String(keys || '').trim().toLowerCase();
+  // "ctrl++" is ctrl+plus (zoom in), not modifiers alone: the empty
+  // split piece used to vanish and the hotkey was refused.
+  if (text === '+' || text.endsWith('++')) return false;
+  const names = keyNames(keys).filter(Boolean);
   return names.length > 0 && names.every((k) => MODIFIERS.has(k));
 }
 

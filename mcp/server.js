@@ -94,9 +94,9 @@ async function callTool(name, args) {
       if (!Number.isFinite(a.x) || !Number.isFinite(a.y))
         throw new Error('click needs x and y (0-999)');
       const clicks = Math.min(3, Math.max(1, Math.round(Number(a.clicks)) || 1));
-      if (a.button != null && !['left', 'right', 'middle'].includes(a.button))
+      const button = String(a.button || 'left').toLowerCase();
+      if (!['left', 'right', 'middle'].includes(button))
         throw new Error('button must be left, right or middle');
-      const button = a.button || 'left';
       return text(await driver.click(clamp999(a.x), clamp999(a.y), button, clicks));
     }
     case 'type': {
@@ -110,11 +110,12 @@ async function callTool(name, args) {
     case 'scroll': {
       if ((a.x != null && !Number.isFinite(a.x)) || (a.y != null && !Number.isFinite(a.y)))
         throw new Error('scroll x/y must be numbers (0-999)');
-      if (a.direction != null && !['up', 'down', 'left', 'right'].includes(a.direction))
+      if (a.direction != null &&
+          !['up', 'down', 'left', 'right'].includes(String(a.direction).toLowerCase()))
         throw new Error('direction must be up, down, left or right');
       if (a.amount != null && !(Number.isFinite(a.amount) && a.amount > 0))
         throw new Error('scroll amount must be a positive number');
-      const direction = a.direction || 'down';
+      const direction = String(a.direction || 'down').toLowerCase();
       return text(await driver.scroll(
         clamp999(a.x ?? 500), clamp999(a.y ?? 500), direction, a.amount));
     }

@@ -38,6 +38,9 @@ function parseSpec(spec) {
   const s = String(spec || '').trim().toLowerCase().replace(/\s+/g, ' ')
     .replace(/\bat\b/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(?:every hour|hourly)$/, 'every 1h')
+    // "in an hour" / "every half hour" is how people say 1h / 30m.
+    .replace(/^(every|in) an? hour$/, '$1 1h')
+    .replace(/^(every|in) half (?:an? )?hour$/, '$1 30m')
     .replace(/^every (weekdays?|weekends?) /, '$1 ')
     .replace(/^every ([a-z]+) /, (m, d) => DAYS[d] != null ? 'weekly ' + d + ' ' : m)
     .replace(/(\d{1,2})\.(\d{2})\s*(am|pm)$/, '$1:$2$3')
@@ -67,9 +70,9 @@ function parseSpec(spec) {
   // Compound durations: "in 1h30m" / "every 2 hours 30 minutes" is how
   // people say it; rejecting it burned a turn teaching single units.
   if ((m = s.match(/^(every|in) (.+)$/))) {
-    const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+    const unit = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 };
     let rest = m[2].replace(/\s+/g, ''), ms = 0, parts = 0;
-    const re = /^(\d{1,5})(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)/;
+    const re = /^(\d{1,5})(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)/;
     while (rest) {
       const u = rest.match(re);
       if (!u || ++parts > 3) { ms = 0; break; }

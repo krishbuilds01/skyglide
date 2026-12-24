@@ -26,7 +26,10 @@ enum Tiling {
         let visible = screen.visibleFrame
         let area = CGRect(x: visible.minX, y: screen.frame.maxY - visible.maxY,
                           width: visible.width, height: visible.height)
-        let regions = regions(for: layout.lowercased(), in: area)
+        // "top left" / "top-left" like Linux/Windows tile_windows.
+        let regions = regions(for: layout.lowercased()
+            .replacingOccurrences(of: " ", with: "_")
+            .replacingOccurrences(of: "-", with: "_"), in: area)
         guard !regions.isEmpty else {
             return "error: unknown layout \"\(layout)\" — use quadrants, halves, left, right, top, bottom, top_left, top_right, bottom_left or bottom_right"
         }

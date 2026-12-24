@@ -117,6 +117,15 @@ enum Files {
             throw ActionError("refusing to move your home folder or the filesystem root")
         }
         var dest = url(to)
+        // "move x newdir/" means into newdir (JS parity): missing is a
+        // missing folder, not a rename onto a slash path.
+        if to.hasSuffix("/") || to.hasSuffix("\\") {
+            var destIsDir: ObjCBool = false
+            guard fm.fileExists(atPath: dest.path, isDirectory: &destIsDir),
+                  destIsDir.boolValue else {
+                throw ActionError("destination folder does not exist: \(dest.path)")
+            }
+        }
         let parent = dest.deletingLastPathComponent()
         var parentIsDir: ObjCBool = false
         guard fm.fileExists(atPath: parent.path, isDirectory: &parentIsDir) else {
