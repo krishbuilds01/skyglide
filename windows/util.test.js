@@ -57,3 +57,17 @@ test('isOllama digits in path are not the port; batch capped', () => {
     () => ({ name: 'click', args: [] })) });
   assert.equal(parseLocalReply(many).tools.length, 20);
 });
+
+test('parseLocalReply done:"false" continues, name normalised', () => {
+  const r = parseLocalReply(
+    '{"say":" hi ","done":"false","tools":[{"name":" Click ","args":{"x":1}}]}');
+  assert.equal(r.done, false);
+  assert.equal(r.say, 'hi');
+  assert.equal(r.tools[0].name, 'click');
+});
+
+test('updateScript relaunches old exe and keeps download on swap failure', () => {
+  const s = updateScript({ pid: 1, downloaded: 'C:\\a.exe', target: 'C:\\b.exe' });
+  assert.match(s, /Start-Process -FilePath \$dst/);
+  assert.match(s, /if \(\$ok\) \{ Remove-Item/);
+});

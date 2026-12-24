@@ -161,8 +161,10 @@ async function performUndo(u) {
     case 'routine': {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
       if (u.steps == null) delete all[u.name]; else all[u.name] = u.steps;
-      fs.writeFileSync(file, JSON.stringify(all));
+      fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
+      try { fs.chmodSync(file, 0o600); } catch {}
       return 'routine restored';
     }
     case 'backspace': {
@@ -258,7 +260,8 @@ async function saveScreenshot(a) {
   const display = activeDisplay();
   const sources = await desktopCapturer.getSources({ types: ['screen'],
     thumbnailSize: { width: display.size.width, height: display.size.height } });
-  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) ||
+    (sources.length === 1 ? sources[0] : null); // never picture the wrong monitor
   if (!source) return 'error: no screen to capture';
   let img = source.thumbnail;
   if (['left', 'top', 'right', 'bottom'].some((k) => a[k] != null)) {
@@ -395,13 +398,21 @@ async function toolInner(name, a) {
       // Spoken names for common apps map to their binary, like Windows.
       const alias = { 'google chrome': 'google-chrome', chrome: 'google-chrome',
         'visual studio code': 'code', vscode: 'code', 'file explorer': 'nautilus',
-        files: 'nautilus', terminal: 'gnome-terminal' }[name.toLowerCase()];
-      for (const bin of [alias, name, name.toLowerCase()].filter(Boolean)) {
-        const inPath = await run('sh', ['-c', 'command -v -- "$1"', 'sh', bin]);
-        if (inPath && !inPath.startsWith('error:')) {
-          spawn(bin, [], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
-          return 'opening ' + name;
-        }
+        files: 'nautilus' }[name.toLowerCase()];
+      const candidates = [...new Set([alias, name, name.toLowerCase(),
+        ...(name.toLowerCase() === 'terminal'
+          ? ['gnome-terminal', 'konsole', 'xfce4-terminal', 'xterm'] : [])]
+        .filter(Boolean))];
+      // One sh for all candidates (was a spawn each, duplicates included).
+      // command -v also names shell builtins ("echo"): only a real path
+      // can be spawned, anything else reported "opening" and did nothing.
+      const found = await run('sh', ['-c',
+        'for c in "$@"; do p=$(command -v -- "$c" 2>/dev/null); ' +
+        'case "$p" in /*) echo "$p"; exit 0;; esac; done', 'sh', ...candidates]);
+      if (found && !found.startsWith('error:')) {
+        spawn(found.split('\n')[0], [], { detached: true, stdio: 'ignore' })
+          .on('error', () => {}).unref();
+        return 'opening ' + name;
       }
       const launched = await run('gtk-launch', [name]);
       if (!launched.startsWith('error:')) return 'opening ' + name;
@@ -410,7 +421,8 @@ async function toolInner(name, a) {
     case 'navigate': {
       const url = perf.webUrl(a.url);
       if (!url) return 'error: only http and https links can be opened';
-      shell.openExternal(url);
+      try { await shell.openExternal(url); }
+      catch { return 'error: could not open ' + url + ' in the default browser'; }
       return 'opening ' + url;
     }
     case 'write': case 'highlight': case 'clear_annotations':
@@ -476,11 +488,15 @@ async function toolInner(name, a) {
     case 'save_routine': case 'get_routine': case 'list_routines': {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
       if (name !== 'list_routines' && !String(a.name || '').trim())
         return 'error: routine needs a name';
       if (name === 'save_routine') {
         if (!String(a.steps || '').trim()) return 'error: routine needs steps';
-        all[String(a.name).trim().toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
+        all[String(a.name).trim().toLowerCase()] = String(a.steps);
+        fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
+        try { fs.chmodSync(file, 0o600); } catch {}
+        return 'saved: ' + a.name; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
       const key = String(a.name).trim().toLowerCase();
       if (all[key]) return all[key];
@@ -520,8 +536,10 @@ async function tileWindows(layout, appName) {
     (!appName || w.title.toLowerCase().includes(appName.toLowerCase())));
   if (!wins.length) return 'error: no windows found to tile' + (appName ? ' for ' + appName : '');
   const n = Math.min(wins.length, regs.length);
-  await Promise.all(regs.slice(0, n).map(([x, y, w, h], i) =>
+  const moved = await Promise.all(regs.slice(0, n).map(([x, y, w, h], i) =>
     run('wmctrl', ['-i', '-r', wins[i].id, '-e', `0,${x},${y},${w},${h}`])));
+  if (moved.every((r) => r.startsWith('error:')))
+    return 'error: wmctrl could not move any window — is a tiling/fullscreen window focused?';
   return n < regs.length
     ? `partial: tiled ${n} window(s) into ${layout}; ${regs.length - n} more window(s) needed - open them (ctrl+n) and tile again`
     : `tiled ${n} window(s): ${layout}`;
@@ -563,8 +581,9 @@ async function browser(name, a) {
       .on('error', () => {}).unref();
     for (let i = 0; i < 100 && !targets; i++) { await sleep(100); browser.cache.invalidate(); targets = await browser.cache.get(); }
   }
-  let page = targets?.find((t) => t.type === 'page');
-  if (!page && targets) { // running Chrome with no tab: make one
+  let page = (Array.isArray(targets) ? targets : []).find((t) => t.type === 'page' &&
+    !/^(devtools|chrome-extension|chrome):/.test(t.url || ''));
+  if (!page && Array.isArray(targets)) { // running Chrome with no tab: make one
     try {
       page = await (await fetch('http://127.0.0.1:9222/json/new?about:blank',
         { method: 'PUT', signal: AbortSignal.timeout(2000) })).json();
@@ -583,6 +602,7 @@ async function browser(name, a) {
   const result = await runJs(js);
   if (String(result).startsWith('error: browser')) browser.cache.invalidate();
   if (name === 'browser_open') {
+    if (String(result).startsWith('error:')) return result;
     // Wait for the URL to actually change (the old poll saw the previous
     // page 'complete' and returned it); same-URL reloads finish by grace.
     for (let i = 0; i < 80; i++) {
@@ -619,13 +639,16 @@ async function screenshot(force) {
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
   });
-  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) ||
+    (sources.length === 1 ? sources[0] : null); // never picture the wrong monitor
   if (!source) return null;
   const thumb = source.thumbnail, size = thumb.getSize();
   const grid = perf.gridFor(size.width, size.height);
   const small = thumb.resize({ width: grid.cols, height: grid.rows }).toBitmap();
-  const diff = perf.diffBitmap(lastThumb, small, grid.cols, grid.rows);
-  lastThumb = small;
+  const thumbKey = display.id + ':' + size.width + 'x' + size.height;
+  const diff = perf.diffBitmap(lastThumb?.key === thumbKey ? lastThumb.bmp : null,
+    small, grid.cols, grid.rows);
+  lastThumb = { key: thumbKey, bmp: small };
   // Unchanged: skip the JPEG encode + upload + model picture entirely.
   if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true };
   let note = '', shot = thumb;
@@ -647,6 +670,7 @@ async function omniElements(shotBase64) {
       body: JSON.stringify({ image: shotBase64 }),
       signal: AbortSignal.timeout(1500),
     });
+    if (!r.ok) throw new Error('omni ' + r.status);
     const j = await r.json();
     return perf.normalizeIcons(j.elements);
   } catch { omniFailedAt = Date.now(); return []; }
@@ -675,7 +699,8 @@ async function observe(opts = {}) {
         types: ['screen'],
         thumbnailSize: { width: display.size.width, height: display.size.height },
       });
-      const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+      const source = sources.find((x) => String(x.display_id) === String(display.id)) ||
+        (sources.length === 1 ? sources[0] : null); // never picture the wrong monitor
       if (source) {
         const size = source.thumbnail.getSize();
         let crop = source.thumbnail.crop(regionMod.toPixels(region, size.width, size.height));
@@ -702,7 +727,7 @@ async function observe(opts = {}) {
   // was pure wait. Windows already gates this on sparse controls.
   const icons = (!opts.force && !opts.shot && atspi.length >= 6) ? []
     : perf.remapIcons(perf.cleanControls(await omniElements(pic?.shot)), pic?.crop);
-  const named = perf.mergeIcons(atspi, icons);
+  const named = perf.cleanControls(perf.mergeIcons(atspi, icons), 80);
   if (named.length) {
     controlCache = new Map(named.map((c, i) =>
       [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
@@ -747,6 +772,7 @@ ipcMain.handle('key-set', (_, key) => {
     const data = safeStorage.isEncryptionAvailable()
       ? safeStorage.encryptString(String(key)) : Buffer.from('plain:' + key);
     fs.writeFileSync(keyFile(), data, { mode: 0o600 });
+    try { fs.chmodSync(keyFile(), 0o600); } catch {}
     return true;
   } catch { return false; }
 });

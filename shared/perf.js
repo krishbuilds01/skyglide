@@ -35,7 +35,7 @@ function matchControl(list, label, { now = Date.now(), maxAge = 120000 } = {}) {
   // A control with missing/NaN coords must never win: click_named would
   // click a corner or error downstream instead of saying not found.
   const fresh = (list || []).filter((c) => c && Number.isFinite(c.x) &&
-    Number.isFinite(c.y) && (c.at == null || now - c.at <= maxAge));
+    Number.isFinite(c.y) && (c.at == null || (now - c.at <= maxAge && c.at - now <= 5000)));
   const q = norm(label); // norm the query once, not once per control
   const scored = fresh.map((c) => ({ c, s: scoreNormed(norm(c.label), q) }))
     .filter((x) => x.s >= 42).sort((a, b) => b.s - a.s);
@@ -259,16 +259,21 @@ function toolFailed(result) {
 // "opening" for a URL no browser could load.
 function webUrl(text) {
   const t = String(text ?? '').trim();
-  if (!t || /\s/.test(t)) return null;
+  if (!t || /[\s\\]/.test(t)) return null;
   // "localhost:3000" / "example.com:8080" is host:port, not a scheme:
   // only a colon not followed by a port number starts a scheme.
   const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t);
-  const full = hasScheme ? t : 'https://' + t;
+  if (hasScheme && !/^https?:\/\//i.test(t)) return null; // https:example.com is not a URL to open
+  const bare = t.replace(/^\/\//, ''); // //example.com means https://example.com
+  // A local dev server is http, not https: "localhost:3000" opened as
+  // https://localhost:3000 just fails TLS against the dev server.
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])([:\/?#]|$)/i.test(bare);
+  const full = hasScheme ? t : (local ? 'http://' : 'https://') + bare;
   try {
     const u = new URL(full);
     // Embedded credentials would land in history summaries and logs.
     if (u.username || u.password) return null;
-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? full : null;
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u.href : null;
   } catch { return null; }
 }
 
@@ -311,8 +316,10 @@ function normalizeIcons(raw) {
       x = (e.bbox[0] + e.bbox[2]) / 2; y = (e.bbox[1] + e.bbox[3]) / 2;
     }
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    if (x <= 1) x *= 999;
-    if (y <= 1) y *= 999;
+    // {x,y} is 0-999 here; only a fractional pair is normalized 0-1.
+    // Integer 1,1 is the top-left corner, not bottom-right (999,999).
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1 &&
+        (!Number.isInteger(x) || !Number.isInteger(y))) { x *= 999; y *= 999; }
     out.push({ label, x: Math.round(Math.min(999, Math.max(0, x))),
       y: Math.round(Math.min(999, Math.max(0, y))) });
   }

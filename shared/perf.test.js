@@ -188,7 +188,7 @@ test('toolFailed stops batches on cancelled/not-found/ambiguous', () => {
 });
 
 test('webUrl parses for real, http(s) only', () => {
-  assert.equal(p.webUrl('example.com'), 'https://example.com');
+  assert.equal(p.webUrl('example.com'), 'https://example.com/');
   assert.equal(p.webUrl('https://example.com/a?b=c'), 'https://example.com/a?b=c');
   assert.equal(p.webUrl('http://127.0.0.1:8000/x'), 'http://127.0.0.1:8000/x');
   for (const bad of ['javascript:alert(1)', 'file:///etc/passwd',
@@ -227,7 +227,7 @@ test('observeAfter: only last call or a failure earns the picture', () => {
   assert.equal(p.stepSettleMs('click', {}), 0);
   assert.equal(p.stepSettleMs('type', { press_enter: true }), 150);
   assert.equal(p.stepSettleMs('open_app', {}, 'fast'), 144);
-  assert.equal(p.webUrl('localhost:3000'), 'https://localhost:3000');
+  assert.equal(p.webUrl('localhost:3000'), 'http://localhost:3000/');
   assert.equal(p.webUrl('example.com:8080/x'), 'https://example.com:8080/x');
   assert.equal(p.webUrl('https://user:pass@example.com/'), null);
   assert.equal(p.cleanControls([{ label: 'Save', x: 1, y: 2, role: 'button' }])[0].role, 'button');
@@ -284,4 +284,19 @@ test('browser JS: custom/shadow controls, exact field, format honesty', () => {
   assert.match(read, /counts/); // duplicate labels shown with counts
   assert.doesNotMatch(p.pageStateJs, /innerText/); // poll must not force layout
   assert.match(p.pageStateJs, /createTreeWalker/);
+});
+
+test('webUrl local dev http, mangled schemes refused; icon corner stays corner', () => {
+  assert.equal(p.webUrl('127.0.0.1:8080/x'), 'http://127.0.0.1:8080/x');
+  assert.equal(p.webUrl('//example.com/a'), 'https://example.com/a');
+  assert.equal(p.webUrl('https:example.com'), null);
+  assert.equal(p.webUrl('https://example.com\\@evil.com'), null);
+  assert.deepEqual(p.normalizeIcons([{ label: 'a', x: 1, y: 1 }]),
+    [{ label: 'a', x: 1, y: 1 }]);
+  assert.deepEqual(p.normalizeIcons([{ label: 'b', x: 0.5, y: 0.25 }]),
+    [{ label: 'b', x: 500, y: 250 }]);
+  // Future-dated cache entry is corrupt, not fresh forever.
+  assert.match(p.matchControl(
+    [{ label: 'Save', x: 1, y: 1, at: Date.now() + 1e9 }], 'Save').error,
+    /no control/);
 });

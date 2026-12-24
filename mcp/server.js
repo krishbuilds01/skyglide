@@ -16,7 +16,7 @@ const driver = pickDriver();
 const TOOLS = [
   {
     name: 'screenshot',
-    description: 'Take a screenshot of the main display. Returns a PNG image. Coordinates for click are 0-999 across this image.',
+    description: 'Take a screenshot of the main display. Returns an image. Coordinates for click are 0-999 across this image.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -101,7 +101,7 @@ async function callTool(name, args) {
     }
     case 'type': {
       const t = String(a.text ?? '');
-      if (!t) throw new Error('type needs text');
+      if (!t && !a.press_enter) throw new Error('type needs text');
       if (t.length > 10000) throw new Error('type text too long (max 10000 chars)');
       return text(await driver.type(t, !!a.press_enter));
     }
@@ -110,8 +110,8 @@ async function callTool(name, args) {
         throw new Error('scroll x/y must be numbers (0-999)');
       if (a.direction != null && !['up', 'down', 'left', 'right'].includes(a.direction))
         throw new Error('direction must be up, down, left or right');
-      if (a.amount != null && !Number.isFinite(a.amount))
-        throw new Error('scroll amount must be a number');
+      if (a.amount != null && !(Number.isFinite(a.amount) && a.amount > 0))
+        throw new Error('scroll amount must be a positive number');
       const direction = a.direction || 'down';
       return text(await driver.scroll(
         clamp999(a.x ?? 500), clamp999(a.y ?? 500), direction, a.amount));
@@ -130,12 +130,16 @@ async function handle(msg) {
   const reply = (result) => ({ jsonrpc: '2.0', id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
   switch (method) {
-    case 'initialize':
+    case 'initialize': {
+      // Negotiate, don't echo: an unknown future version echoed back
+      // claims support we do not have.
+      const known = ['2025-06-18', '2025-03-26', '2024-11-05'];
       return reply({
-        protocolVersion: params?.protocolVersion || '2024-11-05',
+        protocolVersion: known.includes(params?.protocolVersion)
+          ? params.protocolVersion : '2024-11-05',
         capabilities: { tools: {} },
         serverInfo: { name: 'skyglide', version: '1.0.0' },
-      });
+      }); }
     case 'notifications/initialized':
     case 'notifications/cancelled':
       return null; // notifications get no reply
@@ -162,9 +166,18 @@ if (require.main === module) {
   let queue = Promise.resolve();
   rl.on('line', (line) => {
     if (!line.trim()) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+    // ping/initialize/tools-list must not queue behind a 15s screenshot:
+    // clients time the whole session out waiting for a pong.
+    if (msg.method !== 'tools/call') {
+      handle(msg).then((out) => {
+        if (out) process.stdout.write(JSON.stringify(out) + '\n');
+      }).catch(() => {});
+      return;
+    }
     queue = queue.then(async () => {
-      let msg;
-      try { msg = JSON.parse(line); } catch { return; }
       const out = await handle(msg);
       if (out) process.stdout.write(JSON.stringify(out) + '\n');
     }).catch(() => {});

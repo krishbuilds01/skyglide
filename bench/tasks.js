@@ -198,6 +198,22 @@ async function cdpBench() {
   row('failed click_named/find on Mac', 'batch continued, step recorded',
     perf.toolFailed('No fresh, unique control') &&
     perf.toolFailed('Nothing matching "x"') ? 'batch stops (all platforms)' : 'broken', '');
+  row('navigate localhost:3000 scheme', 'https (TLS fail on dev server)',
+    perf.webUrl('localhost:3000')?.startsWith('http://') ? 'http, opens' : 'broken', '');
+  row('omni icon at corner 1,1', 'clicked 999,999 (opposite corner)',
+    perf.normalizeIcons([{ label: 'a', x: 1, y: 1 }])[0].x === 1 ? 'stays 1,1' : 'broken', '');
+  // list_files on a big folder: stat only the 100 rows shown.
+  const big = fs.mkdtempSync(path.join(os.tmpdir(), 'skyglide-bench-big-'));
+  for (let i = 0; i < 2000; i++) fs.writeFileSync(path.join(big, 'f' + i), 'x');
+  const files = require('../shared/files');
+  files.list(big); // warm fs cache, both sides measured warm below
+  let lt = performance.now();
+  for (const n of fs.readdirSync(big)) fs.statSync(path.join(big, n));
+  const statAll = performance.now() - lt;
+  lt = performance.now(); files.list(big);
+  row('list_files 2000-entry folder', ms(statAll) + 'ms stat-all',
+    ms(performance.now() - lt) + 'ms stat-shown-only', '');
+  fs.rmSync(big, { recursive: true, force: true });
 }
 
 function guiBenches() {

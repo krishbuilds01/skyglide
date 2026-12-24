@@ -66,3 +66,18 @@ test('replaced socket fails its pending calls fast, not at the bail', async () =
   FakeWS.all[1].close();
   assert.equal(await b, 'error: browser error');
 });
+
+test('protocol error is an error, never fake done', async () => {
+  class ProtoErr extends FakeWS {
+    send(data) {
+      const j = JSON.parse(data);
+      this.onmessage({ data: JSON.stringify(
+        { id: j.id, error: { code: -32000, message: 'no context' } }) });
+    }
+  }
+  FakeWS.all = [];
+  const run = createCdp(ProtoErr);
+  const a = run('ws://x', '1');
+  FakeWS.all[0].open();
+  assert.match(await a, /^error: browser error/);
+});

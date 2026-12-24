@@ -105,6 +105,14 @@ enum Files {
         defer { try? handle.close() }
         var data = handle.readData(ofLength: 32000)
         if data.isEmpty { return "(empty file)" }
+        // UTF-16 (Windows Notepad/PowerShell default): BOM decides, its
+        // NUL bytes are not "binary" (shared/files.js parity).
+        if data.count >= 2, (data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF) {
+            let enc: String.Encoding = data[0] == 0xFF ? .utf16LittleEndian : .utf16BigEndian
+            if let text = String(data: data.dropFirst(2), encoding: enc) {
+                return String(text.drop(while: { $0 == "\u{FEFF}" }).prefix(8000))
+            }
+        }
         guard !data.contains(0) else {
             throw ActionError("\(url(path).path) looks binary, not text")
         }
@@ -118,6 +126,6 @@ enum Files {
         guard let text else {
             throw ActionError("\(url(path).path) looks binary, not text")
         }
-        return String(text.prefix(8000))
+        return String(text.drop(while: { $0 == "\u{FEFF}" }).prefix(8000))
     }
 }

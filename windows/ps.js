@@ -4,14 +4,22 @@
 const { spawn } = require('child_process');
 
 function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
-  let proc = null, pending = null, buf = '', seq = 0, queue = Promise.resolve();
+  let proc = null, pending = null, buf = '', seq = 0, queue = Promise.resolve(), resolvedAt = 0;
 
   function start() {
     const mine = spawnFn('powershell', ['-NoProfile', '-NoLogo', '-Command', '-'], { windowsHide: true });
     proc = mine;
     buf = '';
-    mine.stdout.on('data', (d) => { if (proc === mine) { buf += d; drain(); } });
-    mine.stderr.on('data', (d) => { if (proc === mine && pending) pending.err += d; });
+    mine.stdout.on('data', (d) => { if (proc === mine) {
+      buf += d;
+      if (buf.length > 1048576) buf = buf.slice(-262144); // flood guard
+      drain();
+    } });
+    // Late stderr from the previous script must not fail the next one.
+    mine.stderr.on('data', (d) => { if (proc === mine && pending &&
+      Date.now() - resolvedAt > 100) pending.err += d; });
+    // Writing to a dead PowerShell EPIPEs async; unhandled it crashed main.
+    mine.stdin.on('error', () => {});
     const dead = (why) => {
       if (proc !== mine) return; // a replaced process dying late must not clobber its successor
       const p = pending; pending = null; proc = null;
@@ -28,7 +36,7 @@ function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
     if (i < 0) return;
     const out = buf.slice(0, i);
     buf = buf.slice(i + pending.marker.length);
-    const p = pending; pending = null;
+    const p = pending; pending = null; resolvedAt = Date.now();
     clearTimeout(p.timer);
     p.resolve(clean(out, p.err));
   }
@@ -47,7 +55,7 @@ function createPs(init = '', { spawnFn = spawn, timeoutMs = 10000 } = {}) {
   function exec(script) {
     return new Promise((resolve) => {
       if (!proc) start();
-      const marker = `__SKY_DONE_${++seq}__`;
+      const marker = `__SKY_DONE_${++seq}_${Math.random().toString(36).slice(2, 10)}__`;
       pending = {
         marker, resolve, err: '',
         timer: setTimeout(() => {

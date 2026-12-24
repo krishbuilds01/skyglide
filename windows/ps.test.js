@@ -11,7 +11,7 @@ let buf = '';
 process.stdin.on('data', (d) => {
   buf += d;
   let m;
-  while ((m = buf.match(/Write-Output '(__SKY_DONE_\\d+__)'/))) {
+  while ((m = buf.match(/Write-Output '(__SKY_DONE_[A-Za-z0-9_]+__)'/))) {
     const script = buf.slice(0, m.index);
     buf = buf.slice(m.index + m[0].length);
     if (script.includes('HANG')) continue;

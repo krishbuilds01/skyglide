@@ -120,3 +120,11 @@ test('key aliases and modifier-only detection', () => {
   assert.ok(!modifierOnly('ctrl+c'));
   assert.ok(!modifierOnly('enter'));
 });
+
+test('parseLocalReply done:"false" continues, name normalised', () => {
+  const r = parseLocalReply(
+    '{"say":" hi ","done":"false","tools":[{"name":" Click ","args":{"x":1}}]}');
+  assert.equal(r.done, false);
+  assert.equal(r.say, 'hi');
+  assert.equal(r.tools[0].name, 'click');
+});

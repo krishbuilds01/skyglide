@@ -48,12 +48,14 @@ enum LocalBrain {
         }
         guard let object else { return nil }
         // Cap the batch: a looping model returning 500 tools would run them all.
-        let tools = (object["tools"] as? [[String: Any]] ?? []).prefix(20)
+        let tools = Array((object["tools"] as? [[String: Any]] ?? [])
             .compactMap { tool -> ToolCall? in
-            guard let name = tool["name"] as? String, !name.isEmpty else { return nil }
+            let name = (tool["name"] as? String ?? "")
+                .trimmingCharacters(in: .whitespaces).lowercased()
+            guard !name.isEmpty else { return nil }
             return ToolCall(id: UUID().uuidString, name: name,
                             args: tool["args"] as? [String: Any] ?? [:])
-        }
+        }.prefix(20))
         return Reply(say: object["say"] as? String ?? "", tools: tools,
                      done: object["done"] as? Bool ?? false)
     }

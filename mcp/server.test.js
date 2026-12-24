@@ -115,3 +115,13 @@ test('click/scroll guards: NaN and bad enums never act', async () => {
   await assert.rejects(callTool('scroll', { direction: 'sideways' }), /direction/);
   await assert.rejects(callTool('scroll', { x: 'left' }), /must be numbers/);
 });
+
+test('scroll amount, protocol negotiation, enter-only type', async () => {
+  const { callTool, handle } = require('./server');
+  await assert.rejects(callTool('scroll', { amount: -5 }), /positive/);
+  const init = await handle({ id: 1, method: 'initialize',
+    params: { protocolVersion: '2999-01-01' } });
+  assert.equal(init.result.protocolVersion, '2024-11-05');
+  assert.match((await callTool('type', { text: '', press_enter: true }))
+    .content[0].text, /typed/);
+});

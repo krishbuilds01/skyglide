@@ -59,9 +59,15 @@ enum History {
         case "save_routine": return "saved routine \"\(args["name"] as? String ?? "")\""
         case "open_app": return "opened \(args["name"] as? String ?? "")"
         case "navigate", "browser_open":
-            // No query/credentials in the log: ?token=... is a secret.
-            let raw = args["url"] as? String ?? ""
-            let clean = raw.split(separator: "?").first.map(String.init) ?? raw
+            // No query/fragment/credentials in the log (history.js parity).
+            var raw = args["url"] as? String ?? ""
+            if let scheme = raw.range(of: "://"),
+               let at = raw.range(of: "@", range: scheme.upperBound..<raw.endIndex),
+               !raw[scheme.upperBound..<at.lowerBound].contains("/") {
+                raw.removeSubrange(scheme.upperBound...at.lowerBound)
+            }
+            let clean = raw.split(whereSeparator: { $0 == "?" || $0 == "#" })
+                .first.map(String.init) ?? raw
             return "opened \(String(clean.prefix(80)))"
         case "click_named": return "clicked \"\(args["label"] as? String ?? "")\""
         case "move_file":

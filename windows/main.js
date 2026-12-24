@@ -160,8 +160,10 @@ async function performUndo(u) {
     case 'routine': {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
       if (u.steps == null) delete all[u.name]; else all[u.name] = u.steps;
-      fs.writeFileSync(file, JSON.stringify(all));
+      fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
+      try { fs.chmodSync(file, 0o600); } catch {}
       return 'routine restored';
     }
     case 'backspace': {
@@ -248,7 +250,8 @@ async function saveScreenshot(a) {
   const display = activeDisplay();
   const sources = await desktopCapturer.getSources({ types: ['screen'],
     thumbnailSize: { width: display.size.width, height: display.size.height } });
-  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) ||
+    (sources.length === 1 ? sources[0] : null); // never picture the wrong monitor
   if (!source) return 'error: no screen to capture';
   let img = source.thumbnail;
   if (['left', 'top', 'right', 'bottom'].some((k) => a[k] != null)) {
@@ -375,7 +378,8 @@ async function toolInner(name, a) {
     case 'navigate': {
       const url = perf.webUrl(a.url);
       if (!url) return 'error: only http and https links can be opened';
-      shell.openExternal(url);
+      try { await shell.openExternal(url); }
+      catch { return 'error: could not open ' + url + ' in the default browser'; }
       return 'opening ' + url;
     }
     case 'write': case 'highlight': case 'clear_annotations':
@@ -432,11 +436,15 @@ async function toolInner(name, a) {
     case 'save_routine': case 'get_routine': case 'list_routines': {
       const file = path.join(app.getPath('home'), '.skyglide-memory.json');
       let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
       if (name !== 'list_routines' && !String(a.name || '').trim())
         return 'error: routine needs a name';
       if (name === 'save_routine') {
         if (!String(a.steps || '').trim()) return 'error: routine needs steps';
-        all[String(a.name).trim().toLowerCase()] = a.steps; fs.writeFileSync(file, JSON.stringify(all)); return 'saved: ' + a.name; }
+        all[String(a.name).trim().toLowerCase()] = String(a.steps);
+        fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
+        try { fs.chmodSync(file, 0o600); } catch {}
+        return 'saved: ' + a.name; }
       if (name === 'list_routines') return Object.keys(all).join(', ') || 'No routines saved yet';
       const key = String(a.name).trim().toLowerCase();
       if (all[key]) return all[key];
@@ -461,7 +469,9 @@ async function toolInner(name, a) {
       // Native Recycle Bin via Shell.Application; destination is not
       // reported back, so this one is recoverable there but not undoable.
       const target = filesMod ? filesMod.expand(a.path) : String(a.path || '');
-      if (!target || !fs.existsSync(target)) return 'error: no such file ' + target;
+      let targetExists = false;
+      try { fs.lstatSync(target); targetExists = true; } catch {}
+      if (!target || !targetExists) return 'error: no such file ' + target;
       const r = await ps(`(New-Object -ComObject Shell.Application).NameSpace(0).ParseName('${esc(target)}').InvokeVerb('delete')`);
       return r.startsWith('error:') ? r : 'Moved ' + path.basename(target) + ' to Recycle Bin (recoverable)';
     }
@@ -549,8 +559,9 @@ async function browser(name, a) {
     for (let i = 0; i < 100 && !targets && !spawnFailed; i++) { await new Promise((r) => setTimeout(r, 100)); browser.cache.invalidate(); targets = await browser.cache.get(); }
     if (spawnFailed && !targets) return 'error: Chrome or Edge not found on this PC';
   }
-  let page = targets?.find((t) => t.type === 'page');
-  if (!page && targets) { // running Chrome with no tab: make one, like Linux
+  let page = (Array.isArray(targets) ? targets : []).find((t) => t.type === 'page' &&
+    !/^(devtools|chrome-extension|chrome):/.test(t.url || ''));
+  if (!page && Array.isArray(targets)) { // running Chrome with no tab: make one, like Linux
     try {
       page = await (await fetch('http://127.0.0.1:9222/json/new?about:blank',
         { method: 'PUT', signal: AbortSignal.timeout(2000) })).json();
@@ -570,6 +581,7 @@ async function browser(name, a) {
   const result = await run(js);
   if (String(result).startsWith('error: browser')) browser.cache.invalidate();
   if (name === 'browser_open') {
+    if (String(result).startsWith('error:')) return result;
     // Wait for the URL to actually change (the old 200ms poll saw the
     // previous page 'complete' and returned it), then interactive + text.
     for (let i = 0; i < 80; i++) {
@@ -717,14 +729,17 @@ async function screenshot(force) {
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) },
   });
-  const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+  const source = sources.find((x) => String(x.display_id) === String(display.id)) ||
+    (sources.length === 1 ? sources[0] : null); // never picture the wrong monitor
   if (!source) return null;
   const thumb = source.thumbnail, size = thumb.getSize();
   // Diff frames: unchanged skips the picture; partial change sends the crop.
   const grid = perf.gridFor(size.width, size.height);
   const small = thumb.resize({ width: grid.cols, height: grid.rows }).toBitmap();
-  const diff = perf.diffBitmap(lastThumb, small, grid.cols, grid.rows);
-  lastThumb = small;
+  const thumbKey = display.id + ':' + size.width + 'x' + size.height;
+  const diff = perf.diffBitmap(lastThumb?.key === thumbKey ? lastThumb.bmp : null,
+    small, grid.cols, grid.rows);
+  lastThumb = { key: thumbKey, bmp: small };
   if (diff.unchanged && !force) return { shot: null, note: '', unchanged: true };
   let note = '', shot = thumb;
   if (diff.crop) {
@@ -747,6 +762,7 @@ async function omniElements(shotBase64) {
       body: JSON.stringify({ image: shotBase64 }),
       signal: AbortSignal.timeout(1500),
     });
+    if (!r.ok) throw new Error('omni ' + r.status);
     const j = await r.json();
     return perf.normalizeIcons(j.elements);
   } catch { omniFailedAt = Date.now(); return []; }
@@ -760,7 +776,8 @@ async function observe(forceShot, actedName, needShot) {
         types: ['screen'],
         thumbnailSize: { width: display.size.width, height: display.size.height },
       });
-      const source = sources.find((x) => String(x.display_id) === String(display.id)) || sources[0];
+      const source = sources.find((x) => String(x.display_id) === String(display.id)) ||
+        (sources.length === 1 ? sources[0] : null); // never picture the wrong monitor
       if (source) {
         const size = source.thumbnail.getSize();
         let crop = source.thumbnail.crop(regionMod.toPixels(region, size.width, size.height));
@@ -776,7 +793,7 @@ async function observe(forceShot, actedName, needShot) {
   // Picture definitely needed (look_again / local model): capture it while
   // UIA walks, like Linux, instead of paying both in series.
   const picPromise = (forceShot || needShot) ? screenshot(true).catch(() => null) : null;
-  if (!forceShot) {
+  {
     const out = await ps(CONTROLS);
     if (out && !out.startsWith('error:')) {
       for (const line of out.split('\n')) {
@@ -792,10 +809,8 @@ async function observe(forceShot, actedName, needShot) {
   controls.length = 0; controls.push(...cleaned);
   // click_named cache replaced per observe; duplicates kept so matchControl
   // can say "ambiguous" instead of silently dropping or guessing.
-  if (!forceShot) {
-    controlCache = new Map(controls.map((c, i) =>
-      [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
-  }
+  controlCache = new Map(controls.map((c, i) =>
+    [perf.norm(c.label) + '#' + i, { ...c, at: Date.now() }]));
   const fingerprint = perf.fingerprint(controls);
   const changed = fingerprint !== lastFingerprint;
   if (controls.length) lastFingerprint = fingerprint;
@@ -892,6 +907,7 @@ ipcMain.handle('key-set', (_, key) => {
     const data = safeStorage.isEncryptionAvailable()
       ? safeStorage.encryptString(String(key)) : Buffer.from('plain:' + key);
     fs.writeFileSync(keyFile(), data, { mode: 0o600 });
+    try { fs.chmodSync(keyFile(), 0o600); } catch {}
     return true;
   } catch { return false; }
 });

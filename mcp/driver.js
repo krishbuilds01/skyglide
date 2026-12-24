@@ -127,7 +127,8 @@ function linuxDriver() {
     async type(text, pressEnter) {
       if (await run('xdotool', ['type', '--clearmodifiers', '--delay', '0', '--', text]) === null)
         throw new Error('xdotool failed — install xdotool (X11/XWayland only)');
-      if (pressEnter) await run('xdotool', ['key', 'Return']);
+      if (pressEnter && await run('xdotool', ['key', 'Return']) === null)
+        throw new Error('typed, but Enter failed (xdotool)');
       return 'typed';
     },
     async scroll(x, y, direction, amount) {
@@ -238,7 +239,12 @@ function macDriver() {
         backspace: 51, delete: 117, space: 49, up: 126, down: 125,
         left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121,
         page_up: 116, page_down: 121, arrow_up: 126, arrow_down: 125,
-        arrow_left: 123, arrow_right: 124 };
+        arrow_left: 123, arrow_right: 124, minus: 27, equal: 24, equals: 24,
+        comma: 43, period: 47, slash: 44, semicolon: 41, apostrophe: 39,
+        grave: 50, backslash: 42, bracketleft: 33, bracketright: 30,
+        '-': 27, '=': 24, ',': 43, '.': 47, '/': 44, ';': 41, "'": 39,
+        '`': 50, '\\': 42, '[': 33, ']': 30 };
+      for (let i = 1; i <= 12; i++) codes['f' + i] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111][i - 1];
       const using = names.filter((n) => mods[n]).map((n) => mods[n]);
       const plain = names.filter((n) => !mods[n]);
       if (plain.length !== 1) throw new Error('unknown key in "' + keys + '"');
@@ -336,7 +342,13 @@ function windowsDriver() {
         left: '{LEFT}', right: '{RIGHT}', home: '{HOME}', end: '{END}',
         pageup: '{PGUP}', pagedown: '{PGDN}', page_up: '{PGUP}',
         page_down: '{PGDN}', arrow_up: '{UP}', arrow_down: '{DOWN}',
-        arrow_left: '{LEFT}', arrow_right: '{RIGHT}' };
+        arrow_left: '{LEFT}', arrow_right: '{RIGHT}',
+        minus: '-', equal: '=', equals: '=', comma: ',', period: '.',
+        slash: '/', semicolon: ';', apostrophe: "'", grave: '`',
+        backslash: '\\', bracketleft: '{[}', bracketright: '{]}',
+        '-': '-', '=': '=', ',': ',', '.': '.', '/': '/', ';': ';',
+        "'": "'", '`': '`', '\\': '\\', '[': '{[}', ']': '{]}' };
+      for (let i = 1; i <= 12; i++) special['f' + i] = '{F' + i + '}';
       let prefix = '', key = null;
       for (const n of names) {
         if (mods[n]) prefix += mods[n];
@@ -347,7 +359,7 @@ function windowsDriver() {
       }
       if (!key) throw new Error('unknown key in "' + keys + '"');
       const script = `Add-Type -AssemblyName System.Windows.Forms;
-        [System.Windows.Forms.SendKeys]::SendWait('${prefix}${key}')`;
+        [System.Windows.Forms.SendKeys]::SendWait('${prefix}${key.replace(/'/g, "''")}')`;
       if (await ps(script) === null) throw new Error('hotkey failed via PowerShell');
       return 'pressed ' + keys;
     },

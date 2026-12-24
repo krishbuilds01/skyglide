@@ -54,7 +54,7 @@ function summarize(name, a) {
     case 'open_app': return `opened ${a.name}`;
     case 'navigate': case 'browser_open':
       // No query/credentials in the log: ?token=... is a secret.
-      return `opened ${String(a.url || '').replace(/^(https?:\/\/)[^/@]+@/i, '$1').split('?')[0].slice(0, 80)}`;
+      return `opened ${String(a.url || '').replace(/^(https?:\/\/)[^/@]+@/i, '$1').split(/[?#]/)[0].slice(0, 80)}`; // #access_token= is a secret too
     case 'click_named': return `clicked "${a.label}"`;
     case 'move_file': return `moved ${a.from} -> ${a.to}`;
     case 'trash_file': return `trashed ${a.path}`;
@@ -81,6 +81,7 @@ function createHistory(file) {
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify({ entries }), { mode: 0o600 });
+      try { fs.chmodSync(file, 0o600); } catch {} // mode is create-only
     } catch {}
   };
   return {

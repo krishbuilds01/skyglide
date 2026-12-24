@@ -31,7 +31,11 @@ enum Browser {
             return url
         }
         for attempt in 0..<100 {
-            if let page = await targets()?.first(where: { ($0["type"] as? String) == "page" }),
+            if let page = await targets()?.first(where: {
+                ($0["type"] as? String) == "page" &&
+                !(($0["url"] as? String) ?? "").hasPrefix("devtools:") &&
+                !(($0["url"] as? String) ?? "").hasPrefix("chrome")
+            }),
                let ws = page["webSocketDebuggerUrl"] as? String, let url = URL(string: ws) {
                 cachedWS = (ws, Date())
                 return url
@@ -89,6 +93,8 @@ enum Browser {
                 guard case .string(let text) = message,
                       let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
                       (json["id"] as? Int) == id else { continue }
+                // A protocol error has no result: it used to return "done".
+                if json["error"] != nil { throw ActionError("Browser error — browser_read to see the page") }
                 let result = (json["result"] as? [String: Any])?["result"] as? [String: Any]
                 if let value = result?["value"] as? String { return value }
                 if let desc = result?["description"] as? String { throw ActionError(desc) }
@@ -109,7 +115,8 @@ enum Browser {
     /// is refused here in code, same as Linux/Windows browser_open.
     static func webURL(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed.contains(where: { $0.isWhitespace }) { return nil }
+        if trimmed.isEmpty || trimmed.contains(where: { $0.isWhitespace }) ||
+            trimmed.contains("\\") { return nil }
         // "localhost:3000" is host:port, not a scheme (shared/perf.js webUrl).
         let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])",
                                       options: .regularExpression) != nil
@@ -117,8 +124,12 @@ enum Browser {
            trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
             return nil
         }
+        let bare = trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed
+        // A local dev server is http: https://localhost:3000 fails TLS.
+        let local = bare.range(of: "^(localhost|127\\.\\d+\\.\\d+\\.\\d+|\\[::1\\])([:/?#]|$)",
+                               options: [.regularExpression, .caseInsensitive]) != nil
         let full = trimmed.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil
-            ? trimmed : "https://" + trimmed
+            ? trimmed : (local ? "http://" : "https://") + bare
         // Embedded credentials would land in history summaries and logs.
         guard let url = URL(string: full), let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil else { return nil }

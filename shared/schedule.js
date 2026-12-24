@@ -76,6 +76,7 @@ function createSchedules(file) {
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify({ entries }), { mode: 0o600 });
+      try { fs.chmodSync(file, 0o600); } catch {}
     } catch {}
   };
   return {

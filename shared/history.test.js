@@ -103,3 +103,9 @@ test('corrupt rows dropped; url query never logged; read-only not history', () =
   assert.equal(h.entries.length, 1);
   fs.rmSync(file, { force: true });
 });
+
+test('url fragment and credentials never logged', () => {
+  assert.equal(summarize('navigate',
+    { url: 'https://user:pass@x.com/cb#access_token=abc' }),
+    'opened https://x.com/cb');
+});

@@ -22,19 +22,26 @@ const exists = (p) => { try { fs.lstatSync(p); return true; } catch { return fal
 
 function list(dir) {
   const root = expand(dir || '~');
-  let names;
-  try { names = fs.readdirSync(root); }
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); }
   catch (e) { return 'error: cannot list ' + root + ' (' + e.code + ')'; }
-  const rows = names.map((name) => {
-    try {
-      const st = fs.statSync(path.join(root, name));
-      return { name, dir: st.isDirectory(),
-        line: `${name} (${st.isDirectory() ? 'folder' : st.size + ' bytes'}, ${st.mtime.toISOString().slice(0, 10)})` };
-    } catch { return { name, dir: false, line: name }; }
-  }).sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
-  if (!rows.length) return 'Empty folder';
+  if (!entries.length) return 'Empty folder';
+  // Dirent already knows folder-or-not: stat-ing all 5000 entries to show
+  // 100 cost ~90ms. Sort first, stat only the rows actually shown.
+  const isDir = (e) => e.isDirectory() ||
+    (e.isSymbolicLink() && (() => {
+      try { return fs.statSync(path.join(root, e.name)).isDirectory(); }
+      catch { return false; }
+    })());
+  const rows = entries.map((e) => ({ name: e.name, dir: isDir(e) }))
+    .sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
   const more = rows.length > 100 ? `\n(+${rows.length - 100} more — find_files to narrow)` : '';
-  return rows.slice(0, 100).map((r) => r.line).join('\n') + more;
+  return rows.slice(0, 100).map((r) => {
+    try {
+      const st = fs.statSync(path.join(root, r.name));
+      return `${r.name} (${r.dir ? 'folder' : st.size + ' bytes'}, ${st.mtime.toISOString().slice(0, 10)})`;
+    } catch { return r.name; }
+  }).join('\n') + more;
 }
 
 function find(name, dir) {
@@ -93,7 +100,13 @@ function move(from, to) {
   // Moving a folder into itself: rename gave raw EINVAL, cross-device
   // copy would recurse into its own destination.
   const srcAbs = path.resolve(src), destAbs = path.resolve(dest);
-  if (destAbs === srcAbs || destAbs.startsWith(srcAbs + path.sep))
+  // Through a symlink the lexical check misses it and rename dies EINVAL
+  // (cross-device copy would recurse into its own destination).
+  let realSrc = srcAbs, realDest = destAbs;
+  try { realSrc = fs.realpathSync(src); } catch {}
+  try { realDest = path.join(fs.realpathSync(path.dirname(dest)), path.basename(dest)); } catch {}
+  if (destAbs === srcAbs || destAbs.startsWith(srcAbs + path.sep) ||
+      realDest === realSrc || realDest.startsWith(realSrc + path.sep))
     return 'error: cannot move ' + src + ' into itself';
   try {
     fs.renameSync(src, dest);
@@ -134,7 +147,10 @@ function trash(file, trashHome) {
     fs.mkdirSync(filesDir, { recursive: true });
     fs.mkdirSync(infoDir, { recursive: true });
     let dest = path.join(filesDir, path.basename(src));
-    for (let i = 1; exists(dest); i++) {
+    // An orphan .trashinfo (earlier failed trash) must not be overwritten:
+    // it is the only record of where that earlier file came from.
+    for (let i = 1; exists(dest) ||
+        exists(path.join(infoDir, path.basename(dest) + '.trashinfo')); i++) {
       const ext = path.extname(src);
       dest = path.join(filesDir,
         path.basename(src, ext) + ' ' + i + ext);
@@ -143,7 +159,10 @@ function trash(file, trashHome) {
       '[Trash Info]\nPath=' + src.split('/').map(encodeURIComponent).join('/') + '\n' +
       'DeletionDate=' + new Date().toISOString().slice(0, 19) + '\n');
     const moved = move(src, dest);
-    if (moved.startsWith('error:')) return moved;
+    if (moved.startsWith('error:')) {
+      try { fs.rmSync(path.join(infoDir, path.basename(dest) + '.trashinfo')); } catch {}
+      return moved;
+    }
     return 'Moved ' + path.basename(src) + ' to Trash (recoverable) at ' + dest;
   } catch (e) { return 'error: ' + e.message; }
 }
@@ -161,8 +180,17 @@ function read(file) {
     try { n = fs.readSync(fd, buf, 0, buf.length, 0); }
     finally { fs.closeSync(fd); }
     const head = buf.subarray(0, n);
+    // UTF-16 is what Windows Notepad/PowerShell write by default: its NUL
+    // bytes read as "binary" and the file was refused. BOM decides.
+    if (head[0] === 0xff && head[1] === 0xfe)
+      return head.subarray(2).toString('utf16le').slice(0, 8000) || '(empty file)';
+    if (head[0] === 0xfe && head[1] === 0xff) {
+      const swapped = Buffer.from(head.subarray(2));
+      swapped.swap16();
+      return swapped.toString('utf16le').slice(0, 8000) || '(empty file)';
+    }
     if (head.includes(0)) return 'error: ' + target + ' looks binary, not text';
-    return head.toString('utf8').slice(0, 8000) || '(empty file)';
+    return head.toString('utf8').replace(/^\uFEFF/, '').slice(0, 8000) || '(empty file)';
   } catch (e) { return 'error: cannot read ' + target + ' (' + (e.code || e.message) + ')'; }
 }
 

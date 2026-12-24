@@ -21,10 +21,13 @@ function parseLocalReply(text) {
   if (!j) return null;
   // Cap the batch: a looping model returning 500 tools would run them all.
   const tools = Array.isArray(j.tools) ? j.tools
-    .filter((t) => t && typeof t.name === 'string').slice(0, 20)
-    .map((t) => ({ name: t.name,
+    .filter((t) => t && typeof t.name === 'string' && t.name.trim()).slice(0, 20)
+    .map((t) => ({ name: t.name.trim().toLowerCase(),
       args: (t.args && typeof t.args === 'object' && !Array.isArray(t.args)) ? t.args : {} })) : [];
-  return { say: typeof j.say === 'string' ? j.say : '', tools, done: !!j.done };
+  // done:"false" is truthy in JS and ended tasks the model meant to
+  // continue; only a real true (or the string "true") is done.
+  return { say: typeof j.say === 'string' ? j.say.trim() : '', tools,
+    done: j.done === true || j.done === 'true' };
 }
 
 // Ollama speaks /api/chat; everything else is OpenAI-compatible. A custom
@@ -71,8 +74,10 @@ function updateScript({ pid, downloaded, target }) {
     `  try { Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop; $ok = $true }`,
     `  catch { Start-Sleep -Milliseconds 500 }`,
     `}`,
-    `if ($ok) { Start-Process -FilePath $dst }`,
-    `Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue`,
+    // Swap failed (file still locked): relaunch the old EXE and keep the
+    // download — deleting it and staying closed stranded the user.
+    `Start-Process -FilePath $dst`,
+    `if ($ok) { Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue }`,
     `Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue`,
     ``,
   ].join('\r\n');

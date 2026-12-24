@@ -44,3 +44,9 @@ test('demo stops early and surfaces step errors', async () => {
   const failed = await runDemo(async () => 'error: overlay gone', async () => {});
   assert.match(failed, /^error: demo step failed/);
 });
+
+test('toPixels clamps inside the image', () => {
+  const { toPixels } = require('./region');
+  const r = toPixels({ x: 999, y: 999, w: 40, h: 40 }, 1280, 800);
+  assert.ok(r.x < 1280 && r.y < 800 && r.width >= 1 && r.height >= 1);
+});

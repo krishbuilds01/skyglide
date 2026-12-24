@@ -116,3 +116,24 @@ test('move into itself refused; empty read honest; find follows symlink dirs', (
   fs.rmSync(dir, { recursive: true });
   fs.rmSync(other, { recursive: true });
 });
+
+test('utf16 read, symlink-into-itself, trash orphan info kept', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'u.txt'),
+    Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('héllo', 'utf16le')]));
+  assert.equal(files.read(path.join(dir, 'u.txt')), 'héllo');
+  fs.writeFileSync(path.join(dir, 'bom.txt'), '\ufeffhello');
+  assert.equal(files.read(path.join(dir, 'bom.txt')), 'hello');
+  fs.mkdirSync(path.join(dir, 'a'));
+  fs.symlinkSync(path.join(dir, 'a'), path.join(dir, 'link'));
+  assert.match(files.move(path.join(dir, 'a'), path.join(dir, 'link/sub')),
+    /into itself/);
+  const trashHome = path.join(dir, 'Trash');
+  fs.mkdirSync(path.join(trashHome, 'info'), { recursive: true });
+  fs.writeFileSync(path.join(trashHome, 'info/t.txt.trashinfo'), 'OLD');
+  fs.writeFileSync(path.join(dir, 't.txt'), 'x');
+  assert.match(files.trash(path.join(dir, 't.txt'), trashHome), /t 1\.txt/);
+  assert.equal(fs.readFileSync(
+    path.join(trashHome, 'info/t.txt.trashinfo'), 'utf8'), 'OLD');
+  fs.rmSync(dir, { recursive: true });
+});

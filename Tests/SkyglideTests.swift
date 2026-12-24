@@ -472,9 +472,10 @@ import Testing
         #expect(Browser.webURL("data:text/html,hi") == nil)
         #expect(Browser.webURL("") == nil)
         #expect(Browser.webURL("https://exa mple.com") == nil)
-        #expect(Browser.webURL("localhost:3000") == "https://localhost:3000")
+        #expect(Browser.webURL("localhost:3000") == "http://localhost:3000")
         #expect(Browser.webURL("example.com:8080/x") == "https://example.com:8080/x")
         #expect(Browser.webURL("https://user:pass@example.com/") == nil)
+        #expect(Browser.webURL("//example.com/a") == "https://example.com/a")
     }
 
     @Test func pageReadySameURLAndTextless() {
@@ -589,6 +590,7 @@ import Testing
         #expect(LocalBrain.parse(#"{"say":"Done","tools":[],"done":true}"#)?.done == true)
         // Tool entries without a name are dropped, not crashed on.
         #expect(LocalBrain.parse(#"{"tools":[{"args":{}},{"name":"wait","args":{"seconds":1}}]}"#)?.tools.count == 1)
+        #expect(LocalBrain.parse(#"{"tools":[{"name":" Click ","args":{}}]}"#)?.tools.first?.name == "click")
     }
 
     @Test func ollamaDetection() {

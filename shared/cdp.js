@@ -46,7 +46,11 @@ function createCdp(WS, timeoutMs = 10000) {
         const p = pending.get(j.id);
         if (!p) return;
         pending.delete(j.id); clearTimeout(p.bail);
-        p.resolve(j.result?.exceptionDetails
+        // A protocol error (no execution context, target crashed) has no
+        // result at all: it used to resolve "done", a fake success.
+        p.resolve(j.error
+          ? 'error: browser error — browser_read to see the page'
+          : j.result?.exceptionDetails
           ? 'error: page script failed — browser_read to see the page'
           : j.result?.result?.value ?? 'done');
       };
