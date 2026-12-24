@@ -631,10 +631,10 @@ $bl = @($wa.X, ($wa.Y + $hh), $hw, $rh); $br = @(($wa.X + $hw), ($wa.Y + $hh), $
 $regions = switch ($layout) {
   { $_ -in 'quadrants','quarters','grid','2x2' } { @($tl, $tr, $bl, $br) }
   { $_ -in 'halves','split' } { @( @($wa.X, $wa.Y, $hw, $wa.Height), @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
-  { $_ -in 'left','west' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
-  { $_ -in 'right','east' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
-  { $_ -in 'top','north','upper' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
-  { $_ -in 'bottom','south','lower' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
+  { $_ -in 'left','west','left_side' } { @( @($wa.X, $wa.Y, $hw, $wa.Height) ) }
+  { $_ -in 'right','east','right_side' } { @( @(($wa.X + $hw), $wa.Y, $rw, $wa.Height) ) }
+  { $_ -in 'top','north','upper','top_side' } { @( @($wa.X, $wa.Y, $wa.Width, $hh) ) }
+  { $_ -in 'bottom','south','lower','bottom_side' } { @( @($wa.X, ($wa.Y + $hh), $wa.Width, $rh) ) }
   { $_ -in 'top_left','topleft','nw','north_west','northwest' } { @($tl) }
   { $_ -in 'top_right','topright','ne','north_east','northeast' } { @($tr) }
   { $_ -in 'bottom_left','bottomleft','sw','south_west','southwest' } { @($bl) }
@@ -653,7 +653,7 @@ $regions = switch ($layout) {
   { $_ -in 'bottom_third','bottom_1/3' } { @( @($wa.X, ($wa.Y + 2 * $th), $wa.Width, ($wa.Height - 2 * $th)) ) }
   { $_ -in 'top_two_thirds','top_2/3' } { @( @($wa.X, $wa.Y, $wa.Width, (2 * $th)) ) }
   { $_ -in 'bottom_two_thirds','bottom_2/3' } { @( @($wa.X, ($wa.Y + $th), $wa.Width, ($wa.Height - $th)) ) }
-  { $_ -in 'center','centre','middle','centered','centred' } { @( @(($wa.X + [int][Math]::Floor($hw / 2)), ($wa.Y + [int][Math]::Floor($hh / 2)), $hw, $hh) ) }
+  { $_ -in 'center','centre','middle','centered','centred','center_half','middle_half','centre_half' } { @( @(($wa.X + [int][Math]::Floor($hw / 2)), ($wa.Y + [int][Math]::Floor($hh / 2)), $hw, $hh) ) }
   { $_ -in 'upper_left','top_left_quarter' } { @($tl) }
   { $_ -in 'upper_right','top_right_quarter' } { @($tr) }
   { $_ -in 'lower_left','bottom_left_quarter' } { @($bl) }
@@ -667,11 +667,11 @@ $regions = switch ($layout) {
   { $_ -in 'right_three_quarters' } { @( @(($wa.X + $qw), $wa.Y, ($wa.Width - $qw), $wa.Height) ) }
   { $_ -in 'top_three_quarters' } { @( @($wa.X, $wa.Y, $wa.Width, ($wa.Height - $qh)) ) }
   { $_ -in 'bottom_three_quarters' } { @( @($wa.X, ($wa.Y + $qh), $wa.Width, ($wa.Height - $qh)) ) }
-  { $_ -match '^(left|right)_(\d{1,3})(%|_percent)$' } { $p = [int]$Matches[2]; if ($p -lt 1 -or $p -gt 99) { @() } else { $w = [int][Math]::Floor($wa.Width * $p / 100); if ($Matches[1] -eq 'left') { @( @($wa.X, $wa.Y, $w, $wa.Height) ) } else { @( @(($wa.X + $wa.Width - $w), $wa.Y, $w, $wa.Height) ) } } }
-  { $_ -match '^(top|bottom)_(\d{1,3})(%|_percent)$' } { $p = [int]$Matches[2]; if ($p -lt 1 -or $p -gt 99) { @() } else { $h = [int][Math]::Floor($wa.Height * $p / 100); if ($Matches[1] -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
+  { $_ -match '^(left|right)_(\d{1,3})(%|_percent)$' -or $_ -match '^(\d{1,3})(%|_percent)_(left|right)$' } { $side = if ($Matches[1] -match '^\d') { $p = [int]$Matches[1]; $Matches[3] } else { $p = [int]$Matches[2]; $Matches[1] }; if ($p -lt 1 -or $p -gt 99) { @() } else { $w = [int][Math]::Floor($wa.Width * $p / 100); if ($side -eq 'left') { @( @($wa.X, $wa.Y, $w, $wa.Height) ) } else { @( @(($wa.X + $wa.Width - $w), $wa.Y, $w, $wa.Height) ) } } }
+  { $_ -match '^(top|bottom)_(\d{1,3})(%|_percent)$' -or $_ -match '^(\d{1,3})(%|_percent)_(top|bottom)$' } { $side = if ($Matches[1] -match '^\d') { $p = [int]$Matches[1]; $Matches[3] } else { $p = [int]$Matches[2]; $Matches[1] }; if ($p -lt 1 -or $p -gt 99) { @() } else { $h = [int][Math]::Floor($wa.Height * $p / 100); if ($side -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
   { $_ -match '^(left|right)_(\d)/(\d)$' } { $n = [int]$Matches[2]; $d = [int]$Matches[3]; if ($d -eq 0 -or $n -lt 1 -or $n -ge $d) { @() } else { $w = [int][Math]::Floor($wa.Width * $n / $d); if ($Matches[1] -eq 'left') { @( @($wa.X, $wa.Y, $w, $wa.Height) ) } else { @( @(($wa.X + $wa.Width - $w), $wa.Y, $w, $wa.Height) ) } } }
   { $_ -match '^(top|bottom)_(\d)/(\d)$' } { $n = [int]$Matches[2]; $d = [int]$Matches[3]; if ($d -eq 0 -or $n -lt 1 -or $n -ge $d) { @() } else { $h = [int][Math]::Floor($wa.Height * $n / $d); if ($Matches[1] -eq 'top') { @( @($wa.X, $wa.Y, $wa.Width, $h) ) } else { @( @($wa.X, ($wa.Y + $wa.Height - $h), $wa.Width, $h) ) } } }
-  { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
+  { $_ -in 'full','maximize','maximise','maximized','fullscreen','full_screen','entire_screen','whole_screen' } { @( @($wa.X, $wa.Y, $wa.Width, $wa.Height) ) }
   default { @() }
 }
 if ($regions.Count -eq 0) { Write-Output "error: unknown layout $layout"; return }

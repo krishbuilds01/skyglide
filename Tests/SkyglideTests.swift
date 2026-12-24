@@ -710,3 +710,24 @@ import Testing
         #expect(try Keys.parse("numpad_5") == Keys.parse("numpad5"))
     }
 }
+
+@Suite struct WorkerAZTests {
+    @Test func monthlyEveryDaysDaypartAndSynonyms() {
+        #expect(Schedules.parse("monthly on the 1st 9am") != nil)
+        #expect(Schedules.parse("on the 15th 6pm") != nil)
+        #expect(Schedules.parse("every month 9am") != nil)
+        #expect(Schedules.parse("monthly on the 32nd 9am") == nil)
+        #expect(Schedules.parse("every 2 days 9am") != nil)
+        #expect(Schedules.parse("every other day 9am") != nil)
+        #expect(Schedules.parse("every morning at 9") != nil)
+        #expect(Schedules.parse("tomorrow night 9") != nil)
+        #expect(Schedules.parse("tonight 9") != nil)
+        #expect(Schedules.parse("tonight 12") == nil)
+        #expect(Browser.webURL("example.com/my file")
+            == "https://example.com/my%20file")
+        #expect(Browser.webURL("example .com") == nil)
+        #expect(Toolbox.cacheKey("👍🏽") == "like")
+        #expect(Toolbox.cacheKey("⏺") == "record")
+        #expect(Toolbox.cacheKey("login") == "sign in")
+    }
+}

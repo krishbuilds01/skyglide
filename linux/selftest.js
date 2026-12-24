@@ -74,6 +74,8 @@ const mock = http.createServer((req, res) => {
         '<input autocomplete="username">' +
         '<label for="tm">Time</label><input id="tm" type="time">' +
         '<button onclick="document.title=\'glyph closed\'">✕</button>' +
+        '<button onclick="document.title=\'signed in\'">Sign in</button>' +
+        '<button onclick="document.title=\'liked\'">👍🏽</button>' +
         '<label for="when">When</label><input id="when" type="datetime-local">' +
         '<label for="amt">Amount</label><input id="amt" type="number">' +
         '<label for="col">Colour</label><input id="col" type="color">' +
@@ -868,6 +870,10 @@ async function main() {
         String(inDays).slice(0, 60) + ' want ' + want3);
       const gl = await inv('browser_click', { label: 'close' });
       check('browser_click glyph button by word', String(gl).startsWith('clicked'), String(gl).slice(0, 60));
+      const si = await inv('browser_click', { label: 'log in' });
+      check('browser_click sign in by synonym', String(si).startsWith('clicked'), String(si).slice(0, 60));
+      const lk = await inv('browser_click', { label: 'like' });
+      check('browser_click skin-tone glyph', String(lk).startsWith('clicked'), String(lk).slice(0, 60));
       spawnSync('pkill', ['-f', 'skyglide-chrome']);
     } else {
       console.log('skip mock YouTube CDP flow — ' + (chrome ? 'real DISPLAY, not hijacking Chrome' : 'no Chromium found'));

@@ -60,6 +60,8 @@ enum Schedules {
         case tomorrow(hour: Int, minute: Int)
         case tonight(hour: Int, minute: Int)
         case onceDay(day: Int, hour: Int, minute: Int)
+        case monthly(dom: Int, hour: Int, minute: Int)
+        case everyDays(n: Int, hour: Int, minute: Int)
     }
 
     static func parse(_ text: String) -> Spec? {
@@ -104,6 +106,20 @@ enum Schedules {
            ["day", "weekday", "weekend"].contains(parts[1]),
            let when = daypart[parts[2]] {
             parts = [parts[1] == "day" ? "daily" : parts[1] + "s", when]
+        }
+        // "every morning at 9" / "tomorrow night 9": the daypart
+        // already says am or pm (JS parity).
+        if parts.count >= 3,
+           let when = daypart[parts[parts.count - 2]],
+           let hour = Int(parts[parts.count - 1]), (1...12).contains(hour) {
+            parts[parts.count - 1] += when.hasSuffix("am") ? "am" : "pm"
+            parts.remove(at: parts.count - 2)
+            if parts == ["every", parts[1]] { parts[0] = "daily" }
+        }
+        // "tonight 9" is 9pm; tonight 12 stays ambiguous.
+        if parts.count == 2, parts[0] == "tonight",
+           let hour = Int(parts[1]), (1...11).contains(hour) {
+            parts[1] += "pm"
         }
         if parts == ["every", "other", "day"] { parts = ["every", "2d"] }
         // "every 2nd day" is every 2d (JS parity).
@@ -204,6 +220,40 @@ enum Schedules {
             return parts[0] == "tonight"
                 ? .tonight(hour: hour, minute: minute)
                 : .tomorrow(hour: hour, minute: minute)
+        }
+        // "monthly on the 1st 9am" / "on the 1st 9am" / "every month
+        // 9am": rent/payday routines are monthly (JS parity).
+        do {
+            var rest = parts
+            if rest.first == "monthly" { rest.removeFirst() }
+            else if rest.count >= 2, rest[0] == "every", rest[1] == "month" {
+                rest.removeFirst(2)
+            }
+            if rest != parts || (parts.first == "on") {
+                var dom = 1
+                if rest.count >= 3, rest[0] == "on", rest[1] == "the" {
+                    dom = Int(rest[2].filter { $0.isNumber }) ?? 0
+                    rest.removeFirst(3)
+                }
+                if rest.count == 1, (1...31).contains(dom),
+                   let (hour, minute) = time(rest[0]) {
+                    return .monthly(dom: dom, hour: hour, minute: minute)
+                }
+                if parts.first == "monthly"
+                    || (parts.count >= 2 && parts[0] == "every" && parts[1] == "month") {
+                    return nil
+                }
+            }
+        }
+        // "every 2 days 9am" / "every other day 9am": a cadence with a
+        // time of day, not every 48h drifting (JS parity).
+        if parts.count == 4, parts[0] == "every",
+           ["day", "days"].contains(parts[2]),
+           let (hour, minute) = time(parts[3]) {
+            let n = parts[1] == "other" ? 2 : Int(parts[1]) ?? 0
+            guard (1...31).contains(n) else { return nil }
+            return n == 1 ? .daily(hour: hour, minute: minute)
+                : .everyDays(n: n, hour: hour, minute: minute)
         }
         // "every monday and friday 9am" / "mon, wed, fri 9am" (JS parity).
         // "mon-fri" / "monday to friday" / "tue/thu" are the same set
@@ -325,6 +375,35 @@ enum Schedules {
         switch spec {
         case .once(let seconds), .every(let seconds):
             return from.addingTimeInterval(seconds)
+        case .everyDays(let n, let hour, let minute):
+            let calendar = Calendar.current
+            guard var day = calendar.date(
+                bySettingHour: hour, minute: minute, second: 0, of: from)
+            else { return nil }
+            if day <= from {
+                guard let next = calendar.date(byAdding: .day, value: n, to: day)
+                else { return nil }
+                day = next
+            }
+            return day
+        case .monthly(let dom, let hour, let minute):
+            // dom 31 in February clamps to the 28th, not skipped (JS).
+            let calendar = Calendar.current
+            for i in 0..<3 {
+                guard let base = calendar.date(
+                    byAdding: .month, value: i,
+                    to: calendar.date(from: calendar.dateComponents(
+                        [.year, .month], from: from)) ?? from),
+                      let last = calendar.range(
+                        of: .day, in: .month, for: base)?.count,
+                      let candidate = calendar.date(
+                        bySettingHour: hour, minute: minute, second: 0,
+                        of: calendar.date(byAdding: .day,
+                                          value: min(dom, last) - 1, to: base) ?? base)
+                else { return nil }
+                if candidate > from { return candidate }
+            }
+            return nil
         case .tomorrow(let hour, let minute):
             let calendar = Calendar.current
             guard let day = calendar.date(byAdding: .day, value: 1,

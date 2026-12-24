@@ -14,7 +14,7 @@ test('parseSpec accepts the documented forms, rejects the rest', () => {
   assert.deepEqual(parseSpec('weekly mon 18:00'), { kind: 'weekly', day: 1, h: 18, min: 0 });
   assert.deepEqual(parseSpec('every 2h'), { kind: 'every', ms: 7200000 });
   assert.deepEqual(parseSpec('in 30m'), { kind: 'once', ms: 1800000 });
-  for (const bad of ['', 'daily 25:00', 'daily 9', 'monthly 09:00', 'every 0m',
+  for (const bad of ['', 'daily 25:00', 'daily 9', 'monthly 25:00', 'every 0m',
     'every 999h', 'tomorrow', 'weekly funday 09:00'])
     assert.equal(parseSpec(bad), null, bad);
 });
@@ -263,4 +263,32 @@ test('next-day one-shot, dayparts, word order, after', () => {
     { kind: 'weekdays', h: 9, min: 0 });
   assert.deepEqual(parseSpec('after 30 minutes'),
     { kind: 'once', ms: 1800000 });
+});
+
+test('monthly, every N days, daypart bare hour', () => {
+  assert.deepEqual(parseSpec('monthly on the 1st 9am'),
+    { kind: 'monthly', dom: 1, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('on the 15th 6pm'),
+    { kind: 'monthly', dom: 15, h: 18, min: 0 });
+  assert.deepEqual(parseSpec('every month 9am'),
+    { kind: 'monthly', dom: 1, h: 9, min: 0 });
+  assert.equal(parseSpec('monthly on the 32nd 9am'), null);
+  const jan31 = new Date(2027, 0, 31, 10, 0);
+  const feb = nextRun('monthly on the 31st 9am', jan31);
+  assert.equal(feb.getMonth(), 1); assert.equal(feb.getDate(), 28);
+  assert.deepEqual(parseSpec('every 2 days 9am'),
+    { kind: 'everyDays', n: 2, h: 9, min: 0 });
+  assert.deepEqual(parseSpec('every other day 9am'),
+    { kind: 'everyDays', n: 2, h: 9, min: 0 });
+  const thu = new Date(2026, 11, 24, 22, 50);
+  assert.equal(nextRun('every 2 days 9am', thu).getDate(), 26);
+  assert.deepEqual(parseSpec('every morning at 9'),
+    { kind: 'daily', h: 9, min: 0 });
+  assert.deepEqual(parseSpec('tomorrow night 9'),
+    { kind: 'tomorrow', h: 21, min: 0 });
+  assert.deepEqual(parseSpec('tonight 9'),
+    { kind: 'tonight', h: 21, min: 0 });
+  assert.equal(parseSpec('tonight 12'), null);
+  assert.deepEqual(parseSpec('every weekday morning 9'),
+    { kind: 'weekdays', h: 9, min: 0 });
 });

@@ -195,7 +195,7 @@ test('webUrl parses for real, http(s) only', () => {
   assert.equal(p.webUrl('https://example.com/a?b=c'), 'https://example.com/a?b=c');
   assert.equal(p.webUrl('http://127.0.0.1:8000/x'), 'http://127.0.0.1:8000/x');
   for (const bad of ['javascript:alert(1)', 'file:///etc/passwd',
-    'https://exa mple.com', 'https://example.com/a b', '', '  ', null])
+    'https://exa mple.com', '', '  ', null])
     assert.equal(p.webUrl(bad), null, String(bad));
 });
 
@@ -600,4 +600,42 @@ test('more glyphs, synonyms, percent tiling, dev ports', () => {
   assert.ok(js.includes('relDay') && js.includes('spokenT'));
   new Function('return ' + js);
   new Function('return ' + p.browserClickJs('trash'));
+});
+
+test('sign-in and action synonyms, skin-tone glyphs', () => {
+  assert.equal(p.scoreLabel('Sign in', 'log in'), 90);
+  assert.equal(p.scoreLabel('Login', 'sign in'), 90);
+  assert.equal(p.scoreLabel('Register', 'sign up'), 90);
+  assert.equal(p.scoreLabel('Create account', 'register'), 90);
+  assert.equal(p.scoreLabel('Sign out', 'logout'), 90);
+  assert.equal(p.scoreLabel('Okay', 'ok'), 90);
+  assert.equal(p.scoreLabel('Remove', 'delete'), 90);
+  assert.equal(p.scoreLabel('Continue', 'next'), 90);
+  assert.equal(p.scoreLabel('Checkout', 'buy'), 90);
+  assert.equal(p.scoreLabel('Try again', 'retry'), 90);
+  assert.equal(p.scoreLabel('Send', 'submit'), 90);
+  // Exact still beats synonym: a real Delete beside a Remove.
+  assert.ok(p.scoreLabel('Delete', 'delete') >
+    p.scoreLabel('Remove', 'delete'));
+  assert.equal(p.norm('👍🏽'), 'like');
+  assert.equal(p.norm('👎🏿'), 'dislike');
+  assert.equal(p.norm('⏺'), 'record');
+  assert.equal(p.norm('🌙'), 'night');
+  assert.equal(p.scoreLabel('👍🏽', 'like'), 100);
+  assert.equal(p.scoreLabel('★', 'heart'), 90);
+  assert.equal(p.scoreLabel('♥', 'favourite'), 90);
+});
+
+test('side/center-half/percent-first tiling, space in url path', () => {
+  const wa = { x: 0, y: 0, width: 1920, height: 1080 };
+  assert.deepEqual(p.regions('left side', wa), [[0, 0, 960, 1080]]);
+  assert.deepEqual(p.regions('center half', wa), [[480, 270, 960, 540]]);
+  assert.deepEqual(p.regions('50% left', wa), [[0, 0, 960, 1080]]);
+  assert.deepEqual(p.regions('50 percent right', wa), [[960, 0, 960, 1080]]);
+  assert.deepEqual(p.regions('entire screen', wa), [[0, 0, 1920, 1080]]);
+  assert.equal(p.regions('150% left', wa), null);
+  assert.equal(p.webUrl('example.com/my file'),
+    'https://example.com/my%20file');
+  assert.equal(p.webUrl('example .com'), null);
+  assert.equal(p.webUrl('two words'), null);
 });

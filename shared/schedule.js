@@ -43,6 +43,16 @@ function parseSpec(spec) {
     // "at 9pm tomorrow" / "9pm tonight" word order, "every other day".
     .replace(/^(.+?) (tomorrow|tonight)$/, '$2 $1')
     .replace(/^every other day$/, 'every 2d')
+    .replace(/^every other day (?=\d)/, 'every 2 days ')
+    // "every morning at 9" / "tomorrow night 9": the daypart already
+    // says am or pm, the bare hour is not ambiguous any more.
+    .replace(/^(daily|every day|every|weekdays?|weekends?|tomorrow) (morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?)$/,
+      (m, k, w, t) => (k === 'every' ? 'daily' : k) + ' ' + t + (w === 'morning' ? 'am' : 'pm'))
+    .replace(/^every (weekday|weekend) (morning|afternoon|evening|night)s? (\d{1,2}(?::\d{1,2})?)$/,
+      (m, k, w, t) => k + 's ' + t + (w === 'morning' ? 'am' : 'pm'))
+    // "tonight 9" is 9pm; tonight 12 stays ambiguous (midnight?).
+    .replace(/^tonight (\d{1,2})$/,
+      (m, h) => +h >= 1 && +h <= 11 ? 'tonight ' + h + 'pm' : m)
     // "every 2nd day" / "every 3rd day" is every 2d / 3d.
     .replace(/^every (\d+)(?:st|nd|rd|th) day$/, 'every $1d')
     .replace(/^(every|in) (?:a |an )?(fortnight|month)$/,
@@ -125,6 +135,22 @@ function parseSpec(spec) {
         : { kind: 'days', days: uniq, h: t[0], min: t[1] };
     }
   }
+  // "monthly on the 1st 9am" / "on the 1st 9am" / "every month 9am":
+  // rent/payday routines are monthly, not daily-with-a-note.
+  if ((m = s.match(/^(?:monthly|every month)(?: on the (\d{1,2})(?:st|nd|rd|th)?)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/)) ||
+      (m = s.match(/^on the (\d{1,2})(?:st|nd|rd|th)? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const dom = +(m[1] || 1), t = parseTime(m[2], m[3], m[4]);
+    if (!t || dom < 1 || dom > 31) return null;
+    return { kind: 'monthly', dom, h: t[0], min: t[1] };
+  }
+  // "every 2 days 9am": a cadence with a time of day, not every 48h
+  // drifting from whenever it was created.
+  if ((m = s.match(/^every (\d{1,2}) days? (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
+    const n = +m[1], t = parseTime(m[2], m[3], m[4]);
+    if (!t || n < 1 || n > 31) return null;
+    return n === 1 ? { kind: 'daily', h: t[0], min: t[1] }
+      : { kind: 'everyDays', n, h: t[0], min: t[1] };
+  }
   if ((m = s.match(/^(tomorrow|tonight) (\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/))) {
     const t = parseTime(m[2], m[3], m[4]);
     if (!t) return null;
@@ -169,6 +195,24 @@ function nextRun(spec, from) {
   const p = typeof spec === 'string' ? parseSpec(spec) : spec;
   if (!p) return null;
   if (p.kind === 'once' || p.kind === 'every') return new Date(from.getTime() + p.ms);
+  if (p.kind === 'everyDays') {
+    const d = new Date(from);
+    d.setHours(p.h, p.min, 0, 0);
+    if (d <= from) d.setDate(d.getDate() + p.n);
+    return d;
+  }
+  if (p.kind === 'monthly') {
+    // dom 31 in February clamps to the 28th, not skipped to March:
+    // a rent routine that vanishes in short months is worse.
+    for (let i = 0; i < 3; i++) {
+      const base = new Date(from.getFullYear(), from.getMonth() + i, 1);
+      const last = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+      const d = new Date(base.getFullYear(), base.getMonth(),
+        Math.min(p.dom, last), p.h, p.min, 0, 0);
+      if (d > from) return d;
+    }
+    return null;
+  }
   if (p.kind === 'tomorrow') {
     const d = new Date(from);
     d.setDate(d.getDate() + 1);

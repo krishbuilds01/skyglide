@@ -53,15 +53,18 @@ final class Toolbox {
             "✅": "check", "☑": "check", "➡": "next", "⬅": "back",
             "❓": "help", "📝": "edit", "🌐": "web", "🔧": "settings",
             "👥": "people", "📢": "notifications", "📩": "email",
-            "📦": "orders", "🛍": "shop", "💳": "payment"]
+            "📦": "orders", "🛍": "shop", "💳": "payment", "⏺": "record", "🔴": "record", "🌙": "night", "🔆": "brightness", "🔅": "dim", "✈": "flight", "🚫": "block", "👆": "up", "👇": "down", "👈": "left", "👉": "right", "✋": "stop", "🎙": "microphone", "🖥": "display", "💻": "computer", "📱": "phone", "☎": "call", "🧭": "navigate", "🛎": "notifications", "⏲": "timer", "🟢": "online"]
         var key = label.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "\u{FE0F}", with: "")
+        // Skin-tone modifiers: 👍🏽 is the 👍 button (JS norm parity).
+        key = String(key.unicodeScalars.filter {
+            !(0x1F3FB...0x1F3FF).contains($0.value) })
         if let word = glyphs[key] { return word }
         // Whole-label synonyms (shared/perf.js SYN parity): the ★ button
         // is "favorite", people say "star"; 🔔 is "notifications".
         let synonyms = ["star": "favorite", "stars": "favorite",
             "favourite": "favorite", "favourites": "favorite",
-            "favorites": "favorite", "heart": "like",
+            "favorites": "favorite", "heart": "favorite",
             "mic": "microphone", "notification": "notifications",
             "message": "messages", "setting": "settings",
             "trash": "delete", "bin": "delete", "gear": "settings",
@@ -73,7 +76,7 @@ final class Toolbox {
             "pencil": "edit", "cross": "close", "photo": "camera",
             "directory": "folder", "document": "file",
             "printer": "print", "eye": "show", "options": "more",
-            "forward": "next"]
+            "forward": "next", "log in": "sign in", "login": "sign in", "log out": "sign out", "logout": "sign out", "register": "sign up", "create account": "sign up", "okay": "ok", "confirm": "ok", "done": "check", "cancel": "close", "remove": "delete", "modify": "edit", "create": "add", "new": "add", "purchase": "checkout", "buy": "checkout", "pay": "checkout", "reserve": "book", "continue": "next", "back": "previous", "try again": "retry", "expand": "show more", "collapse": "show less", "accept": "agree", "reject": "decline", "allow": "yes", "submit": "send", "copy": "paste", "homepage": "home", "phone": "call", "like": "favorite"]
         if let word = synonyms[key.lowercased()] { return word }
         key = key.lowercased()
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
@@ -207,7 +210,7 @@ final class Toolbox {
         tool("list_routines", "List saved routine names."),
         tool("history", "What you did recently, newest first. Use when the user asks what you did.", ["count": number("How many, default 20")]),
         tool("undo", "Undo the last reversible action (clipboard, routine, typed text, moved/trashed file). Use when the user says undo that."),
-        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, in 30m, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
+        tool("schedule_routine", "Run a saved routine later: spec daily 9am, weekdays 09:30, weekends 10:00, weekly mon 6pm, mon-fri 9am, next friday 9am, tomorrow morning, every 2h, every 2 days 9am, monthly on the 1st 9am, in 30m, in 2d.", ["name": string("Saved routine name"), "spec": string("When to run it")], required: ["name", "spec"]),
         tool("list_schedules", "List scheduled routines."),
         tool("cancel_schedule", "Cancel a scheduled routine.", ["name": string("Routine name")], required: ["name"]),
         tool("look_region", "Zoom into a screen region (centre x, y, size w, h in 0-999) to read small text; the next screenshot is that crop.", ["x": x, "y": y, "w": number("Width"), "h": number("Height")], required: ["x", "y"]),

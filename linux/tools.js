@@ -167,9 +167,15 @@ function regions(layout, wa) {
     top_quarter: 'top_1/4', bottom_quarter: 'bottom_1/4',
     left_three_quarters: 'left_3/4', right_three_quarters: 'right_3/4',
     top_three_quarters: 'top_3/4', bottom_three_quarters: 'bottom_3/4',
+    left_side: 'left', right_side: 'right', top_side: 'top',
+    bottom_side: 'bottom', center_half: 'center', middle_half: 'center',
+    centre_half: 'center', entire_screen: 'full', whole_screen: 'full',
     }[layout] || layout;
   // "left 40%" / "left 1/4" ultrawide split (perf.js parity).
-  const pct = layout.match(/^(left|right|top|bottom)_(\d{1,3})(%|_percent)$/);
+  const pct = layout.match(/^(left|right|top|bottom)_(\d{1,3})(%|_percent)$/) ||
+    (() => { const m =
+        layout.match(/^(\d{1,3})(%|_percent)_(left|right|top|bottom)$/);
+        return m && [m[0], m[3], m[1], m[2]]; })();
   const frac = layout.match(/^(left|right|top|bottom)_(\d)\/(\d)$/);
   const share = pct ? +pct[2] / 100
     : frac && +frac[3] > 0 ? +frac[2] / +frac[3] : null;
