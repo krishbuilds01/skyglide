@@ -54,7 +54,13 @@ final class CommandBar {
         host.sizingOptions = []
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
-        let window = Window(contentRect: CGRect(x: area.midX - size.width / 2, y: area.minY + area.height * 0.16, width: size.width, height: size.height),
+        // Small or scaled displays: the 616pt box hung off both edges.
+        let width = min(size.width, max(area.width, 200))
+        let height = min(size.height, max(area.height, 80))
+        let x = min(max(area.midX - width / 2, area.minX), max(area.minX, area.maxX - width))
+        let y = min(max(area.minY + area.height * 0.16, area.minY),
+                    max(area.minY, area.maxY - height))
+        let window = Window(contentRect: CGRect(x: x, y: y, width: width, height: height),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = host
         window.isReleasedWhenClosed = false

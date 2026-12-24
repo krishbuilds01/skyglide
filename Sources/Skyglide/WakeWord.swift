@@ -64,6 +64,9 @@ final class WakeListener {
         attempt.finish()
         finishing.append(attempt)
         self.attempt = nil
+        // A recognizer that never answers must not pile up attempts
+        // (and their audio) for the whole disconnected stretch.
+        while finishing.count > 2 { finishing.removeFirst().cancel() }
     }
 
     func reset() {
@@ -125,7 +128,7 @@ final class WakeListener {
             for byte in text.utf8 {
                 switch byte {
                 case 65...90: token.append(byte + 32)
-                case 97...122: token.append(byte)
+                case 97...122, 48...57: token.append(byte)
                 default:
                     if !token.isEmpty {
                         tokens.append(String(decoding: token, as: UTF8.self))
@@ -138,7 +141,7 @@ final class WakeListener {
             }
             raw = tokens
         } else {
-            raw = text.lowercased().split { !$0.isLetter }.map(String.init)
+            raw = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         }
         var words: [String] = []
         words.reserveCapacity(raw.count)
@@ -153,8 +156,17 @@ final class WakeListener {
         guard let call = words.indices.first(where: {
             $0 == 0 ? words[$0] == "skyglide" : soundsLike.contains(words[$0]) && greetings.contains(words[$0 - 1])
         }) else { return nil }
-        // Calling twice is still only calling.
-        return words[(call + 1)...].filter { !soundsLike.contains($0) && !greetings.contains($0) }
+        // Calling twice is still only calling: skip greetings, the name
+        // again and a possessive "s" right after the call, but keep
+        // later words — "say please" lost its please, and a digit-only
+        // request ("hey skyglide 5") read as a bare call.
+        var start = call + 1
+        while start < words.count,
+              soundsLike.contains(words[start]) || greetings.contains(words[start])
+                || words[start] == "s" {
+            start += 1
+        }
+        return start < words.count ? Array(words[start...]) : []
     }
 
     /// One stretch of sound being recognized.
@@ -165,6 +177,7 @@ final class WakeListener {
         private(set) var seconds = 0.0
         private(set) var isOver = false
         private var lastSound = 0.0
+        private var carry: UInt8?
         private static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
 
         init() {
@@ -175,6 +188,15 @@ final class WakeListener {
         }
 
         func add(_ chunk: Data, isSound: Bool) {
+            // PCM16 split across chunks: an odd byte held back, or
+            // every later sample in the attempt is misaligned noise.
+            var chunk = chunk
+            if let carry { chunk = Data([carry]) + chunk; self.carry = nil }
+            if chunk.count % 2 == 1 {
+                carry = chunk.last
+                chunk = chunk.dropLast()
+            }
+            guard !chunk.isEmpty else { return }
             audio.append(chunk)
             seconds += Double(chunk.count) / 32000
             if isSound { lastSound = seconds }
@@ -188,9 +210,12 @@ final class WakeListener {
         /// Whatever was said well before the name stays on this Mac.
         var audioFromWakePhrase: [Data] {
             var position = 0.0
+            // 4 s back from the last sound (recognizer lag ate the
+            // start of same-breath requests at 3), never over 8 s.
+            let from = max(lastSound - 4, seconds - 8)
             return audio.filter { chunk in
                 position += Double(chunk.count) / 32000
-                return position > lastSound - 3
+                return position > from
             }
         }
 

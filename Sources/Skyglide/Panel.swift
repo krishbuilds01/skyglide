@@ -132,6 +132,7 @@ struct PanelView: View {
     @State private var updateFailed = false
     @State private var checking = false
     @State private var recording = false
+    @State private var recordingMonitor: Any?
     @State private var shortcut = Settings.hotKey.label
     private let wakeDenied = WakeListener.isDenied
     private let missingPermissions = Permissions.missingCount
@@ -256,7 +257,15 @@ struct PanelView: View {
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
                 .mask(Rectangle().padding(-40).overlay(Self.shape.blendMode(.destinationOut)).compositingGroup())
         }
-        .task { Counter.start(); update = await Update.newer(); if update != nil { showUpdate = true } }
+        .task {
+            Counter.start()
+            update = await Update.newer()
+            // Alert once per version, not on every panel open after Later.
+            if let update, UserDefaults.standard.string(forKey: "updateAlertedTag") != update {
+                UserDefaults.standard.set(update, forKey: "updateAlertedTag")
+                showUpdate = true
+            }
+        }
         .alert("You're up to date", isPresented: $upToDate) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -275,6 +284,7 @@ struct PanelView: View {
             Text("Skyglide \(update ?? "") is out. Install downloads it, replaces this app and relaunches. macOS may ask for permissions again after updating.")
         }
         .onAppear { if speaks { VoicePreview.prefetchAll() } }
+        .onDisappear { stopRecording() }
         .onChange(of: speaks) { Settings.voiceOutput = speaks; agent.voiceOutputChanged(); if speaks { VoicePreview.prefetchAll() } }
         .onChange(of: screenText) { Settings.screenText = screenText; agent.voiceOutputChanged() }
         .onChange(of: voice) { Settings.voice = voice; agent.voiceChanged() }
@@ -297,21 +307,30 @@ struct PanelView: View {
         installing = true
         updatePhase = "Downloading… 0%"
         Task {
-            let ok = await Update.install { phase in updatePhase = phase }
+            let ok = await Update.install(tag: update) { phase in updatePhase = phase }
             if !ok { installing = false; updatePhase = ""; updateFailed = true }
             // On success the app relaunches; banner stays on Installing, never
             // flips back to "Update available".
         }
     }
 
+    private func stopRecording() {
+        if let recordingMonitor { NSEvent.removeMonitor(recordingMonitor) }
+        recordingMonitor = nil
+        recording = false
+    }
+
     private func recordShortcut() {
+        // Second tap cancels; closing the panel mid-record used to
+        // leak the monitor into the next key press anywhere in-app.
+        guard !recording else { return stopRecording() }
         recording = true
-        var monitor: Any?
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Modifier-only presses keep waiting for the real key.
+            if (54...63).contains(event.keyCode) { return nil }
             let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
             guard !flags.isEmpty, event.keyCode != 53 else {
-                if let monitor { NSEvent.removeMonitor(monitor) }
-                recording = false
+                stopRecording()
                 return nil
             }
             var carbon = 0
@@ -320,14 +339,29 @@ struct PanelView: View {
             if flags.contains(.option) { carbon |= 2048; words.append("option") }
             if flags.contains(.shift) { carbon |= 512; words.append("shift") }
             if flags.contains(.command) { carbon |= 256; words.append("cmd") }
-            let key = event.keyCode == 49 ? "space" : (event.charactersIgnoringModifiers ?? "?").lowercased()
-            words.append(key)
+            words.append(Self.keyName(event))
             Settings.hotKey = (Int(event.keyCode), carbon, words.joined(separator: " "))
             shortcut = Settings.hotKey.label
-            recording = false
-            if let monitor { NSEvent.removeMonitor(monitor) }
+            stopRecording()
             return nil
         }
+    }
+
+    /// Arrows and F-keys report private-use characters; name them.
+    private static func keyName(_ event: NSEvent) -> String {
+        let named: [UInt16: String] = [
+            36: "return", 48: "tab", 49: "space", 51: "delete",
+            76: "enter", 115: "home", 116: "pageup", 117: "forwarddelete",
+            119: "end", 121: "pagedown", 123: "left", 124: "right",
+            125: "down", 126: "up",
+            122: "f1", 120: "f2", 99: "f3", 118: "f4", 96: "f5",
+            97: "f6", 98: "f7", 100: "f8", 101: "f9", 109: "f10",
+            103: "f11", 111: "f12",
+        ]
+        if let name = named[event.keyCode] { return name }
+        let key = (event.charactersIgnoringModifiers ?? "?").lowercased()
+        return key.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value < 0xE000 }
+            && !key.isEmpty ? key : "key\(event.keyCode)"
     }
 
     private var header: some View {
@@ -502,7 +536,7 @@ struct PanelView: View {
                 } else {
                     checking = true
                     Task {
-                        update = await Update.newer()
+                        update = await Update.newer(force: true)
                         checking = false
                         if update == nil { upToDate = true }
                     }

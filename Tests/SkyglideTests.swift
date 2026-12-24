@@ -1775,3 +1775,99 @@ import Testing
         #expect(Schedules.parse("weekly funday 9am") == nil)
     }
 }
+
+@Suite struct Cont13Tests {
+    @Test func wakeKeepsDigitsAndLaterWords() {
+        #expect(WakeListener.wordsAfterCall(in: "hey skyglide 5") == ["5"])
+        #expect(WakeListener.wordsAfterCall(in: "hey skyglide say please")
+            == ["say", "please"])
+        #expect(WakeListener.wordsAfterCall(in: "skyglide's open safari")
+            == ["open", "safari"])
+        #expect(WakeListener.wordsAfterCall(in: "hey skyglide hey skyglide") == [])
+        #expect(WakeListener.wordsAfterCall(in: "hey sky-glide play music")
+            == ["music"])
+        #expect(WakeListener.wordsAfterCall(in: "set a timer for 5") == nil)
+    }
+
+    @Test func readingSecondsCapsAndMatches() {
+        #expect(Overlay.readingSeconds("") == 2.5)
+        #expect(Overlay.readingSeconds("one two three") > 2.5)
+        let long = (0..<400).map { "word\($0)" }.joined(separator: " ")
+        #expect(Overlay.readingSeconds(long) == 11)
+        #expect(Overlay.readingSeconds(String(repeating: "字", count: 200)) == 11)
+        #expect(Overlay.catchUp(after: .nan) == 1)
+        #expect(Overlay.catchUp(after: 1) > 0.99)
+    }
+
+    @Test func confirmMessageKeepsHeadAndTail() {
+        #expect(Overlay.confirmMessage("  Pay Sam  ") == "Pay Sam")
+        let long = String(repeating: "a", count: 700)
+            + String(repeating: "b", count: 700)
+        let shown = Overlay.confirmMessage(long)
+        #expect(shown.hasPrefix(String(repeating: "a", count: 100)))
+        #expect(shown.hasSuffix(String(repeating: "b", count: 100)))
+        #expect(shown.count < 920)
+    }
+
+    @Test func updateVersionClampsHugeParts() {
+        #expect(Update.isNewer("v1.8.3", than: "1.8.2"))
+        #expect(!Update.isNewer("v1.8.2", than: "1.8.2"))
+        #expect(Update.isNewer("v999999999999.0", than: "1.8.2"))
+        #expect(!Update.isNewer("v1.8.2-beta", than: "1.8.2"))
+    }
+
+    @Test func liveParseDropsNonPcmAndDupes() {
+        let message: [String: Any] = [
+            "serverContent": ["modelTurn": ["parts": [
+                ["inlineData": ["mimeType": "image/jpeg", "data": "aGk="]],
+                ["inlineData": ["mimeType": "audio/pcm;rate=24000", "data": "aGk="]],
+                ["text": ""],
+                ["text": "hello"],
+            ]]],
+            "toolCall": ["functionCalls": [
+                ["id": "1", "name": "click", "args": [String: Any]()],
+                ["id": "1", "name": "click", "args": [String: Any]()],
+                ["id": "", "name": "click", "args": [String: Any]()],
+            ]],
+            "usageMetadata": ["totalTokenCount": -5],
+        ]
+        let events = LiveClient.parse(message)
+        var audio = 0, texts: [String] = [], calls = 0, usage = 0
+        for event in events {
+            switch event {
+            case .audio: audio += 1
+            case .outputText(let text): texts.append(text)
+            case .toolCalls(let batch): calls += batch.count
+            case .usage: usage += 1
+            default: break
+            }
+        }
+        #expect(audio == 1)
+        #expect(texts == ["hello"])
+        #expect(calls == 1)
+        #expect(usage == 0)
+        #expect(LiveFailure.classify("Permission denied for this API key")
+            == .invalidKey)
+    }
+
+    @Test func audioQueueAndSequencerGuards() {
+        var queue = AudioQueue()
+        queue.push(Data(count: 32000 * 120))
+        #expect(queue.seconds <= 30.01)
+        var sequencer = ChunkSequencer()
+        #expect(!sequencer.accept(start: .nan, duration: 0.05))
+        #expect(!sequencer.accept(start: 10, duration: 0))
+        #expect(sequencer.accept(start: 10, duration: 0.05))
+        var gate = MicGate()
+        gate.tailSeconds = .nan
+        _ = gate.pass(Data(count: 3200), isSound: true)
+        var ended = false
+        for _ in 0..<30 {
+            if case .endStream = gate.pass(Data(count: 3200), isSound: false) {
+                ended = true
+                break
+            }
+        }
+        #expect(ended)
+    }
+}

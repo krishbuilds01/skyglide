@@ -16,7 +16,12 @@ enum Desktop {
             guard let number = info[kCGWindowNumber as String] as? Int, let layer = info[kCGWindowLayer as String] as? Int,
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t, let box = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: box) else { return nil }
-            return Window(number: number, layer: layer, pid: pid, bounds: bounds, alpha: info[kCGWindowAlpha as String] as? Double ?? 1)
+            let alpha = info[kCGWindowAlpha as String] as? Double ?? 1
+            guard bounds.origin.x.isFinite, bounds.origin.y.isFinite,
+                  bounds.width.isFinite, bounds.height.isFinite,
+                  bounds.width > 0, bounds.height > 0, alpha.isFinite
+            else { return nil }
+            return Window(number: number, layer: layer, pid: pid, bounds: bounds, alpha: alpha)
         }
     }
 

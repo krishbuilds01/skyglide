@@ -64,6 +64,7 @@ struct LiveFailure: Error {
         if has(["api key not valid", "api_key not valid", "invalid api key",
                 "api_key_invalid", "api key expired", "api key not found",
                 "unauthenticated", "invalid authentication",
+                "permission denied", "permission_denied",
                 "unregistered callers"]) { return .invalidKey }
         if has(["response modalit"]) { return .modalityRefused }
         if has(["rate limit", "too many requests", "per minute",
@@ -118,6 +119,9 @@ final class LiveClient: NSObject {
     private var finished = false
 
     func connect(apiKey: String, output: OutputModality, voice: Voice, tools: [[String: Any]], resumeHandle: String?, speed: SpeedMode = .balanced) {
+        // One connection per client: a second connect leaked the old
+        // socket and both receive loops fed events.
+        guard task == nil, !finished else { return }
         var url = URLComponents(string: Self.endpoint)!
         url.queryItems = [URLQueryItem(name: "key", value: apiKey)]
 
@@ -311,14 +315,17 @@ final class LiveClient: NSObject {
             }
             let parts = (content["modelTurn"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
             for part in parts {
-                // Audio only: an image part would otherwise play as PCM noise.
+                // Raw PCM only: an image part, or a WAV header, would
+                // otherwise play as noise. Missing mime no longer passes.
                 if let inline = part["inlineData"] as? [String: Any],
-                   (inline["mimeType"] as? String)?.hasPrefix("audio") != false,
+                   let mime = inline["mimeType"] as? String,
+                   mime.hasPrefix("audio/pcm") || mime.hasPrefix("audio/L16"),
                    let base64 = inline["data"] as? String,
-                   let pcm = Data(base64Encoded: base64) {
+                   let pcm = Data(base64Encoded: base64), !pcm.isEmpty {
                     events.append(.audio(pcm))
                 }
-                if let text = part["text"] as? String, part["thought"] as? Bool != true {
+                if let text = part["text"] as? String, !text.isEmpty,
+                   part["thought"] as? Bool != true {
                     events.append(.outputText(text))
                 }
             }
@@ -330,8 +337,11 @@ final class LiveClient: NSObject {
         }
 
         if let calls = (message["toolCall"] as? [String: Any])?["functionCalls"] as? [[String: Any]] {
+            var seen: Set<String> = []
             let parsed = calls.compactMap { call -> ToolCall? in
-                guard let id = call["id"] as? String, let name = call["name"] as? String,
+                guard let id = call["id"] as? String, !id.isEmpty,
+                      seen.insert(id).inserted,
+                      let name = call["name"] as? String,
                       !name.isEmpty else { return nil }
                 return ToolCall(id: id, name: name, args: call["args"] as? [String: Any] ?? [:])
             }
@@ -347,7 +357,8 @@ final class LiveClient: NSObject {
             events.append(.resumeHandle(handle))
         }
         if message["goAway"] != nil { events.append(.goAway) }
-        if let total = (message["usageMetadata"] as? [String: Any])?["totalTokenCount"] as? Int {
+        if let total = (message["usageMetadata"] as? [String: Any])?["totalTokenCount"] as? Int,
+           total >= 0 {
             events.append(.usage(total))
         }
         return events
@@ -358,12 +369,17 @@ final class LiveClient: NSObject {
     /// Returns a problem to show the user, or nil when the key looks usable.
     static func checkKey(_ key: String) async -> String? {
         var request = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model)")!)
-        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue(key.trimmingCharacters(in: .whitespacesAndNewlines),
+                         forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 10
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
         do {
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+            let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 200 { return nil }
+            // 429 means the key works and is merely limited right now;
+            // refusing to save it trapped the user in setup.
+            if status == 200 || status == 429 { return nil }
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let reason = (body?["error"] as? [String: Any])?["message"] as? String
             return reason ?? "Gemini answered with HTTP \(status)."

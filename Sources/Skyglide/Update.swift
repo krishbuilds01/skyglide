@@ -6,8 +6,20 @@ enum Update {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
+    private static var cachedTag: String?
+    private static var cachedAt = Date.distantPast
+    private static var checkedCurrent = false
+
     /// The newer version's tag (like "v0.7.0"), or nil when current or offline.
-    static func newer() async -> String? {
+    /// Cached 6 h: every panel open paid a HEAD request and re-alerted
+    /// "new version" after the user already tapped Later. A failed
+    /// check is not cached, so the next open retries. `force` is the
+    /// footer's Updates button, pressed on purpose.
+    static func newer(force: Bool = false) async -> String? {
+        if !force, Date().timeIntervalSince(cachedAt) < 6 * 3600 {
+            if let cachedTag { return cachedTag }
+            if checkedCurrent { return nil }
+        }
         // The releases page redirect, not the API: no rate limit to silently fail on.
         let url = URL(string: "https://github.com/krishbuilds01/skyglide/releases/latest")!
         var request = URLRequest(url: url, timeoutInterval: 8)
@@ -15,7 +27,15 @@ enum Update {
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let tag = response.url?.lastPathComponent, tag.hasPrefix("v") else { return nil }
-        return isNewer(tag, than: current) ? tag : nil
+        cachedAt = Date()
+        if isNewer(tag, than: current) {
+            cachedTag = tag
+            checkedCurrent = false
+            return tag
+        }
+        cachedTag = nil
+        checkedCurrent = true
+        return nil
     }
 
     static func isNewer(_ tag: String, than version: String) -> Bool {
@@ -25,7 +45,8 @@ enum Update {
             let trimmed = s.hasPrefix("v") || s.hasPrefix("V") ? String(s.dropFirst()) : s
             // Empty segments kept: "v1..2" read as 1.2 before.
             return trimmed.split(separator: ".", omittingEmptySubsequences: false).map { part in
-                Int(part.prefix { $0.isNumber }) ?? 0
+                // Clamp: a huge digit run overflowed Int and read as 0.
+                min(Int(part.prefix { $0.isNumber }.prefix(6)) ?? 0, 999999)
             }
         }
         let (a, b) = (parts(tag), parts(version))
@@ -41,8 +62,11 @@ enum Update {
 extension Update {
     /// Downloads the latest DMG, swaps the app in place, relaunches. False on any failure.
     /// Progress reports "Downloading… 42%" then "Installing…" for live UI.
-    @MainActor static func install(progress: @escaping (String) -> Void = { _ in }) async -> Bool {
-        guard let tag = await newer() else { return false }
+    @MainActor static func install(tag knownTag: String? = nil,
+                                   progress: @escaping (String) -> Void = { _ in }) async -> Bool {
+        // The banner already knows the tag: re-checking could fail
+        // offline and refuse an install the user just approved.
+        guard let tag = knownTag ?? await newer() else { return false }
         let version = String(tag.dropFirst())
         // Releases carry one DMG per chip; download the one for this Mac.
         #if arch(arm64)
@@ -58,6 +82,17 @@ extension Update {
         guard let (downloaded, response) = try? await session.download(from: link),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
         progress("Installing…")
+        // Off the main actor: hdiutil/ditto blocked it for seconds, so
+        // "Installing…" never rendered and the panel froze mid-update.
+        let ok = await Task.detached { Self.swapIn(downloaded: downloaded, version: version) }.value
+        guard ok else { return false }
+        AppDelegate.relaunch()
+        return true
+    }
+
+    /// Mounts the DMG, stages the app, swaps it in. False on any failure,
+    /// with the working app left in place. Runs off the main actor.
+    private static func swapIn(downloaded: URL, version: String) -> Bool {
         // A fresh private folder, not predictable /tmp names another local
         // process could pre-plant as a symlink.
         let dir = FileManager.default.temporaryDirectory
@@ -72,25 +107,40 @@ extension Update {
         try? FileManager.default.createDirectory(atPath: mount, withIntermediateDirectories: true)
         func run(_ path: String, _ args: [String]) -> Bool {
             let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
-            return (try? p.run()) != nil && { p.waitUntilExit(); return p.terminationStatus == 0 }()
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return false }
+            // A hung hdiutil used to hang the update (and the app) forever.
+            let deadline = Date().addingTimeInterval(60)
+            while p.isRunning, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if p.isRunning { p.terminate(); return false }
+            return p.terminationStatus == 0
         }
         _ = run("/usr/bin/hdiutil", ["detach", mount, "-force"])
         guard run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-mountpoint", mount]) else { return false }
         defer { _ = run("/usr/bin/hdiutil", ["detach", mount, "-force"]) }
         let target = Bundle.main.bundleURL
-        let staged = dir.appendingPathComponent("Skyglide-staged.app").path
-        guard run("/usr/bin/ditto", ["\(mount)/Skyglide.app", staged]) else { return false }
+        let staged = dir.appendingPathComponent("Skyglide-staged.app")
+        guard run("/usr/bin/ditto", ["\(mount)/Skyglide.app", staged.path]) else { return false }
+        // The staged app must be the version the tag promised, and
+        // Skyglide itself, before the working copy is touched.
+        let stagedInfo = Bundle(url: staged)?.infoDictionary
+        guard stagedInfo?["CFBundleShortVersionString"] as? String == version,
+              stagedInfo?["CFBundleIdentifier"] as? String
+                == Bundle.main.infoDictionary?["CFBundleIdentifier"] as? String
+        else { return false }
         // Keep the working app until the new one is fully in place: deleting
         // it first meant a failed copy left no Skyglide at all.
         let backup = dir.appendingPathComponent("Skyglide-backup.app")
         guard (try? FileManager.default.moveItem(at: target, to: backup)) != nil else { return false }
-        let ok = run("/usr/bin/ditto", [staged, target.path])
+        let ok = run("/usr/bin/ditto", [staged.path, target.path])
         if !ok {
             _ = run("/bin/rm", ["-rf", target.path]) // partial copy
             try? FileManager.default.moveItem(at: backup, to: target)
             return false
         }
-        AppDelegate.relaunch()
         return true
     }
 }
@@ -105,7 +155,7 @@ final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
         guard totalBytesExpectedToWrite > 0 else { return }
-        let percent = Int(totalBytesWritten * 100 / totalBytesExpectedToWrite)
+        let percent = min(100, max(0, Int(totalBytesWritten * 100 / totalBytesExpectedToWrite)))
         guard percent != lastPercent else { return }
         lastPercent = percent
         onPercent(percent)

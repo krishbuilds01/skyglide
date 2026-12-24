@@ -43,6 +43,19 @@ final class AudioIO {
     private var running: Running?
     /// Counts starts and stops, so a start that was overtaken is thrown away.
     private var latest = 0
+    /// Lock-guarded mirror of `latest` for the start queue: retries
+    /// there launched the mic seconds after the user disconnected.
+    private let latestLock = NSLock()
+    private var latestMirror = 0
+    private func bumpLatest() -> Int {
+        latest += 1
+        latestLock.lock(); latestMirror = latest; latestLock.unlock()
+        return latest
+    }
+    private func isLatest(_ id: Int) -> Bool {
+        latestLock.lock(); defer { latestLock.unlock() }
+        return latestMirror == id
+    }
     private var isStarting = false
     /// Arrived before the engine was up.
     private var early: [Data] = []
@@ -67,8 +80,7 @@ final class AudioIO {
     /// Returns at once. What ran before keeps listening until the new engine takes over, so
     /// nothing that is said in between gets lost.
     func start(for purpose: Purpose, failed: @escaping (Error) -> Void) {
-        latest += 1
-        let id = latest
+        let id = bumpLatest()
         isStarting = true
         wanted = purpose
         let deliver = { [weak self] (pcm: Data, at: Double) in
@@ -82,6 +94,11 @@ final class AudioIO {
                 // -10875 recurs after updates/device changes; keep retrying with
                 // backoff instead of surfacing the error on first refusal.
                 for attempt in 0..<8 {
+                    // Overtaken or stopped: do not launch the mic at all.
+                    guard self?.isLatest(id) == true else {
+                        throw NSError(domain: "Skyglide", code: 2,
+                                      userInfo: [NSLocalizedDescriptionKey: "Start superseded"])
+                    }
                     do { return try Self.launch(purpose, id: id, deliver: deliver) }
                     catch {
                         lastError = error
@@ -122,7 +139,7 @@ final class AudioIO {
     }
 
     func stop() {
-        latest += 1
+        _ = bumpLatest()
         isStarting = false
         wanted = nil
         early = []
@@ -287,7 +304,9 @@ final class AudioIO {
             return
         }
         let count = pcm.count / 2
-        guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: Self.voiceFormat, frameCapacity: AVAudioFrameCount(count)) else { return }
+        // A malformed giant chunk must not allocate unbounded buffers.
+        guard count > 0, count <= 24000 * 60,
+              let buffer = AVAudioPCMBuffer(pcmFormat: Self.voiceFormat, frameCapacity: AVAudioFrameCount(count)) else { return }
         buffer.frameLength = AVAudioFrameCount(count)
         let out = buffer.floatChannelData![0]
         pcm.withUnsafeBytes { raw in
@@ -322,6 +341,8 @@ private final class MicConverter: @unchecked Sendable {
 
     func convert(_ buffer: AVAudioPCMBuffer) -> Data? {
         let rate = buffer.format.sampleRate
+        guard rate.isFinite, rate > 0, buffer.format.channelCount > 0,
+              buffer.frameLength <= 48000 * 4 else { return nil }
         if converter?.inputFormat.sampleRate != rate {
             converter = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)
                 .flatMap { AVAudioConverter(from: $0, to: Self.output) }
@@ -418,7 +439,9 @@ struct MicGate {
         let duration = Double(chunk.count / 2) / 16000
         quietTime = isSound ? 0 : quietTime + duration
         if isOpen {
-            guard quietTime >= tailSeconds else { return .send([chunk]) }
+            // NaN tail never ended the stream; negative ended it at once.
+            let tail = tailSeconds.isFinite ? min(max(tailSeconds, 0.1), 5) : 1.0
+            guard quietTime >= tail else { return .send([chunk]) }
             isOpen = false
             quietTime = 0
             return .endStream
@@ -456,6 +479,7 @@ struct ChunkSequencer {
     private var coveredUntil = -Double.infinity
 
     mutating func accept(start: Double, duration: Double) -> Bool {
+        guard start.isFinite, duration.isFinite, duration > 0 else { return false }
         // Host clock reset (sleep/device change): every later chunk sat
         // behind coveredUntil and dropped, deaf until the clock caught up.
         if start + duration < coveredUntil - 1 { coveredUntil = -Double.infinity }
@@ -494,6 +518,9 @@ struct AudioQueue {
     var isEmpty: Bool { chunks.count - head == 0 }
 
     mutating func push(_ chunk: Data) {
+        // One giant chunk was kept whole past the 30 s cap.
+        let cap = Int(Self.capacitySeconds * 32000)
+        let chunk = chunk.count > cap ? Data(chunk.suffix(cap - cap % 2)) : chunk
         chunks.append(chunk)
         seconds += Double(chunk.count) / 32000
         // Head index at the 30 s cap (600 chunks): removeFirst shifted

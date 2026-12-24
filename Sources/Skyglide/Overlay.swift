@@ -44,7 +44,7 @@ final class Overlay {
         // bars even when the height would not visibly move.
         didSet {
             guard mood == .hearing else { return }
-            let stepped = (level * 20).rounded() / 20
+            let stepped = level.isFinite ? (min(1, max(0, level)) * 20).rounded() / 20 : 0
             if pointerModel.level != stepped { pointerModel.level = stepped }
         }
     }
@@ -151,17 +151,37 @@ final class Overlay {
 
     /// How much of the distance to the mouse to cover. Goes by time, not by frames, or the pointer
     /// would fall behind whenever the Mac is busy and frames get dropped.
-    static func catchUp(after seconds: Double) -> Double { 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.008) } // tau 8ms: glued to the cursor, still smooth
+    static func catchUp(after seconds: Double) -> Double {
+        guard seconds.isFinite else { return 1 }
+        return 1 - exp(-min(max(seconds, 1 / 240), 0.2) / 0.008) // tau 8ms: glued to the cursor, still smooth
+    }
 
     /// How long text stays: reading time, like Skydive's canvas duration.
     /// ~3 words a second plus a beat to notice it; short text clears fast,
     /// long text gets time to actually be read. Capped so nothing lingers.
     static func readingSeconds(_ text: String) -> Double {
-        let words = text.split(whereSeparator: { $0.isWhitespace }).count
-        // No-space scripts (CJK) counted as one word: a long reply
-        // vanished in 2.5 s. Characters stand in at ~6 per word.
-        let units = max(words, text.count / 6)
+        // Capped scan: split+count walked the whole growing reply per
+        // streamed token, though 29 units already hit the 11 s cap
+        // (bench/cont13-mac.js). No-space scripts (CJK) counted as one
+        // word: characters stand in at ~6 per word.
+        var words = 0, chars = 0, inWord = false
+        for character in text {
+            chars += 1
+            if character.isWhitespace { inWord = false }
+            else if !inWord { words += 1; inWord = true }
+            if words >= 29 || chars >= 174 { return 11 }
+        }
+        let units = max(words, chars / 6)
         return min(11, max(2.5, 1.4 + Double(units) * 0.34))
+    }
+
+    /// Confirm text the user can actually review: head and tail kept,
+    /// the middle elided, instead of a fixed panel clipping the end
+    /// (where the amount/recipient usually sits).
+    static func confirmMessage(_ message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 900 else { return trimmed }
+        return String(trimmed.prefix(600)) + " … " + String(trimmed.suffix(280))
     }
 
     // MARK: Caption
@@ -248,7 +268,14 @@ final class Overlay {
 
     /// `rect` is in global top-left points.
     func highlight(_ rect: CGRect, label: String?) {
-        let frame = Screen.toAppKit(rect.insetBy(dx: -HighlightView.margin, dy: -HighlightView.margin))
+        // Model-supplied rect: NaN or a 100000pt box made a giant panel.
+        guard rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.width.isFinite, rect.height.isFinite,
+              rect.width > 0, rect.height > 0 else { return }
+        let clamped = CGRect(x: rect.origin.x, y: rect.origin.y,
+                             width: min(rect.width, 4000), height: min(rect.height, 4000))
+        let frame = Screen.toAppKit(clamped.insetBy(dx: -HighlightView.margin, dy: -HighlightView.margin))
+        let label = label.map { String($0.prefix(80)) }
         let panel = Self.panel(HighlightView(label: label), size: frame.size)
         panel.setFrameOrigin(frame.origin)
         panel.alphaValue = 0
@@ -268,8 +295,10 @@ final class Overlay {
     /// of the cursor, many at once. `point` is global top-left. Each board
     /// fades on its own; clicks pass through.
     func write(_ text: String, at point: CGPoint, color: String = "black", size sizeName: String = "normal", seconds: Double = 0) {
+        let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+        guard !text.isEmpty, point.x.isFinite, point.y.isFinite else { return }
         let view = WriteView(text: text, color: color, sizeName: sizeName)
-        let size = WriteView.size(for: text, sizeName: sizeName)
+        var size = WriteView.size(for: text, sizeName: sizeName)
         let panel = Self.panel(view, size: size)
         // Keep the whole board on the display it was put on, not the
         // one the mouse happens to be on (multi-monitor boards jumped).
@@ -277,8 +306,11 @@ final class Overlay {
         let area = (NSScreen.screens.first { $0.frame.contains(origin) }
             ?? NSScreen.screens.first { $0.frame.intersects(CGRect(origin: origin, size: size)) }
             ?? NSScreen.main)?.visibleFrame ?? .zero
+        size.width = min(size.width, max(area.width, 120))
+        size.height = min(size.height, max(area.height, 60))
         origin.x = max(area.minX, min(origin.x, area.maxX - size.width))
         origin.y = max(area.minY, min(origin.y, area.maxY - size.height))
+        panel.setContentSize(size)
         panel.setFrameOrigin(origin)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -309,15 +341,27 @@ final class Overlay {
         finishConfirm(false)
         return await withCheckedContinuation { continuation in
             confirmAnswer = continuation
-            let view = ConfirmView(message: message,
+            let text = Self.confirmMessage(message)
+            let view = ConfirmView(message: text,
                                    approve: { [weak self] in self?.finishConfirm(true) },
                                    cancel: { [weak self] in self?.finishConfirm(false) })
-            let size = CGSize(width: 420, height: 150)
-            let panel = Self.panel(view, size: size)
-            panel.ignoresMouseEvents = false
             let mouse = NSEvent.mouseLocation
             let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
-            panel.setFrameOrigin(CGPoint(x: area.midX - size.width / 2, y: area.minY + 90))
+            // Sized to the message: a fixed 150pt panel clipped long
+            // risky actions, so Approve covered text never seen.
+            let width = min(420, max(area.width - 32, 280))
+            let measured = (text as NSString).boundingRect(
+                with: CGSize(width: width - 60, height: .infinity),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: NSFont.systemFont(ofSize: 16, weight: .semibold)])
+            let height = min(max(150, ceil(measured.height) + 140),
+                             max(area.height - 80, 150))
+            let size = CGSize(width: width, height: height)
+            let panel = Self.panel(view, size: size)
+            panel.ignoresMouseEvents = false
+            panel.setFrameOrigin(CGPoint(x: max(area.minX, area.midX - size.width / 2),
+                                         y: min(area.minY + 90,
+                                                max(area.minY, area.maxY - size.height))))
             panel.alphaValue = 0
             panel.orderFrontRegardless()
             Self.fade(panel, to: 1)

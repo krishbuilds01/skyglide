@@ -40,7 +40,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotKey = HotKey { [weak self] in MainActor.assumeIsolated { self?.toggleBar() } }
         NotificationCenter.default.addObserver(forName: .hotKeyChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.hotKey = HotKey { [weak self] in MainActor.assumeIsolated { self?.toggleBar() } } }
+            MainActor.assumeIsolated {
+                // Release the old one first: registering the same combo
+                // while it is still held fails, and the shortcut died.
+                self?.hotKey = nil
+                self?.hotKey = HotKey { [weak self] in MainActor.assumeIsolated { self?.toggleBar() } }
+            }
         }
         agent.onKeyRejected = { [weak self] reason in self?.askForKey(error: reason) }
         // An open text box has the keyboard and would get what Skyglide types.
@@ -102,7 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func relaunch() {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, _ in
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { app, _ in
+            // Only quit once the new copy is up: a failed open used to
+            // terminate the only running Skyglide.
+            guard app != nil else { return }
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }

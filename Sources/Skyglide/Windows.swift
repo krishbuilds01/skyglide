@@ -113,7 +113,8 @@ struct APIKeyView: View {
     @State private var checking = false
     @FocusState private var focused: Bool
 
-    private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Pasted keys arrive with line breaks inside; keys have no spaces.
+    private var trimmed: String { key.filter { !$0.isWhitespace } }
 
     var body: some View {
         SetupPage(title: "Meet Skyglide", subtitle: "Talk to your Mac and it does the work.\nConnect your Gemini API key to begin.") {
@@ -222,9 +223,13 @@ struct PermissionsView: View {
         }
         .animation(.spring(duration: 0.35), value: [microphone, accessibility, screen, askedForScreen])
         .onReceive(timer) { _ in
-            microphone = Permissions.microphone
-            accessibility = Permissions.accessibility
-            screen = Permissions.screen
+            // Assign only on change: three @State writes a second
+            // re-rendered the setup page for its whole lifetime.
+            let (mic, ax, scr) = (Permissions.microphone,
+                                  Permissions.accessibility, Permissions.screen)
+            if mic != microphone { microphone = mic }
+            if ax != accessibility { accessibility = ax }
+            if scr != screen { screen = scr }
             if microphone && accessibility && screen && !done {
                 done = true
                 onGranted()
