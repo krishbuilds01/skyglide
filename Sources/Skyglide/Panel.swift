@@ -166,10 +166,10 @@ struct PanelView: View {
                     HStack(spacing: 0) {
                         ForEach(SpeedMode.allCases, id: \.self) { mode in
                             Button { speedMode = mode } label: {
-                                Text(mode.title)
-                                    .font(.system(size: 10.5, weight: .medium))
+                                Text(mode.title).lineLimit(1).fixedSize()
+                                    .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(speedMode == mode ? .white : Color.secondary)
-                                    .frame(width: 56, height: 22)
+                                    .frame(width: 62, height: 22)
                                     .background(Capsule().fill(speedMode == mode ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear)))
                                     .contentShape(Capsule())
                             }
@@ -222,7 +222,7 @@ struct PanelView: View {
         .controlSize(.small)
         .labelsHidden()
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 340)
         .foregroundStyle(.primary)
         .background { Glass(cornerRadius: 20).clipShape(Self.shape) }
         .overlay(Self.shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
@@ -306,11 +306,11 @@ struct PanelView: View {
         HStack(spacing: 11) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Skyglide").font(.system(size: 15, weight: .semibold))
+                Text("Skyglide").font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize()
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Circle().fill(status.color).frame(width: 7, height: 7)
                     Text(status.text).font(.system(size: 12)).foregroundStyle(.secondary)
-                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1).truncationMode(.tail)
                 }
             }
             Spacer(minLength: 0)
@@ -347,7 +347,7 @@ struct PanelView: View {
     }
 
     private var wakeDetail: String {
-        wakeWord && wakeDenied ? "Allow Speech Recognition" : "Uses the mic while disconnected"
+        wakeWord && wakeDenied ? "Allow Speech Recognition" : "Mic on while disconnected"
     }
 
     // MARK: Replies
@@ -437,19 +437,19 @@ struct PanelView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 5) {
-            keyCap("esc")
-            Text("stops").font(.system(size: 11)).padding(.trailing, 6)
+        HStack(spacing: 6) {
+            keyCap("esc").help("Esc stops the task; Esc twice disconnects")
+            Text("stops").font(.system(size: 11)).lineLimit(1).fixedSize().padding(.trailing, 8)
             Button(action: type) {
                 HStack(spacing: 5) {
                     keyCap(shortcutSymbols)
-                    Text("types").font(.system(size: 11))
+                    Text("types").font(.system(size: 11)).lineLimit(1).fixedSize()
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Type to \(WakeListener.name) instead of talking")
-            Spacer()
+            Spacer(minLength: 10)
             Button(installing ? (updatePhase.isEmpty ? "Installing…" : updatePhase) : checking ? "Checking…" : update != nil ? "Install \(update!)" : "Updates") {
                 if update != nil {
                     startInstall()
@@ -461,8 +461,8 @@ struct PanelView: View {
                         if update == nil { upToDate = true }
                     }
                 }
-            }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).disabled(checking || installing)
-            Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).keyboardShortcut("q")
+            }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize().disabled(checking || installing)
+            Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize().keyboardShortcut("q")
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
@@ -496,12 +496,13 @@ struct PanelView: View {
                 .foregroundStyle(on ? .white : Color.secondary)
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color(nsColor: .quaternaryLabelColor).opacity(0.35))))
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 13, weight: .medium))
-                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1).fixedSize()
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
             }
-            Spacer(minLength: 4)
-            control()
+            .layoutPriority(1)
+            Spacer(minLength: 8)
+            control().fixedSize()
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)

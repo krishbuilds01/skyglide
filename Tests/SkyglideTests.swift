@@ -124,6 +124,33 @@ import Testing
     }
 }
 
+@Suite struct EscapeKeyTests {
+    @Test func firstEscStopsSecondHangsUp() {
+        var esc = EscapeKey()
+        #expect(esc.press(at: 10, busy: true, connected: true) == .stop)
+        #expect(esc.press(at: 10.8, busy: false, connected: true) == .disconnect)
+        // A third press starts over, it does not disconnect again.
+        #expect(esc.press(at: 11, busy: true, connected: true) == .stop)
+    }
+
+    @Test func idleEscOnlyArmsAndStaleArmExpires() {
+        var esc = EscapeKey()
+        #expect(esc.press(at: 10, busy: false, connected: true) == .ignore)
+        #expect(esc.press(at: 11, busy: false, connected: true) == .disconnect)
+        var stale = EscapeKey()
+        #expect(stale.press(at: 10, busy: true, connected: true) == .stop)
+        #expect(stale.press(at: 12, busy: true, connected: true) == .stop)
+    }
+
+    @Test func disconnectedEscIsNotOurs() {
+        var esc = EscapeKey()
+        #expect(esc.press(at: 10, busy: true, connected: false) == .ignore)
+        #expect(esc.press(at: 10.5, busy: true, connected: false) == .ignore)
+        #expect(SpeedMode.allCases == [.balanced, .fast])
+        #expect(SpeedMode.balanced.settleScale == 1 && SpeedMode.fast.settleScale == 0.45)
+    }
+}
+
 @Suite struct SettlingTests {
     private func picture(_ shade: UInt8) -> [UInt8] { Array(repeating: shade, count: 48 * 30) }
 

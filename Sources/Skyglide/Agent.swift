@@ -76,7 +76,8 @@ final class Agent: ObservableObject {
     private var lastFrameAt = Date.distantPast
     private var lastSpeechAt = Date.distantPast
 
-    private var escapeMonitor: Any?
+    private var escapeMonitors: [Any] = []
+    private var escapeKey = EscapeKey()
     private var mouseMonitor: Any?
     /// Stands in for the mic's clock while it is off.
     private var quietTimer: Timer?
@@ -240,12 +241,18 @@ final class Agent: ObservableObject {
                 MainActor.assumeIsolated { self?.userUsedMouse(event) }
             }
         }
-        guard escapeMonitor == nil else { return }
-        escapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53,
+        // Re-armed on every start: a monitor added before Accessibility was
+        // granted stays deaf, and a global monitor never sees keys while
+        // Skyglide's own panel or type box is key — so watch both ways.
+        escapeMonitors.forEach(NSEvent.removeMonitor)
+        escapeMonitors = []
+        let pressed: (NSEvent) -> Void = { [weak self] event in
+            guard event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                   event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Computer.eventTag else { return }
-            MainActor.assumeIsolated { self?.interruptByUser(.escape) }
+            MainActor.assumeIsolated { self?.escapePressed() }
         }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: pressed) { escapeMonitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { pressed($0); return $0 }) { escapeMonitors.append(local) }
     }
 
     private func userUsedMouse(_ event: NSEvent) {
@@ -550,6 +557,10 @@ final class Agent: ObservableObject {
             pending.append(action)
         }
         if detector.isSpeech {
+            // Barge-in: the user talking cuts the reply off at once, never
+            // talks over them. Own voice can't trip this — the mic is echo
+            // cancelled, or zeroed while playing (AudioIO).
+            if audio.isPlaying { audio.stopPlayback(); overlay.hideCaption(); saidIsOld = true }
             lastSpeechAt = Date()
             halt.userIsSpeaking()
             // Screenshots go out only while someone talks and after actions, not
@@ -575,7 +586,7 @@ final class Agent: ObservableObject {
         // Pseudo-live: the faster the mode, the fresher Gemini's view.
         // Unchanged frames are still dropped by fingerprint, so a still
         // screen costs nothing.
-        let gap = Settings.speedMode == .fast ? 0.4 : Settings.speedMode == .deliberate ? 2 : 1
+        let gap = Settings.speedMode == .fast ? 0.4 : 1
         guard phase == .ready, !capturing, Date().timeIntervalSince(lastFrameAt) >= gap else { return }
         Task { await sendFrame() }
     }
@@ -703,6 +714,15 @@ final class Agent: ObservableObject {
             while let self, self.client === current, self.audio.isPlaying { try? await Task.sleep(nanoseconds: 100_000_000) }
             guard let self, let current, self.client === current else { return }
             self.hangUp()
+        }
+    }
+
+    /// Esc stops the task and the voice; Esc again right after hangs up.
+    private func escapePressed() {
+        switch escapeKey.press(at: Self.now, busy: taskRunning || audio.isPlaying, connected: isOnCall) {
+        case .stop: interruptByUser(.escape)
+        case .disconnect: log.info("esc twice, hanging up"); hangUp()
+        case .ignore: break
         }
     }
 

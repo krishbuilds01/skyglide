@@ -75,7 +75,7 @@ Skydive does not have:
 - Batched steps, diff frames (only the changed screen region is sent),
   element cache with `click_named`, verify-after-act with retry
 - Browser DOM control over Chrome DevTools Protocol — exact web clicks
-- Speed modes: Deliberate / Balanced / Fast
+- Speed modes: Balanced / Fast
 - Optional local [OmniParser](https://github.com/microsoft/OmniParser)
   grounding for icon-only buttons
 

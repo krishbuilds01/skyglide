@@ -756,7 +756,7 @@ ipcMain.on('panel-fit', (_, h) => {
   panel.setPosition(Math.max(wa.x, wa.x + wa.width - 360), Math.max(wa.y, wa.y + wa.height - height - 20));
 });
 ipcMain.on('speed', (_, mode) => {
-  speedSide = mode === 'deliberate' ? 1280 : mode === 'fast' ? 896 : 1024;
+  speedSide = mode === 'fast' ? 896 : 1024;
 });
 ipcMain.on('cursor-color', (_, name) => {
   if (overlay && !overlay.isDestroyed()) overlay.webContents.send('cursor-color', String(name));

@@ -143,7 +143,7 @@ const SETTLE = { click: 50, double_click: 80, triple_click: 80, right_click: 50,
   tile_windows: 140, look_again: 0, wait: 0, browser_open: 0, browser_click: 0,
   browser_type: 0, browser_read: 0 };
 function settleMs(name, mode) {
-  const scale = mode === 'deliberate' ? 2.2 : mode === 'fast' ? 0.45 : 1;
+  const scale = mode === 'fast' ? 0.45 : 1;
   return Math.round((SETTLE[name] ?? 80) * scale);
 }
 

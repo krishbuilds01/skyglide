@@ -76,3 +76,19 @@ struct Halt {
     func reason(for call: String) -> Reason? { calls[call] ?? reason }
     mutating func answered(_ ids: [String]) { ids.forEach { calls[$0] = nil } }
 }
+
+/// Esc, Skydive-style: first press stops whatever is running, a second one
+/// right after hangs up. Idle and connected, the first press only arms the
+/// second; disconnected, Esc is not ours to act on.
+struct EscapeKey {
+    enum Action: Equatable { case stop, disconnect, ignore }
+    private static let window = 1.5
+    private var armedAt = -Double.infinity
+
+    mutating func press(at now: Double, busy: Bool, connected: Bool) -> Action {
+        guard connected else { armedAt = -Double.infinity; return .ignore }
+        if now - armedAt <= Self.window { armedAt = -Double.infinity; return .disconnect }
+        armedAt = now
+        return busy ? .stop : .ignore
+    }
+}

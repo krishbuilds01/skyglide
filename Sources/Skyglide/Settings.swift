@@ -34,12 +34,12 @@ enum CursorColor: String, CaseIterable {
     var title: String { rawValue.capitalized }
 }
 
-/// Action speed, Skydive-style: deliberate is easy to follow, fast is quick.
+/// Action speed: balanced is the default, fast is quick.
 enum SpeedMode: String, CaseIterable {
-    case deliberate, balanced, fast
+    case balanced, fast
     var title: String { rawValue.capitalized }
-    var settleScale: Double { self == .deliberate ? 2.2 : self == .fast ? 0.45 : 1 }
-    var screenshotSide: CGFloat { self == .deliberate ? 1280 : self == .fast ? 896 : 1024 }
+    var settleScale: Double { self == .fast ? 0.45 : 1 }
+    var screenshotSide: CGFloat { self == .fast ? 896 : 1024 }
 }
 
 /// User preferences. The API key lives in the Keychain, everything else in UserDefaults.
@@ -63,7 +63,11 @@ enum Settings {
     }
 
     static var speedMode: SpeedMode {
-        get { defaults.string(forKey: "speedMode").flatMap(SpeedMode.init) ?? .balanced }
+        get {
+            // The old deliberate mode is gone; anyone saved on it lands on balanced.
+            if defaults.string(forKey: "speedMode") == "deliberate" { defaults.set("balanced", forKey: "speedMode") }
+            return defaults.string(forKey: "speedMode").flatMap(SpeedMode.init) ?? .balanced
+        }
         set { defaults.set(newValue.rawValue, forKey: "speedMode") }
     }
 
