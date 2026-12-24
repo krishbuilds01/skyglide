@@ -20,20 +20,6 @@ API key.
 </div>
 
 
-Two ways to give Skyglide a task, whichever suits the moment:
-
-- **Speak** — hit **Connect** and talk, or turn on the **"Hey Skyglide"**
-  wake word (Mac/Windows, opt-in) and just say it hands-free. The mic is
-  off while disconnected unless the wake word is on.
-- **Type** — press **`Option+Shift+Space`** on Mac or
-  **`Alt+Shift+Space`** on Windows/Linux and a floating type box appears
-  over whatever you're doing. Type the task, hit Return, done. Handy in a
-  quiet room, for exact text (names, URLs, code), or with the local LLM
-  brain, which is typed-only.
-
-Either way it's the same agent: **Esc** stops it instantly, and sending,
-paying or deleting still waits for your Approve tap.
-
 
 ## Why Skyglide?
 
