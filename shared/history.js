@@ -1,0 +1,112 @@
+// Task history + undo, shared by Linux/Windows (Mac mirrors this in Swift).
+// Every tool call is logged with a plain summary. Where an action can be
+// honestly reversed, the entry carries an undo descriptor the platform
+// executor performs: restore clipboard, restore/delete a routine, delete
+// typed text, put back text a clear_first type replaced, move a file back,
+// un-trash. Clicks/scrolls/opens have no undo — we say so, never fake it.
+// Summaries never contain typed/clipboard text (lengths only); the file is
+// written 0600 because restore descriptors hold the text they must put back.
+const fs = require('fs');
+const path = require('path');
+
+const CAP = 100;
+
+// What to do to reverse this call, or null. `before` is captured by the
+// caller before running the tool: {clipboard, routineSteps, fieldText}.
+function inverseFor(name, a, before) {
+  a = a || {}; before = before || {};
+  switch (name) {
+    case 'set_clipboard':
+      return before.clipboard == null ? null : { kind: 'clipboard', text: before.clipboard };
+    case 'save_routine':
+      return a.name ? { kind: 'routine', name: String(a.name).toLowerCase(),
+        steps: before.routineSteps ?? null } : null;
+    case 'type':
+      if (a.clear_first)
+        return before.fieldText == null ? null : { kind: 'restore_text', text: before.fieldText };
+      return { kind: 'backspace', count: String(a.text ?? '').length + (a.press_enter ? 1 : 0) };
+    case 'move_file':
+      return before.movedTo ? { kind: 'move_back', from: before.movedTo, to: String(a.from || '') } : null;
+    case 'trash_file':
+      return before.trashedTo ? { kind: 'move_back', from: before.trashedTo, to: String(a.path || '') } : null;
+    case 'make_folder':
+      return a.path ? { kind: 'remove_empty_folder', path: String(a.path) } : null;
+    default:
+      return null;
+  }
+}
+
+// Human line for the history list. No text contents, ever.
+function summarize(name, a) {
+  a = a || {};
+  const at = a.x != null && a.y != null ? ` at ${Math.round(a.x)},${Math.round(a.y)}` : '';
+  switch (name) {
+    case 'type': return `typed ${String(a.text ?? '').length} chars${a.clear_first ? ' (replaced field)' : ''}`;
+    case 'set_clipboard': return `copied ${String(a.text ?? '').length} chars to clipboard`;
+    case 'save_routine': return `saved routine "${a.name}"`;
+    case 'open_app': return `opened ${a.name}`;
+    case 'navigate': case 'browser_open': return `opened ${String(a.url || '').slice(0, 80)}`;
+    case 'click_named': return `clicked "${a.label}"`;
+    case 'move_file': return `moved ${a.from} -> ${a.to}`;
+    case 'trash_file': return `trashed ${a.path}`;
+    case 'hotkey': case 'press_key': return `pressed ${a.keys || a.key}`;
+    default: return name.replace(/_/g, ' ') + at;
+  }
+}
+
+// Read-only / cosmetic tools are not history; logging them buries real work.
+const SKIP = new Set(['look_again', 'wait', 'get_clipboard', 'get_routine',
+  'list_routines', 'browser_read', 'write', 'highlight', 'clear_annotations',
+  'confirm', 'history', 'undo', 'move']);
+
+function createHistory(file) {
+  let entries = [];
+  try { entries = JSON.parse(fs.readFileSync(file, 'utf8')).entries || []; } catch {}
+  const save = () => {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ entries }), { mode: 0o600 });
+    } catch {}
+  };
+  return {
+    // Log one finished call. Failed calls (error: ...) are not history.
+    record(name, a, result, before) {
+      if (SKIP.has(name) || String(result).startsWith('error:')) return null;
+      const entry = {
+        at: new Date().toISOString(),
+        tool: name,
+        summary: summarize(name, a),
+        undo: inverseFor(name, a, before),
+      };
+      entries.push(entry);
+      if (entries.length > CAP) entries = entries.slice(-CAP);
+      save();
+      return entry;
+    },
+    list(n) {
+      const rows = entries.slice(-(n || 20)).reverse();
+      if (!rows.length) return 'No actions yet this session';
+      return rows.map((e) =>
+        `${e.at.slice(11, 19)} ${e.summary}${e.undo ? ' (undoable)' : ''}`).join('\n');
+    },
+    // Undo the most recent undoable action. `exec(descriptor)` performs it
+    // and returns a result string; on error the entry stays for a retry.
+    async undoLast(exec) {
+      for (let i = entries.length - 1; i >= 0; i--) {
+        if (!entries[i].undo) continue;
+        const entry = entries[i];
+        const result = await exec(entry.undo);
+        if (String(result).startsWith('error:')) return result;
+        entries.splice(i, 1);
+        save();
+        return `undid: ${entry.summary}`;
+      }
+      return entries.length
+        ? 'Nothing undoable — the last actions (clicks, opens) cannot be reversed'
+        : 'Nothing to undo yet';
+    },
+    get entries() { return entries; },
+  };
+}
+
+module.exports = { createHistory, inverseFor, summarize };

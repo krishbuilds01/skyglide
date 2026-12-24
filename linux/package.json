@@ -1,1 +1,49 @@
-{"build":{"appId":"com.krishbuilds01.skyglide","artifactName":"Skyglide-Linux-${version}-${arch}.${ext}","deb":{"depends":["xdotool","wmctrl"]},"electronLanguages":["en-US"],"files":["main.js","tools.js","panel.html","overlay.html","commandbar.html","icon.png"],"linux":{"category":"Utility","description":"Talk, and Skyglide clicks, types and opens apps. Gemini Live free tier or a local LLM. Needs xdotool and wmctrl for mouse/keyboard/tiling on X11.","icon":"icon.png","synopsis":"Free hands-free voice computer control","target":["AppImage","deb"]},"productName":"Skyglide"},"description":"Skyglide for Linux \u2014 free, hands-free voice computer control, Gemini Live or local LLM","devDependencies":{"electron":"^33.0.0","electron-builder":"^25.0.0"},"license":"MIT","main":"main.js","name":"skyglide-linux","scripts":{"dist":"electron-builder --linux AppImage deb --x64","start":"electron .","test":"node --test tools.test.js && node selftest.js"},"version":"1.7.1"}
+{
+  "build": {
+    "appId": "com.krishbuilds01.skyglide",
+    "artifactName": "Skyglide-Linux-${version}-${arch}.${ext}",
+    "deb": {
+      "depends": [
+        "xdotool",
+        "wmctrl"
+      ]
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "files": [
+      "main.js",
+      "tools.js",
+      "panel.html",
+      "overlay.html",
+      "commandbar.html",
+      "icon.png",
+      "../shared/history.js"
+    ],
+    "linux": {
+      "category": "Utility",
+      "description": "Talk, and Skyglide clicks, types and opens apps. Gemini Live free tier or a local LLM. Needs xdotool and wmctrl for mouse/keyboard/tiling on X11.",
+      "icon": "icon.png",
+      "synopsis": "Free hands-free voice computer control",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "productName": "Skyglide"
+  },
+  "description": "Skyglide for Linux \u2014 free, hands-free voice computer control, Gemini Live or local LLM",
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "skyglide-linux",
+  "scripts": {
+    "dist": "electron-builder --linux AppImage deb --x64",
+    "start": "electron .",
+    "test": "node --test tools.test.js && node selftest.js"
+  },
+  "version": "1.7.1"
+}

@@ -179,6 +179,13 @@ async function main() {
     check('routine get', (await inv('get_routine', { name: 'morning' })) === 'open mail');
     check('routine missing name errors', String(await inv('save_routine', { steps: 'x' })).startsWith('error:'));
     check('routine missing steps errors', String(await inv('save_routine', { name: 'x' })).startsWith('error:'));
+    // History + undo: clipboard change is logged and reversible.
+    await inv('set_clipboard', { text: 'hist-a' });
+    await inv('set_clipboard', { text: 'hist-b' });
+    const hist = await inv('history', {});
+    check('history logs actions', String(hist).includes('copied 6 chars to clipboard (undoable)'), String(hist).split('\n')[0]);
+    check('undo restores clipboard', String(await inv('undo', {})).startsWith('undid:')
+      && (await inv('get_clipboard', {})) === 'hist-a');
     const tOpen = Date.now();
     const noApp = await inv('open_app', { name: 'skyglide-no-such-app-xyz' });
     check('open_app unknown app errors honestly', String(noApp).startsWith('error: no app'),

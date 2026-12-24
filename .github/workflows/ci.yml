@@ -40,3 +40,4 @@ jobs:
           node --test linux/tools.test.js
           node --check mcp/server.js && node --check mcp/driver.js
           node --test mcp/server.test.js
+          node --test shared/history.test.js

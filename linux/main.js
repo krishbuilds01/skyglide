@@ -5,6 +5,13 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, desktopCapturer, screen, global
 const { spawn, execFile } = require('child_process');
 const path = require('path'); const fs = require('fs');
 const { keyCombo, toPx, clickArgs, scrollArgs, regions } = require('./tools');
+// History+undo is shared with Windows; if packaging ever drops it, the app
+// still runs, just without history (never crash over a log file).
+let history = null;
+try {
+  history = require('../shared/history')
+    .createHistory(path.join(require('os').homedir(), '.skyglide-history.json'));
+} catch {}
 
 let panel, overlay, tray, bar, overlayTimer, connected = false, speedSide = 1024;
 let controlCache = new Map(), lastThumb = null, omniFailedAt = 0;
@@ -40,7 +47,79 @@ function showCursor(x, y) {
   }, 5000);
 }
 
+// Capture what an undo would need to put back, before the tool runs.
+async function captureBefore(name, a) {
+  try {
+    if (name === 'set_clipboard') return { clipboard: clipboard.readText() };
+    if (name === 'save_routine' && a.name) {
+      const file = path.join(app.getPath('home'), '.skyglide-memory.json');
+      const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return { routineSteps: all[String(a.name).toLowerCase()] ?? null };
+    }
+    if (name === 'type' && a.clear_first) {
+      // Read the field we are about to replace: select-all + copy, then put
+      // the user's clipboard back. The type tool re-selects before typing.
+      const saved = clipboard.readText();
+      if (a.x != null && a.y != null) {
+        const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+        await xdo(clickArgs(toPx(a.x, d.x, d.width), toPx(a.y, d.y, d.height), 1, 1));
+      }
+      await xdo(['key', 'ctrl+a']); await sleep(60);
+      await xdo(['key', 'ctrl+c']); await sleep(60);
+      const fieldText = clipboard.readText();
+      clipboard.writeText(saved);
+      return { fieldText };
+    }
+  } catch {}
+  return {};
+}
+
+// Perform one undo descriptor from shared/history.js.
+async function performUndo(u) {
+  switch (u.kind) {
+    case 'clipboard': clipboard.writeText(u.text); return 'clipboard restored';
+    case 'routine': {
+      const file = path.join(app.getPath('home'), '.skyglide-memory.json');
+      let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+      if (u.steps == null) delete all[u.name]; else all[u.name] = u.steps;
+      fs.writeFileSync(file, JSON.stringify(all));
+      return 'routine restored';
+    }
+    case 'backspace': {
+      const r = await xdo(['key', '--repeat', String(Math.min(10000, u.count)),
+        '--delay', '0', 'BackSpace']);
+      return r.startsWith('error:') ? r : 'typed text deleted';
+    }
+    case 'restore_text': {
+      const saved = clipboard.readText();
+      clipboard.writeText(u.text);
+      await xdo(['key', 'ctrl+a']); await sleep(60);
+      const r = await xdo(['key', 'ctrl+v']); await sleep(60);
+      clipboard.writeText(saved);
+      return r.startsWith('error:') ? r : 'field text restored';
+    }
+    case 'move_back':
+      try {
+        if (fs.existsSync(u.to)) return 'error: ' + u.to + ' exists again, not overwriting';
+        fs.renameSync(u.from, u.to); return 'moved back to ' + u.to;
+      } catch (e) { return 'error: ' + e.message; }
+    case 'remove_empty_folder':
+      try { fs.rmdirSync(u.path); return 'folder removed'; }
+      catch (e) { return 'error: ' + e.message; }
+    default: return 'error: cannot undo ' + u.kind;
+  }
+}
+
 async function tool(name, a) {
+  if (name === 'history') return history ? history.list(a.count) : 'error: history unavailable';
+  if (name === 'undo') return history ? history.undoLast(performUndo) : 'error: history unavailable';
+  const before = history ? await captureBefore(name, a) : {};
+  const result = await toolInner(name, a);
+  if (history) history.record(name, a, result, before);
+  return result;
+}
+
+async function toolInner(name, a) {
   if (['click','double_click','triple_click','right_click','middle_click','move','scroll','drag_and_drop'].includes(name)) showCursor(a.x, a.y);
   if (name === 'type' && a.x != null) showCursor(a.x, a.y);
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
