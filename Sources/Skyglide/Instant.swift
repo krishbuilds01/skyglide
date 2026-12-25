@@ -711,6 +711,11 @@ enum Instant {
         "angellist": "https://www.angellist.com",
         "glassdoor": "https://www.glassdoor.com",
         "indeed": "https://www.indeed.com",
+        // IFTTT/Colab/WandB/Roam, said plainly.
+        "ifttt": "https://ifttt.com",
+        "colab": "https://colab.research.google.com",
+        "wandb": "https://wandb.ai",
+        "roam": "https://roamresearch.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -918,6 +923,10 @@ enum Instant {
         "y combinator": "https://www.ycombinator.com",
         "angel list": "https://www.angellist.com",
         "glass door": "https://www.glassdoor.com",
+        "google colab": "https://colab.research.google.com",
+        "weights and biases": "https://wandb.ai",
+        "roam research": "https://roamresearch.com",
+        "make dot com": "https://www.make.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2772,18 +2781,42 @@ enum Instant {
         // Request wrapping around the command ("kindly open
         // youtube", "will you open youtube", "i want you to
         // open youtube", "mujhe youtube kholna hai", "youtube
-        // kripya kholo"): politeness, not the target. Longest
-        // phrase first, so "i want you to" drops whole. On a
-        // miss only; a matched search ("search will you") is
-        // kept.
+        // kripya kholo", "do me a favour and open youtube",
+        // "help me open youtube", "if possible open youtube",
+        // "maybe scroll down"): politeness, not the target.
+        // Longest phrase first, so "i want you to" drops
+        // whole. On a miss only; a matched search ("search
+        // will you") is kept.
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["i", "would", "like", "you", "to"],
+            let phrases = [["i", "was", "wondering", "if", "you", "could"],
+                           ["i", "was", "wondering", "if", "you", "can"],
+                           ["i", "would", "like", "you", "to"],
+                           ["do", "me", "a", "favour", "and"],
+                           ["do", "me", "a", "favor", "and"],
+                           ["sorry", "to", "bother", "you", "but"],
+                           ["if", "you", "do", "not", "mind"],
                            ["i", "want", "you", "to"],
                            ["i", "need", "you", "to"],
                            ["i", "would", "like", "to"],
+                           ["do", "me", "a", "favour"],
+                           ["do", "me", "a", "favor"],
+                           ["sorry", "to", "bother", "you"],
+                           ["if", "you", "don't", "mind"],
+                           ["at", "your", "convenience"],
+                           ["whenever", "you", "can"],
+                           ["at", "the", "moment"],
+                           ["for", "the", "moment"],
+                           ["meri", "madad", "karo"],
+                           ["ek", "favour", "karo"],
+                           ["if", "you", "can"],
+                           ["if", "you", "could"],
+                           ["when", "you", "can"],
                            ["meherbani", "karke"],
+                           ["whenever", "possible"],
+                           ["if", "possible"], ["for", "now"],
+                           ["help", "me"], ["madad", "karo"],
                            ["will", "you"], ["would", "you"],
                            ["can", "you"], ["could", "you"],
                            ["i", "want", "to"], ["i", "need", "to"]]
@@ -2793,7 +2826,8 @@ enum Instant {
                }) {
                 requestIndex += phrase.count
             } else if ["kindly", "kripya", "mujhe", "mujhko",
-                       "humein", "hume"]
+                       "humein", "hume", "maybe", "perhaps",
+                       "hopefully", "shayad"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

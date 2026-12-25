@@ -5702,4 +5702,54 @@ import Testing
             "mujhe kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever kindly") == nil)
     }
+
+    @Test func cont76FavourHelpMeHolaIfttt() throws {
+        // Favour/help/conditional wrapping, miss only.
+        #expect(Instant.deduped(
+            "do me a favour and open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents(
+            "do me a favour and open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("help me open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "can you help me open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "if possible open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "i was wondering if you could open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("maybe scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("shayad youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("for now open ifttt")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open google colab")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open weights and biases")
+            .first?.tool == "browser_open")
+        // A matched search keeps its request words.
+        #expect(Instant.parseIntents("search maybe tomorrow")
+            .first?.label == "maybe tomorrow")
+        #expect(Instant.isStop("maybe ruk jao"))
+        // Wake: hola/howdy/vanakkam are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "hola skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "howdy skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide hola is on") == nil)
+        // Schedules favour wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal if possible subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "maybe kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever maybe") == nil)
+    }
 }
