@@ -716,6 +716,11 @@ enum Instant {
         "colab": "https://colab.research.google.com",
         "wandb": "https://wandb.ai",
         "roam": "https://roamresearch.com",
+        // Gitpod/Windsurf/Anyscale/Codespaces.
+        "gitpod": "https://gitpod.io",
+        "windsurf": "https://windsurf.com",
+        "anyscale": "https://www.anyscale.com",
+        "codespaces": "https://github.com/codespaces",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -927,6 +932,8 @@ enum Instant {
         "weights and biases": "https://wandb.ai",
         "roam research": "https://roamresearch.com",
         "make dot com": "https://www.make.com",
+        "github codespaces": "https://github.com/codespaces",
+        "wind surf": "https://windsurf.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2783,14 +2790,26 @@ enum Instant {
         // open youtube", "mujhe youtube kholna hai", "youtube
         // kripya kholo", "do me a favour and open youtube",
         // "help me open youtube", "if possible open youtube",
-        // "maybe scroll down"): politeness, not the target.
+        // "maybe scroll down", "okay then open youtube",
+        // "first open youtube", "after that scroll down",
+        // "go ahead and open youtube", "let's open youtube",
+        // "chalo youtube kholo"): politeness/sequence, not
+        // the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
         // will you") is kept.
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["i", "was", "wondering", "if", "you", "could"],
+            let phrases = [["go", "ahead", "and"],
+                           ["sabse", "pehle"], ["uske", "baad"],
+                           ["uske", "pehle"], ["aakhir", "mein"],
+                           ["aakhir", "me"], ["shuru", "karo"],
+                           ["after", "that"], ["before", "that"],
+                           ["all", "right"], ["go", "ahead"],
+                           ["come", "on"], ["let", "us"],
+                           ["time", "to"],
+                           ["i", "was", "wondering", "if", "you", "could"],
                            ["i", "was", "wondering", "if", "you", "can"],
                            ["i", "would", "like", "you", "to"],
                            ["do", "me", "a", "favour", "and"],
@@ -2827,7 +2846,11 @@ enum Instant {
                 requestIndex += phrase.count
             } else if ["kindly", "kripya", "mujhe", "mujhko",
                        "humein", "hume", "maybe", "perhaps",
-                       "hopefully", "shayad"]
+                       "hopefully", "shayad", "okay", "ok",
+                       "alright", "first", "firstly", "next",
+                       "then", "afterwards", "finally",
+                       "lastly", "let's", "ready", "so",
+                       "chalo", "aao", "pehle"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

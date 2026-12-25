@@ -5752,4 +5752,55 @@ import Testing
             "maybe kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever maybe") == nil)
     }
+
+    @Test func cont77OkayThenGoAheadBravoGitpod() throws {
+        // Sequence/affirmation wrapping, miss only.
+        #expect(Instant.deduped("okay then open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("okay then open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "alright first open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("after that scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "go ahead and open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("let's open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("time to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("chalo youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("uske baad youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("finally open gitpod")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open together ai")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open character ai")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open github codespaces")
+            .first?.tool == "browser_open")
+        // A matched search keeps its sequence words.
+        #expect(Instant.parseIntents("search okay tomorrow")
+            .first?.label == "okay tomorrow")
+        #expect(Instant.isStop("okay ruk jao"))
+        // Wake: bravo/shabash are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "bravo skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "shabash skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide bravo is on") == nil)
+        // Schedules sequence wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal okay subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "first kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever okay") == nil)
+    }
 }
