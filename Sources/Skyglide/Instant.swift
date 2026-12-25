@@ -769,6 +769,19 @@ enum Instant {
         "mui": "https://mui.com",
         "bootstrap": "https://getbootstrap.com",
         "productboard": "https://www.productboard.com",
+        // Lightstep/Dynatrace/Jaeger/Zipkin/OTel, plainly.
+        "lightstep": "https://lightstep.com",
+        "dynatrace": "https://www.dynatrace.com",
+        "jaeger": "https://www.jaegertracing.io",
+        "zipkin": "https://zipkin.io",
+        "opentelemetry": "https://opentelemetry.io",
+        "chronosphere": "https://chronosphere.io",
+        "coralogix": "https://coralogix.com",
+        "signoz": "https://signoz.io",
+        "axiom": "https://axiom.co",
+        "pingdom": "https://www.pingdom.com",
+        "groundcover": "https://www.groundcover.com",
+        "uptrace": "https://uptrace.dev",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -1008,6 +1021,9 @@ enum Instant {
         "ant design": "https://ant.design",
         "material ui": "https://mui.com",
         "product board": "https://www.productboard.com",
+        "open telemetry": "https://opentelemetry.io",
+        "jaeger tracing": "https://www.jaegertracing.io",
+        "sig noz": "https://signoz.io",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2879,11 +2895,14 @@ enum Instant {
         // kholo", "is it possible to open youtube", "simply
         // scroll down", "you should open youtube", "i am
         // asking you to open youtube", "meri request hai
-        // youtube kholo", "make sure to scroll down"):
+        // youtube kholo", "make sure to scroll down",
+        // "immediately open youtube", "fatafat youtube
+        // kholo", "just a moment open youtube", "scroll
+        // down for a bit"):
         // politeness/sequence/affirmation/aside/
         // reassurance/gratitude/apology/attention/praise/
         // benefactive/possibility/task/directive/modal/
-        // request,
+        // request/urgency/pause,
         // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
@@ -2891,7 +2910,31 @@ enum Instant {
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["it", "would", "be", "great", "if", "you", "could"],
+            let phrases = [["as", "soon", "as", "possible"],
+                           ["give", "me", "a", "moment"],
+                           ["give", "me", "a", "second"],
+                           ["give", "me", "a", "minute"],
+                           ["just", "a", "moment"],
+                           ["just", "a", "second"],
+                           ["just", "a", "minute"],
+                           ["wait", "a", "moment"],
+                           ["wait", "a", "second"],
+                           ["wait", "a", "minute"],
+                           ["abhi", "ke", "abhi"],
+                           ["without", "delay"],
+                           ["straight", "away"],
+                           ["hurry", "up"],
+                           ["at", "once"],
+                           ["jaldi", "se"], ["jhat", "se"],
+                           ["isi", "waqt"], ["isi", "time"],
+                           ["ek", "pal"], ["do", "pal"],
+                           ["thodi", "der"], ["kuch", "der"],
+                           ["for", "a", "while"],
+                           ["for", "a", "bit"],
+                           ["for", "a", "second"],
+                           ["for", "a", "minute"],
+                           ["for", "a", "moment"],
+                           ["it", "would", "be", "great", "if", "you", "could"],
                            ["it", "would", "be", "nice", "if", "you", "could"],
                            ["it", "would", "be", "good", "if", "you", "could"],
                            ["it", "would", "be", "helpful", "if", "you", "could"],
@@ -3101,7 +3144,9 @@ enum Instant {
                        "shabash", "wah", "badhiya", "simply",
                        "merely", "sirf", "keval", "only",
                        "tumhe", "tumko", "aapko", "apko",
-                       "guzaarish", "arz"]
+                       "guzaarish", "arz", "immediately",
+                       "instantly", "swiftly", "promptly",
+                       "fatafat", "jhatpat", "jaldi"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

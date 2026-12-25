@@ -6167,4 +6167,91 @@ import Testing
             "meri request hai kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever guzaarish") == nil)
     }
+    @Test func cont84ImmediatelyFatafatLightstep() throws {
+        // Urgency/pause framing, miss only.
+        #expect(Instant.deduped("immediately open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("immediately open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open youtube immediately")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("straight away scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("hurry up open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "as soon as possible open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("without delay scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("at once open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("fatafat youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("jaldi se youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("abhi ke abhi youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("isi waqt scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("just a moment open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("wait a second open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "give me a minute open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("ek pal youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down for a bit")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("scroll down thodi der")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("open lightstep")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open dynatrace")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open jaeger")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open zipkin")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open open telemetry")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open chronosphere")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open coralogix")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open sig noz")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open axiom")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open pingdom")
+            .first?.tool == "browser_open")
+        // Instantly the site still opens as itself.
+        #expect(Instant.parseIntents("open instantly")
+            .first?.args["url"] == "https://instantly.ai")
+        // A matched search keeps its immediately words.
+        #expect(Instant.parseIntents(
+            "search immediately tomorrow")
+            .first?.label == "immediately tomorrow")
+        #expect(Instant.isStop("immediately ruk jao"))
+        // Wake: immediately/fatafat/jaldi are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "immediately skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "fatafat skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "jaldi skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide immediately is on") == nil)
+        // Schedules urgency wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal immediately subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "fatafat kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever immediately") == nil)
+    }
 }
