@@ -193,7 +193,10 @@ final class WakeListener {
         "buaajiiiii", "khalaajiiiii", "mausijiiiii", "phuphijiiiii",
         "jeejajiiiii", "bahanjiiii", "bahenjiiii", "bhaiyajiiii",
         "didijiiii", "jijajiiii", "saalajiiii", "saalijiiii",
-        "bhabhijiiii", "daadijiiiii", "taayajiiiii", "khaalujiiii", "maamaajiiii", "chaachaajiiii"]
+        "bhabhijiiii", "daadijiiiii", "taayajiiiii", "khaalujiiii", "maamaajiiii", "chaachaajiiii",
+        // "thanks/great/wow/sup skyglide" is a call too.
+        "thanks", "thank", "great", "perfect", "awesome",
+        "wow", "sup"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",

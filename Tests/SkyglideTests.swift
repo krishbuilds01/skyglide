@@ -5659,4 +5659,47 @@ import Testing
             "kal subah you know what parso shaam 6 baje") != nil)
         #expect(Schedules.parse("whenever you know what") == nil)
     }
+
+    @Test func cont75KindlyWillYouHashicorp() throws {
+        // Request wrapping around the command, miss only.
+        #expect(Instant.deduped("kindly open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("kindly open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("will you open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("would you scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "i want you to open hashicorp")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents(
+            "i would like to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("mujhe youtube kholna hai")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("youtube kripya kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open glass door")
+            .first?.tool == "browser_open")
+        // A matched search keeps its request words.
+        #expect(Instant.parseIntents("search will you hear me")
+            .first?.label == "will you hear me")
+        #expect(Instant.isStop("kindly ruk jao"))
+        // Wake: thanks/great/wow/sup are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "thanks skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "great skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide thanks is on") == nil)
+        // Schedules request wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal kindly subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "mujhe kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever kindly") == nil)
+    }
 }

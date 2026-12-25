@@ -703,6 +703,14 @@ enum Instant {
         "webengage": "https://webengage.com",
         "appsflyer": "https://www.appsflyer.com",
         "sonarqube": "https://www.sonarsource.com/products/sonarqube",
+        // HashiCorp/Sourcegraph/Glassdoor, said plainly.
+        "hashicorp": "https://www.hashicorp.com",
+        "sourcegraph": "https://sourcegraph.com",
+        "indiehackers": "https://www.indiehackers.com",
+        "ycombinator": "https://www.ycombinator.com",
+        "angellist": "https://www.angellist.com",
+        "glassdoor": "https://www.glassdoor.com",
+        "indeed": "https://www.indeed.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -904,6 +912,12 @@ enum Instant {
         "apps flyer": "https://www.appsflyer.com",
         "sonar qube": "https://www.sonarsource.com/products/sonarqube",
         "ever note": "https://evernote.com",
+        "hashi corp": "https://www.hashicorp.com",
+        "source graph": "https://sourcegraph.com",
+        "indie hackers": "https://www.indiehackers.com",
+        "y combinator": "https://www.ycombinator.com",
+        "angel list": "https://www.angellist.com",
+        "glass door": "https://www.glassdoor.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2754,6 +2768,41 @@ enum Instant {
             if deurgent.count < words.count, !deurgent.isEmpty {
                 restarted.append(deurgent.joined(separator: " "))
             }
+        }
+        // Request wrapping around the command ("kindly open
+        // youtube", "will you open youtube", "i want you to
+        // open youtube", "mujhe youtube kholna hai", "youtube
+        // kripya kholo"): politeness, not the target. Longest
+        // phrase first, so "i want you to" drops whole. On a
+        // miss only; a matched search ("search will you") is
+        // kept.
+        var derequested: [String] = []
+        var requestIndex = 0
+        while requestIndex < words.count {
+            let phrases = [["i", "would", "like", "you", "to"],
+                           ["i", "want", "you", "to"],
+                           ["i", "need", "you", "to"],
+                           ["i", "would", "like", "to"],
+                           ["meherbani", "karke"],
+                           ["will", "you"], ["would", "you"],
+                           ["can", "you"], ["could", "you"],
+                           ["i", "want", "to"], ["i", "need", "to"]]
+            if let phrase = phrases.first(where: {
+                   requestIndex + $0.count <= words.count
+                       && Array(words[requestIndex..<(requestIndex + $0.count)]) == $0
+               }) {
+                requestIndex += phrase.count
+            } else if ["kindly", "kripya", "mujhe", "mujhko",
+                       "humein", "hume"]
+                .contains(words[requestIndex]) {
+                requestIndex += 1
+            } else {
+                derequested.append(words[requestIndex])
+                requestIndex += 1
+            }
+        }
+        if derequested.count < words.count, !derequested.isEmpty {
+            restarted.append(derequested.joined(separator: " "))
         }
         for marker in [["you", "know", "what"],
                        ["tell", "you", "what"],
