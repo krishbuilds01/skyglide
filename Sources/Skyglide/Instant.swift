@@ -746,6 +746,20 @@ enum Instant {
         "freepik": "https://www.freepik.com",
         "magnific": "https://magnific.ai",
         "topaz": "https://www.topazlabs.com",
+        // Streamlit/Gradio/Cohere/CapCut/Loom, said plainly.
+        "streamlit": "https://streamlit.io",
+        "gradio": "https://www.gradio.app",
+        "cohere": "https://cohere.com",
+        "capcut": "https://www.capcut.com",
+        "loom": "https://www.loom.com",
+        "ai21": "https://www.ai21.com",
+        "stability": "https://stability.ai",
+        "penpot": "https://penpot.app",
+        "whimsical": "https://whimsical.com",
+        "lucidchart": "https://www.lucidchart.com",
+        "drawio": "https://app.diagrams.net",
+        "hygraph": "https://hygraph.com",
+        "storyblok": "https://www.storyblok.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -974,6 +988,11 @@ enum Instant {
         "invoke ai": "https://invoke.ai",
         "topaz labs": "https://www.topazlabs.com",
         "free pik": "https://www.freepik.com",
+        "stability ai": "https://stability.ai",
+        "cap cut": "https://www.capcut.com",
+        "draw io": "https://app.diagrams.net",
+        "lucid chart": "https://www.lucidchart.com",
+        "ai21 labs": "https://www.ai21.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2841,8 +2860,11 @@ enum Instant {
         // "shukriya youtube kholo", "maaf karo scroll
         // down", "listen open youtube", "suno youtube
         // kholo", "cool open youtube", "well done scroll
-        // down"): politeness/sequence/affirmation/aside/
-        // reassurance/gratitude/apology/attention/praise,
+        // down", "open youtube for me", "mere liye youtube
+        // kholo", "is it possible to open youtube", "simply
+        // scroll down"): politeness/sequence/affirmation/
+        // aside/reassurance/gratitude/apology/attention/
+        // praise/benefactive/possibility/task,
         // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
@@ -2850,7 +2872,32 @@ enum Instant {
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["listen", "to", "me"],
+            let phrases = [["would", "you", "be", "so", "kind", "as", "to"],
+                           ["would", "it", "be", "possible", "to"],
+                           ["be", "so", "kind", "as", "to"],
+                           ["i", "was", "hoping", "you", "could"],
+                           ["i", "was", "hoping", "you", "would"],
+                           ["i", "was", "hoping", "you", "can"],
+                           ["is", "it", "possible", "to"],
+                           ["i", "need", "your", "help", "to"],
+                           ["need", "your", "help", "to"],
+                           ["would", "you", "be", "so", "kind"],
+                           ["would", "it", "be", "possible"],
+                           ["i", "hope", "you", "can"],
+                           ["i", "hope", "you", "could"],
+                           ["i", "hope", "you", "will"],
+                           ["your", "job", "is", "to"],
+                           ["your", "task", "is", "to"],
+                           ["the", "task", "is", "to"],
+                           ["is", "it", "possible"],
+                           ["do", "you", "mind", "if", "you"],
+                           ["as", "a", "favour"],
+                           ["as", "a", "favor"],
+                           ["do", "you", "mind"],
+                           ["mere", "liye"], ["hamare", "liye"],
+                           ["humare", "liye"], ["aapke", "liye"],
+                           ["for", "me"], ["for", "us"],
+                           ["listen", "to", "me"],
                            ["excuse", "me"], ["look", "here"],
                            ["hey", "listen"],
                            ["arey", "suno"], ["arre", "suno"],
@@ -2991,7 +3038,8 @@ enum Instant {
                        "fantastic", "excellent",
                        "wonderful", "lovely", "superb",
                        "awesome", "great", "perfect",
-                       "shabash", "wah", "badhiya"]
+                       "shabash", "wah", "badhiya", "simply",
+                       "merely", "sirf", "keval", "only"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

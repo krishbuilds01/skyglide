@@ -6022,4 +6022,65 @@ import Testing
             "cool kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever cool") == nil)
     }
+
+    @Test func cont82ForMeMereLiyeSimplyStreamlit() throws {
+        // Benefactive/possibility/task wrapping, miss only.
+        #expect(Instant.deduped("open youtube for me")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("open youtube for me")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("mere liye youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("youtube kholo mere liye")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "is it possible to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "i was hoping you could scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "i need your help to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "your task is to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "as a favour open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("simply scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("sirf youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open streamlit")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open gradio")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open cap cut")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open loom")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open stability ai")
+            .first?.tool == "browser_open")
+        // A matched search keeps its for-me words.
+        #expect(Instant.parseIntents(
+            "search simply tomorrow")
+            .first?.label == "simply tomorrow")
+        #expect(Instant.isStop("simply ruk jao"))
+        // Wake: simply/sirf are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "simply skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "sirf skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide simply is on") == nil)
+        // Schedules benefactive wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal for me subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "simply kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever simply") == nil)
+    }
 }
