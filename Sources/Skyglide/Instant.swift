@@ -760,6 +760,15 @@ enum Instant {
         "drawio": "https://app.diagrams.net",
         "hygraph": "https://hygraph.com",
         "storyblok": "https://www.storyblok.com",
+        // FlutterFlow/FigJam/Mantine/Chakra/MUI, said plainly.
+        "flutterflow": "https://flutterflow.io",
+        "figjam": "https://www.figma.com/figjam",
+        "mantine": "https://mantine.dev",
+        "chakra": "https://chakra-ui.com",
+        "antd": "https://ant.design",
+        "mui": "https://mui.com",
+        "bootstrap": "https://getbootstrap.com",
+        "productboard": "https://www.productboard.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -993,6 +1002,12 @@ enum Instant {
         "draw io": "https://app.diagrams.net",
         "lucid chart": "https://www.lucidchart.com",
         "ai21 labs": "https://www.ai21.com",
+        "flutter flow": "https://flutterflow.io",
+        "fig jam": "https://www.figma.com/figjam",
+        "chakra ui": "https://chakra-ui.com",
+        "ant design": "https://ant.design",
+        "material ui": "https://mui.com",
+        "product board": "https://www.productboard.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2862,9 +2877,13 @@ enum Instant {
         // kholo", "cool open youtube", "well done scroll
         // down", "open youtube for me", "mere liye youtube
         // kholo", "is it possible to open youtube", "simply
-        // scroll down"): politeness/sequence/affirmation/
-        // aside/reassurance/gratitude/apology/attention/
-        // praise/benefactive/possibility/task,
+        // scroll down", "you should open youtube", "i am
+        // asking you to open youtube", "meri request hai
+        // youtube kholo", "make sure to scroll down"):
+        // politeness/sequence/affirmation/aside/
+        // reassurance/gratitude/apology/attention/praise/
+        // benefactive/possibility/task/directive/modal/
+        // request,
         // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
@@ -2872,7 +2891,48 @@ enum Instant {
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["would", "you", "be", "so", "kind", "as", "to"],
+            let phrases = [["it", "would", "be", "great", "if", "you", "could"],
+                           ["it", "would", "be", "nice", "if", "you", "could"],
+                           ["it", "would", "be", "good", "if", "you", "could"],
+                           ["it", "would", "be", "helpful", "if", "you", "could"],
+                           ["i", "would", "love", "it", "if", "you", "could"],
+                           ["i'd", "love", "it", "if", "you", "could"],
+                           ["it", "would", "help", "if", "you", "could"],
+                           ["my", "humble", "request", "is", "to"],
+                           ["i", "am", "asking", "you", "to"],
+                           ["i", "am", "telling", "you", "to"],
+                           ["i", "am", "requesting", "you", "to"],
+                           ["i'm", "asking", "you", "to"],
+                           ["i'm", "telling", "you", "to"],
+                           ["may", "i", "ask", "you", "to"],
+                           ["i", "request", "you", "to"],
+                           ["i", "beg", "you", "to"],
+                           ["i", "urge", "you", "to"],
+                           ["i", "order", "you", "to"],
+                           ["i", "command", "you", "to"],
+                           ["i", "ask", "you", "to"],
+                           ["my", "request", "is", "to"],
+                           ["meri", "guzaarish", "hai"],
+                           ["meri", "request", "hai"],
+                           ["ek", "request", "hai"],
+                           ["make", "sure", "to"],
+                           ["be", "sure", "to"],
+                           ["make", "sure", "you"],
+                           ["be", "sure", "you"],
+                           ["you", "ought", "to"],
+                           ["you", "need", "to"],
+                           ["you", "have", "to"],
+                           ["you", "got", "to"],
+                           ["you've", "got", "to"],
+                           ["my", "request", "is"],
+                           ["humble", "request"],
+                           ["guzaarish", "hai"],
+                           ["request", "hai"],
+                           ["you", "should"], ["you", "must"],
+                           ["you", "better"],
+                           ["you'd", "better"],
+                           ["you", "shall"], ["you", "will"],
+                           ["would", "you", "be", "so", "kind", "as", "to"],
                            ["would", "it", "be", "possible", "to"],
                            ["be", "so", "kind", "as", "to"],
                            ["i", "was", "hoping", "you", "could"],
@@ -3039,7 +3099,9 @@ enum Instant {
                        "wonderful", "lovely", "superb",
                        "awesome", "great", "perfect",
                        "shabash", "wah", "badhiya", "simply",
-                       "merely", "sirf", "keval", "only"]
+                       "merely", "sirf", "keval", "only",
+                       "tumhe", "tumko", "aapko", "apko",
+                       "guzaarish", "arz"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

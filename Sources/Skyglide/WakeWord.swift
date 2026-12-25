@@ -221,7 +221,9 @@ final class WakeListener {
         "fantastic", "excellent", "wonderful",
         "lovely", "superb",
         // "simply/sirf skyglide" is a call too.
-        "simply", "merely", "sirf", "keval"]
+        "simply", "merely", "sirf", "keval",
+        // "guzaarish/arz skyglide" is a call too.
+        "guzaarish", "arz"]
     /// Spelled another way, it has to come right after a greeting.
     private nonisolated static let soundsLike: Set<String> = ["skyglide", "skyglides", "skyglyde", "skylide", "skylight", "skyglid",
         "skyglided", "skyglied", "skyglider", "skyglidee",

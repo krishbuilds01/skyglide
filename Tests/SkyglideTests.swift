@@ -6083,4 +6083,88 @@ import Testing
             "simply kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever simply") == nil)
     }
+
+    @Test func cont83YouShouldMeriRequestFlutterflow() throws {
+        // Directive/modal/request framing, miss only.
+        #expect(Instant.deduped("you should open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("you should open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("you must scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "you need to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "you ought to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "i am asking you to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "i request you to scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "my humble request is to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "meri request hai youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "meri guzaarish hai youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "make sure to scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "it would be great if you could open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "may i ask you to open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "tumhe youtube kholna hai")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "aapko youtube kholna hai")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open flutterflow")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open flutter flow")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open figjam")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open mantine")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open chakra ui")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open ant design")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open mui")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open bootstrap")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open product board")
+            .first?.tool == "browser_open")
+        // A matched search keeps its you-should words.
+        #expect(Instant.parseIntents(
+            "search you should tomorrow")
+            .first?.label == "you should tomorrow")
+        #expect(Instant.isStop("you should ruk jao"))
+        // Wake: guzaarish/arz are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "guzaarish skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "arz skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide guzaarish is on") == nil)
+        // Schedules directive wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal you should subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "meri request hai kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever guzaarish") == nil)
+    }
 }
