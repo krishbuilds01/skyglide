@@ -721,6 +721,14 @@ enum Instant {
         "windsurf": "https://windsurf.com",
         "anyscale": "https://www.anyscale.com",
         "codespaces": "https://github.com/codespaces",
+        // Observable/Dify/Flowise/Langflow/Pipedream/tldraw.
+        "observable": "https://observablehq.com",
+        "dify": "https://dify.ai",
+        "flowise": "https://flowiseai.com",
+        "langflow": "https://www.langflow.org",
+        "pipedream": "https://pipedream.com",
+        "tldraw": "https://www.tldraw.com",
+        "librechat": "https://www.librechat.ai",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -934,6 +942,10 @@ enum Instant {
         "make dot com": "https://www.make.com",
         "github codespaces": "https://github.com/codespaces",
         "wind surf": "https://windsurf.com",
+        "tl draw": "https://www.tldraw.com",
+        "libre chat": "https://www.librechat.ai",
+        "lang flow": "https://www.langflow.org",
+        "open webui": "https://openwebui.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2793,15 +2805,33 @@ enum Instant {
         // "maybe scroll down", "okay then open youtube",
         // "first open youtube", "after that scroll down",
         // "go ahead and open youtube", "let's open youtube",
-        // "chalo youtube kholo"): politeness/sequence, not
-        // the target.
+        // "chalo youtube kholo", "yes open youtube",
+        // "of course open youtube", "by the way scroll down",
+        // "theek hai youtube kholo"): politeness/sequence/
+        // affirmation/aside, not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
         // will you") is kept.
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["go", "ahead", "and"],
+            let phrases = [["oh", "by", "the", "way"],
+                           ["as", "i", "was", "saying"],
+                           ["speaking", "of", "which"],
+                           ["that", "being", "said"],
+                           ["having", "said", "that"],
+                           ["on", "that", "note"],
+                           ["in", "that", "case"],
+                           ["by", "the", "way"],
+                           ["of", "course"], ["why", "not"],
+                           ["sounds", "good"], ["moving", "on"],
+                           ["toh", "phir"], ["phir", "toh"],
+                           ["acha", "toh"], ["accha", "toh"],
+                           ["theek", "hai"], ["thik", "hai"],
+                           ["sahi", "hai"], ["kyun", "nahi"],
+                           ["kyu", "nahi"], ["ji", "haan"],
+                           ["haan", "ji"],
+                           ["go", "ahead", "and"],
                            ["sabse", "pehle"], ["uske", "baad"],
                            ["uske", "pehle"], ["aakhir", "mein"],
                            ["aakhir", "me"], ["shuru", "karo"],
@@ -2850,7 +2880,14 @@ enum Instant {
                        "alright", "first", "firstly", "next",
                        "then", "afterwards", "finally",
                        "lastly", "let's", "ready", "so",
-                       "chalo", "aao", "pehle"]
+                       "chalo", "aao", "pehle", "yes",
+                       "yeah", "yep", "yup", "sure",
+                       "absolutely", "definitely",
+                       "certainly", "anyway", "anyways",
+                       "btw", "incidentally", "acha",
+                       "accha", "theek", "thik", "bilkul",
+                       "zaroor", "haan", "han", "pakka",
+                       "chalega"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

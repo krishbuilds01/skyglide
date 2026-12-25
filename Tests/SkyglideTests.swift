@@ -5803,4 +5803,56 @@ import Testing
             "first kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever okay") == nil)
     }
+
+    @Test func cont78YesOfCourseByTheWayDify() throws {
+        // Affirmation/aside wrapping, miss only.
+        #expect(Instant.deduped("yes open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("yes open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "of course open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "by the way scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "speaking of which open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("anyway open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "theek hai youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "kyun nahi youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("sure open dify")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open observable")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open tldraw")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open libre chat")
+            .first?.tool == "browser_open")
+        // A matched search keeps its affirmation words.
+        #expect(Instant.parseIntents("search yes tomorrow")
+            .first?.label == "yes tomorrow")
+        #expect(Instant.isStop("yes ruk jao"))
+        // Wake: yes/bilkul are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "yes skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "bilkul skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide yes is on") == nil)
+        // Schedules affirmation wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal yes subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "theek hai kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever yes") == nil)
+    }
 }
