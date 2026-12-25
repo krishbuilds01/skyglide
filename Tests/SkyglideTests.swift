@@ -5855,4 +5855,63 @@ import Testing
             "theek hai kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever yes") == nil)
     }
+
+    @Test func cont79NoProblemGladlyHonestlyLmstudio() throws {
+        // Reassurance/adverb wrapping, miss only.
+        #expect(Instant.deduped("no problem open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("no problem open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "not a problem open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "gladly open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "honestly scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "seriously open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "koi baat nahi youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "tension mat lo youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "sahi baat youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("anytime open lmstudio")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open runpod")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open deepnote")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open vast ai")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open lambda labs")
+            .first?.tool == "browser_open")
+        // A matched search keeps its reassurance words.
+        #expect(Instant.parseIntents(
+            "search honestly tomorrow")
+            .first?.label == "honestly tomorrow")
+        #expect(Instant.isStop("no problem ruk jao"))
+        // Wake: gladly/mast are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "gladly skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "mast skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide gladly is on") == nil)
+        // Schedules reassurance wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal no problem subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "honestly kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever gladly") == nil)
+    }
 }

@@ -729,6 +729,14 @@ enum Instant {
         "pipedream": "https://pipedream.com",
         "tldraw": "https://www.tldraw.com",
         "librechat": "https://www.librechat.ai",
+        // LMStudio/RunPod/Deepnote/Paperspace/Vast/SambaNova.
+        "lmstudio": "https://lmstudio.ai",
+        "runpod": "https://www.runpod.io",
+        "deepnote": "https://deepnote.com",
+        "paperspace": "https://www.paperspace.com",
+        "vastai": "https://vast.ai",
+        "sambanova": "https://sambanova.ai",
+        "baseten": "https://www.baseten.co",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -946,6 +954,13 @@ enum Instant {
         "libre chat": "https://www.librechat.ai",
         "lang flow": "https://www.langflow.org",
         "open webui": "https://openwebui.com",
+        "vast ai": "https://vast.ai",
+        "jan ai": "https://jan.ai",
+        "lambda labs": "https://lambdalabs.com",
+        "samba nova": "https://sambanova.ai",
+        "deep note": "https://deepnote.com",
+        "paper space": "https://www.paperspace.com",
+        "run pod": "https://www.runpod.io",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2807,15 +2822,41 @@ enum Instant {
         // "go ahead and open youtube", "let's open youtube",
         // "chalo youtube kholo", "yes open youtube",
         // "of course open youtube", "by the way scroll down",
-        // "theek hai youtube kholo"): politeness/sequence/
-        // affirmation/aside, not the target.
+        // "theek hai youtube kholo", "no problem open
+        // youtube", "honestly scroll down", "koi baat nahi
+        // youtube kholo"): politeness/sequence/affirmation/
+        // aside/reassurance, not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
         // will you") is kept.
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["oh", "by", "the", "way"],
+            let phrases = [["not", "a", "problem"],
+                           ["no", "problem"], ["no", "worries"],
+                           ["no", "issue"], ["no", "trouble"],
+                           ["my", "pleasure"],
+                           ["with", "pleasure"],
+                           ["do", "not", "worry"],
+                           ["don't", "worry"],
+                           ["rest", "assured"],
+                           ["trust", "me"], ["believe", "me"],
+                           ["right", "then"], ["very", "well"],
+                           ["all", "good"], ["fine", "then"],
+                           ["good", "then"], ["great", "then"],
+                           ["perfect", "then"],
+                           ["koi", "baat", "nahi"],
+                           ["koi", "dikkat", "nahi"],
+                           ["koi", "problem", "nahi"],
+                           ["fikar", "mat", "karo"],
+                           ["chinta", "mat", "karo"],
+                           ["tension", "mat", "lo"],
+                           ["bharosa", "rakho"],
+                           ["sahi", "baat"], ["bilkul", "sahi"],
+                           ["ekdum", "sahi"], ["sahi", "kaha"],
+                           ["badhiya", "hai"], ["mast", "hai"],
+                           ["kamaal", "hai"],
+                           ["oh", "by", "the", "way"],
                            ["as", "i", "was", "saying"],
                            ["speaking", "of", "which"],
                            ["that", "being", "said"],
@@ -2887,7 +2928,13 @@ enum Instant {
                        "btw", "incidentally", "acha",
                        "accha", "theek", "thik", "bilkul",
                        "zaroor", "haan", "han", "pakka",
-                       "chalega"]
+                       "chalega", "gladly", "happily",
+                       "anytime", "honestly", "frankly",
+                       "seriously", "literally", "obviously",
+                       "clearly", "naturally", "surely",
+                       "exactly", "precisely", "correct",
+                       "ofcourse", "mast", "shandaar",
+                       "kamaal", "sahi"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {
