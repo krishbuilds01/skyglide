@@ -782,6 +782,21 @@ enum Instant {
         "pingdom": "https://www.pingdom.com",
         "groundcover": "https://www.groundcover.com",
         "uptrace": "https://uptrace.dev",
+        // Incident/FireHydrant/Netdata/Zabbix, plainly.
+        "incidentio": "https://incident.io",
+        "firehydrant": "https://firehydrant.com",
+        "rootly": "https://rootly.com",
+        "squadcast": "https://www.squadcast.com",
+        "blameless": "https://www.blameless.com",
+        "netdata": "https://www.netdata.cloud",
+        "zabbix": "https://www.zabbix.com",
+        "nagios": "https://www.nagios.org",
+        "victoriametrics": "https://victoriametrics.com",
+        "checkmk": "https://checkmk.com",
+        "sensu": "https://sensu.io",
+        "icinga": "https://icinga.com",
+        "solarwinds": "https://www.solarwinds.com",
+        "prtg": "https://www.paessler.com/prtg",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -1024,6 +1039,12 @@ enum Instant {
         "open telemetry": "https://opentelemetry.io",
         "jaeger tracing": "https://www.jaegertracing.io",
         "sig noz": "https://signoz.io",
+        "incident io": "https://incident.io",
+        "fire hydrant": "https://firehydrant.com",
+        "squad cast": "https://www.squadcast.com",
+        "victoria metrics": "https://victoriametrics.com",
+        "check mk": "https://checkmk.com",
+        "solar winds": "https://www.solarwinds.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2898,11 +2919,13 @@ enum Instant {
         // youtube kholo", "make sure to scroll down",
         // "immediately open youtube", "fatafat youtube
         // kholo", "just a moment open youtube", "scroll
-        // down for a bit"):
+        // down for a bit", "carefully open youtube",
+        // "aaram se youtube kholo", "take your time
+        // scroll down", "no rush open youtube"):
         // politeness/sequence/affirmation/aside/
         // reassurance/gratitude/apology/attention/praise/
         // benefactive/possibility/task/directive/modal/
-        // request/urgency/pause,
+        // request/urgency/pause/manner/no-rush,
         // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
@@ -2910,7 +2933,23 @@ enum Instant {
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["as", "soon", "as", "possible"],
+            let phrases = [["when", "you", "are", "ready"],
+                           ["take", "your", "time"],
+                           ["when", "you're", "ready"],
+                           ["at", "your", "leisure"],
+                           ["do", "not", "rush"],
+                           ["don't", "rush"], ["no", "rush"],
+                           ["no", "hurry"], ["when", "ready"],
+                           ["aaram", "se"], ["aram", "se"],
+                           ["dheere", "se"], ["dhire", "se"],
+                           ["dhyaan", "se"], ["dhyan", "se"],
+                           ["sambhal", "ke"], ["sambhal", "kar"],
+                           ["shanti", "se"], ["chup", "chaap"],
+                           ["aahista", "se"], ["halke", "se"],
+                           ["pyaar", "se"], ["dekh", "ke"],
+                           ["samajh", "ke"], ["soch", "ke"],
+                           ["bina", "jaldi"], ["zor", "se"],
+                           ["as", "soon", "as", "possible"],
                            ["give", "me", "a", "moment"],
                            ["give", "me", "a", "second"],
                            ["give", "me", "a", "minute"],
@@ -3146,7 +3185,12 @@ enum Instant {
                        "tumhe", "tumko", "aapko", "apko",
                        "guzaarish", "arz", "immediately",
                        "instantly", "swiftly", "promptly",
-                       "fatafat", "jhatpat", "jaldi"]
+                       "fatafat", "jhatpat", "jaldi",
+                       "carefully", "properly",
+                       "correctly", "safely", "gently",
+                       "slowly", "quietly", "silently",
+                       "leisurely", "patiently", "calmly",
+                       "steadily", "aahista", "chupchap"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {
