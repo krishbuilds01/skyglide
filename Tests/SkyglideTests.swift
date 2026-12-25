@@ -5969,4 +5969,57 @@ import Testing
             "shukriya kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever shukriya") == nil)
     }
+
+    @Test func cont81ListenSunoCoolFreepik() throws {
+        // Attention/praise wrapping, miss only.
+        #expect(Instant.deduped("listen open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("listen open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "excuse me open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("suno youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("dekho youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("cool open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("nice one scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("well done scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("wow open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("amazing open freepik")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open magnific")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open topaz labs")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open hedra")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open pixverse")
+            .first?.tool == "browser_open")
+        // A matched search keeps its praise words.
+        #expect(Instant.parseIntents(
+            "search cool tomorrow")
+            .first?.label == "cool tomorrow")
+        #expect(Instant.isStop("cool ruk jao"))
+        // Wake: cool/nice are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "cool skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "nice skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide cool is on") == nil)
+        // Schedules attention wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal listen subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "cool kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever cool") == nil)
+    }
 }

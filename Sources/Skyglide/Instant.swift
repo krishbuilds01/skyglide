@@ -742,6 +742,10 @@ enum Instant {
         "recraft": "https://www.recraft.ai",
         "comfyui": "https://www.comfy.org",
         "invokeai": "https://invoke.ai",
+        // Freepik/Magnific/Topaz, said plainly.
+        "freepik": "https://www.freepik.com",
+        "magnific": "https://magnific.ai",
+        "topaz": "https://www.topazlabs.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -968,6 +972,8 @@ enum Instant {
         "run pod": "https://www.runpod.io",
         "comfy ui": "https://www.comfy.org",
         "invoke ai": "https://invoke.ai",
+        "topaz labs": "https://www.topazlabs.com",
+        "free pik": "https://www.freepik.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2833,15 +2839,27 @@ enum Instant {
         // youtube", "honestly scroll down", "koi baat nahi
         // youtube kholo", "thank you open youtube",
         // "shukriya youtube kholo", "maaf karo scroll
+        // down", "listen open youtube", "suno youtube
+        // kholo", "cool open youtube", "well done scroll
         // down"): politeness/sequence/affirmation/aside/
-        // reassurance/gratitude/apology, not the target.
+        // reassurance/gratitude/apology/attention/praise,
+        // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
         // will you") is kept.
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["thank", "you", "so", "much"],
+            let phrases = [["listen", "to", "me"],
+                           ["excuse", "me"], ["look", "here"],
+                           ["hey", "listen"],
+                           ["arey", "suno"], ["arre", "suno"],
+                           ["oh", "wow"], ["oh", "nice"],
+                           ["nice", "one"], ["good", "one"],
+                           ["well", "done"], ["one", "thing"],
+                           ["small", "thing"], ["ek", "baat"],
+                           ["attention", "please"],
+                           ["thank", "you", "so", "much"],
                            ["thank", "you", "very", "much"],
                            ["thanks", "a", "lot"],
                            ["thanks", "a", "ton"],
@@ -2966,7 +2984,14 @@ enum Instant {
                        "ofcourse", "mast", "shandaar",
                        "kamaal", "sahi", "thanks",
                        "shukriya", "dhanyavaad",
-                       "dhanyawad", "meherbani"]
+                       "dhanyawad", "meherbani", "listen",
+                       "suno", "sunna", "dekho", "dekh",
+                       "look", "cool", "nice", "wow",
+                       "amazing", "brilliant",
+                       "fantastic", "excellent",
+                       "wonderful", "lovely", "superb",
+                       "awesome", "great", "perfect",
+                       "shabash", "wah", "badhiya"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {
