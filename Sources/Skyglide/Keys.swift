@@ -28,7 +28,7 @@ enum Keys {
 
     /// Other names for the same keys. Every key has one name from here on, so that "command"
     /// lets go of a held "cmd".
-    private static let aliases = [
+    private static let aliases: [String: String] = [
         "command": "cmd", "meta": "cmd", "super": "cmd", "opt": "option", "alt": "option", "control": "ctrl",
         "return": "enter", "delete": "backspace", "esc": "escape", "space": " ", "spacebar": " ",
         "arrowleft": "left", "arrowright": "right", "arrowdown": "down", "arrowup": "up",

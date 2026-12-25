@@ -2136,7 +2136,7 @@ enum Instant {
                                         " youtube par chalao", " chalao",
                                         " youtube pe lagao",
                                         " youtube par lagao", " lagao"]
-    private static let stripList = ["hey skyglide ", "skyglide ", "please ",
+    private static let stripList: [String] = ["hey skyglide ", "skyglide ", "please ",
                                     // "um/uh/hmm/matlab youtube
                                     // kholo": thinking out loud.
                                     "um ", "uh ", "erm ", "hmm ",
@@ -2783,197 +2783,9 @@ enum Instant {
     /// word that is a strict prefix of the next ("op open"),
     /// then squeeze those too. A command/search that already
     /// matched is never rewritten ("search ha ha" stays).
-    static func deduped(_ text: String, depth: Int = 0) -> [String] {
-        let words = text.split(separator: " ").map(String.init)
-        guard words.count > 1 else { return [] }
-        var collapsed: [String] = []
-        for word in words where collapsed.last != word {
-            collapsed.append(word)
-        }
-        var unstuttered: [String] = []
-        for (index, word) in collapsed.enumerated() {
-            if index + 1 < collapsed.count,
-               collapsed[index + 1].hasPrefix(word),
-               collapsed[index + 1] != word { continue }
-            unstuttered.append(word)
-        }
-        // Restarted ASR: filler between duplicates ("open um
-        // open chrome"), the whole phrase said twice ("scroll
-        // down scroll down"), or a correction ("open chrome no
-        // wait open youtube", "sorry open youtube"). Variants
-        // only; a matched command/search is never rewritten.
-        let fillers: Set<String> = ["um", "uh", "erm", "hmm",
-            "please", "matlab", "actually", "basically", "yaar",
-            "zara", "toh", "na", "ji"]
-        var restarted: [String] = []
-        for index in words.indices {
-            // w + filler(s) + w: drop the first try.
-            var next = index + 1
-            while next < words.count, fillers.contains(words[next]),
-                  next - index <= 2 { next += 1 }
-            if next > index + 1, next < words.count,
-               words[next] == words[index] {
-                restarted.append((Array(words[..<index])
-                    + Array(words[next...]))
-                    .joined(separator: " "))
-            }
-        }
-        if words.count >= 4, words.count % 2 == 0 {
-            let half = words.count / 2
-            if Array(words[..<half]) == Array(words[half...]) {
-                restarted.append(words[..<half]
-                    .joined(separator: " "))
-            }
-        }
-        // Cut-off restart: the first try trails off mid-word
-        // and the whole phrase starts again ("open chr open
-        // chrome", "scroll dow scroll down", "youtube khol
-        // youtube kholo"). Every first-try word must be a
-        // prefix of the matching restart word, one strict.
-        if words.count >= 4 {
-            for split in 2..<words.count
-            where split <= words.count - split + 2 {
-                let first = Array(words[..<split])
-                let again = Array(words[split...])
-                guard first[0] == again[0],
-                      zip(first, again).allSatisfy({
-                          $0.1.hasPrefix($0.0)
-                      }),
-                      zip(first, again).contains(where: {
-                          $0.0 != $0.1
-                      }) else { continue }
-                restarted.append(again.joined(separator: " "))
-            }
-        }
-        // Trailing echo: the phrase, then its own start again
-        // cut off ("open chrome open", "scroll down scroll
-        // dow", "youtube kholo youtube", "stop st"). The echo
-        // must be a word-prefix of the phrase, so a real second
-        // command ("open chrome open youtube") is untouched.
-        for split in 1..<words.count {
-            let suffix = Array(words[split...])
-            guard suffix.count <= split,
-                  !(split == 1 && suffix[0] == words[0]),
-                  zip(suffix, words).allSatisfy({
-                      $0.1.hasPrefix($0.0)
-                  }),
-                  suffix[0] == words[0] || suffix[0].count >= 2
-            else { continue }
-            restarted.append(words[..<split]
-                .joined(separator: " "))
-        }
-        // Filler inside the command ("open um youtube",
-        // "scroll uh down", "youtube hmm kholo", trailing
-        // "open youtube um"): leading filler is stripped in
-        // clean(), middle/trailing was not. Pure thinking
-        // sounds only; a matched search is never rewritten.
-        let defillered = words.filter {
-            !["um", "uh", "erm", "hmm"].contains($0)
-        }
-        if defillered.count < words.count, !defillered.isEmpty {
-            restarted.append(defillered.joined(separator: " "))
-        }
-        // Hedge words inside the command ("open like
-        // youtube", "open you know youtube", "scroll sort
-        // of down", "open basically youtube"): thinking
-        // aloud, not part of the target. On a miss only;
-        // a matched search ("search like cats") is kept.
-        var dehedged: [String] = []
-        var hedgeIndex = 0
-        while hedgeIndex < words.count {
-            if hedgeIndex + 1 < words.count,
-               [["you", "know"], ["sort", "of"],
-                ["kind", "of"], ["i", "guess"]]
-                   .contains(Array(words[hedgeIndex..<(hedgeIndex + 2)])) {
-                hedgeIndex += 2
-            } else if ["like", "well", "basically",
-                       "actually", "matlab"]
-                .contains(words[hedgeIndex]) {
-                hedgeIndex += 1
-            } else {
-                dehedged.append(words[hedgeIndex])
-                hedgeIndex += 1
-            }
-        }
-        if dehedged.count < words.count, !dehedged.isEmpty {
-            restarted.append(dehedged.joined(separator: " "))
-        }
-        // Urgency inside the command ("open now youtube",
-        // "scroll quickly down", "youtube abhi kholo",
-        // "open youtube right now", "scroll down again"):
-        // how fast, not what. Single words first, so
-        // "scroll right now" keeps its direction; the
-        // right now/away phrase variant follows for
-        // "open youtube right now". On a miss only; a
-        // matched search ("search now cats") is kept.
-        for phraseDrop in [false, true] {
-            var deurgent: [String] = []
-            var urgentIndex = 0
-            while urgentIndex < words.count {
-                if urgentIndex + 1 < words.count,
-                   (phraseDrop
-                    ? [["right", "now"], ["right", "away"],
-                       ["phir", "se"], ["ek", "baar"]]
-                    : [["phir", "se"], ["ek", "baar"]])
-                       .contains(Array(words[urgentIndex..<(urgentIndex + 2)])) {
-                    urgentIndex += 2
-                } else if ["now", "quickly", "fast", "asap",
-                           "turant", "fauran", "abhi", "jaldi",
-                           "again", "ekdum", "phir"]
-                    .contains(words[urgentIndex]) {
-                    urgentIndex += 1
-                } else {
-                    deurgent.append(words[urgentIndex])
-                    urgentIndex += 1
-                }
-            }
-            if deurgent.count < words.count, !deurgent.isEmpty {
-                restarted.append(deurgent.joined(separator: " "))
-            }
-        }
-        // Request wrapping around the command ("kindly open
-        // youtube", "will you open youtube", "i want you to
-        // open youtube", "mujhe youtube kholna hai", "youtube
-        // kripya kholo", "do me a favour and open youtube",
-        // "help me open youtube", "if possible open youtube",
-        // "maybe scroll down", "okay then open youtube",
-        // "first open youtube", "after that scroll down",
-        // "go ahead and open youtube", "let's open youtube",
-        // "chalo youtube kholo", "yes open youtube",
-        // "of course open youtube", "by the way scroll down",
-        // "theek hai youtube kholo", "no problem open
-        // youtube", "honestly scroll down", "koi baat nahi
-        // youtube kholo", "thank you open youtube",
-        // "shukriya youtube kholo", "maaf karo scroll
-        // down", "listen open youtube", "suno youtube
-        // kholo", "cool open youtube", "well done scroll
-        // down", "open youtube for me", "mere liye youtube
-        // kholo", "is it possible to open youtube", "simply
-        // scroll down", "you should open youtube", "i am
-        // asking you to open youtube", "meri request hai
-        // youtube kholo", "make sure to scroll down",
-        // "immediately open youtube", "fatafat youtube
-        // kholo", "just a moment open youtube", "scroll
-        // down for a bit", "carefully open youtube",
-        // "aaram se youtube kholo", "take your time
-        // scroll down", "no rush open youtube",
-        // "on my laptop open youtube", "mere laptop pe
-        // youtube kholo", "yahi pe scroll karo",
-        // "agar ho sake youtube kholo", "when you get a
-        // chance open youtube", "filhaal scroll karo"):
-        // politeness/sequence/affirmation/aside/
-        // reassurance/gratitude/apology/attention/praise/
-        // benefactive/possibility/task/directive/modal/
-        // request/urgency/pause/manner/no-rush/device/place/
-        // conditional/chance/meantime,
-        // not the target.
-        // Longest phrase first, so "i want you to" drops
-        // whole. On a miss only; a matched search ("search
-        // will you") is kept.
-        var derequested: [String] = []
-        var requestIndex = 0
-        while requestIndex < words.count {
-            let phrases = [
+    // Built once, typed: as untyped in-loop literals these were
+    // rebuilt per word and made release type-checking crawl.
+    private static let requestPhrases: [[String]] = [
                            ["when", "you", "get", "a", "chance"],
                            ["when", "you", "get", "time"],
                            ["when", "you", "have", "time"],
@@ -3260,12 +3072,7 @@ enum Instant {
                            ["will", "you"], ["would", "you"],
                            ["can", "you"], ["could", "you"],
                            ["i", "want", "to"], ["i", "need", "to"]]
-            if let phrase = phrases.first(where: {
-                   requestIndex + $0.count <= words.count
-                       && Array(words[requestIndex..<(requestIndex + $0.count)]) == $0
-               }) {
-                requestIndex += phrase.count
-            } else if ["kindly", "kripya", "mujhe", "mujhko",
+    private static let requestSingles: Set<String> = ["kindly", "kripya", "mujhe", "mujhko",
                        "humein", "hume", "maybe", "perhaps",
                        "hopefully", "shayad", "okay", "ok",
                        "alright", "first", "firstly", "next",
@@ -3308,17 +3115,7 @@ enum Instant {
                        "wahin", "idhar", "meantime",
                        "meanwhile", "sometime", "filhaal",
                        "filhal"]
-                .contains(words[requestIndex]) {
-                requestIndex += 1
-            } else {
-                derequested.append(words[requestIndex])
-                requestIndex += 1
-            }
-        }
-        if derequested.count < words.count, !derequested.isEmpty {
-            restarted.append(derequested.joined(separator: " "))
-        }
-        for marker in [["you", "know", "what"],
+    private static let correctionMarkers: [[String]] = [["you", "know", "what"],
                        ["tell", "you", "what"],
                        ["on", "second", "thought"],
                        ["second", "thought"],
@@ -3347,7 +3144,214 @@ enum Instant {
                        ["mera", "matlab"], ["matlab"],
                        ["actually"], ["wait"], ["hold", "on"],
                        ["ek", "minute"], ["one", "sec"],
-                       ["one", "second"], ["ek", "second"]] {
+                       ["one", "second"], ["ek", "second"]]
+
+    static func deduped(_ text: String, depth: Int = 0) -> [String] {
+        let words = text.split(separator: " ").map(String.init)
+        guard words.count > 1 else { return [] }
+        var collapsed: [String] = []
+        for word in words where collapsed.last != word {
+            collapsed.append(word)
+        }
+        var unstuttered: [String] = []
+        for (index, word) in collapsed.enumerated() {
+            if index + 1 < collapsed.count,
+               collapsed[index + 1].hasPrefix(word),
+               collapsed[index + 1] != word { continue }
+            unstuttered.append(word)
+        }
+        // Restarted ASR: filler between duplicates ("open um
+        // open chrome"), the whole phrase said twice ("scroll
+        // down scroll down"), or a correction ("open chrome no
+        // wait open youtube", "sorry open youtube"). Variants
+        // only; a matched command/search is never rewritten.
+        let fillers: Set<String> = ["um", "uh", "erm", "hmm",
+            "please", "matlab", "actually", "basically", "yaar",
+            "zara", "toh", "na", "ji"]
+        var restarted: [String] = []
+        for index in words.indices {
+            // w + filler(s) + w: drop the first try.
+            var next = index + 1
+            while next < words.count, fillers.contains(words[next]),
+                  next - index <= 2 { next += 1 }
+            if next > index + 1, next < words.count,
+               words[next] == words[index] {
+                restarted.append((Array(words[..<index])
+                    + Array(words[next...]))
+                    .joined(separator: " "))
+            }
+        }
+        if words.count >= 4, words.count % 2 == 0 {
+            let half = words.count / 2
+            if Array(words[..<half]) == Array(words[half...]) {
+                restarted.append(words[..<half]
+                    .joined(separator: " "))
+            }
+        }
+        // Cut-off restart: the first try trails off mid-word
+        // and the whole phrase starts again ("open chr open
+        // chrome", "scroll dow scroll down", "youtube khol
+        // youtube kholo"). Every first-try word must be a
+        // prefix of the matching restart word, one strict.
+        if words.count >= 4 {
+            for split in 2..<words.count
+            where split <= words.count - split + 2 {
+                let first = Array(words[..<split])
+                let again = Array(words[split...])
+                guard first[0] == again[0],
+                      zip(first, again).allSatisfy({
+                          $0.1.hasPrefix($0.0)
+                      }),
+                      zip(first, again).contains(where: {
+                          $0.0 != $0.1
+                      }) else { continue }
+                restarted.append(again.joined(separator: " "))
+            }
+        }
+        // Trailing echo: the phrase, then its own start again
+        // cut off ("open chrome open", "scroll down scroll
+        // dow", "youtube kholo youtube", "stop st"). The echo
+        // must be a word-prefix of the phrase, so a real second
+        // command ("open chrome open youtube") is untouched.
+        for split in 1..<words.count {
+            let suffix = Array(words[split...])
+            guard suffix.count <= split,
+                  !(split == 1 && suffix[0] == words[0]),
+                  zip(suffix, words).allSatisfy({
+                      $0.1.hasPrefix($0.0)
+                  }),
+                  suffix[0] == words[0] || suffix[0].count >= 2
+            else { continue }
+            restarted.append(words[..<split]
+                .joined(separator: " "))
+        }
+        // Filler inside the command ("open um youtube",
+        // "scroll uh down", "youtube hmm kholo", trailing
+        // "open youtube um"): leading filler is stripped in
+        // clean(), middle/trailing was not. Pure thinking
+        // sounds only; a matched search is never rewritten.
+        let defillered = words.filter {
+            !["um", "uh", "erm", "hmm"].contains($0)
+        }
+        if defillered.count < words.count, !defillered.isEmpty {
+            restarted.append(defillered.joined(separator: " "))
+        }
+        // Hedge words inside the command ("open like
+        // youtube", "open you know youtube", "scroll sort
+        // of down", "open basically youtube"): thinking
+        // aloud, not part of the target. On a miss only;
+        // a matched search ("search like cats") is kept.
+        var dehedged: [String] = []
+        var hedgeIndex = 0
+        while hedgeIndex < words.count {
+            if hedgeIndex + 1 < words.count,
+               [["you", "know"], ["sort", "of"],
+                ["kind", "of"], ["i", "guess"]]
+                   .contains(Array(words[hedgeIndex..<(hedgeIndex + 2)])) {
+                hedgeIndex += 2
+            } else if ["like", "well", "basically",
+                       "actually", "matlab"]
+                .contains(words[hedgeIndex]) {
+                hedgeIndex += 1
+            } else {
+                dehedged.append(words[hedgeIndex])
+                hedgeIndex += 1
+            }
+        }
+        if dehedged.count < words.count, !dehedged.isEmpty {
+            restarted.append(dehedged.joined(separator: " "))
+        }
+        // Urgency inside the command ("open now youtube",
+        // "scroll quickly down", "youtube abhi kholo",
+        // "open youtube right now", "scroll down again"):
+        // how fast, not what. Single words first, so
+        // "scroll right now" keeps its direction; the
+        // right now/away phrase variant follows for
+        // "open youtube right now". On a miss only; a
+        // matched search ("search now cats") is kept.
+        for phraseDrop in [false, true] {
+            var deurgent: [String] = []
+            var urgentIndex = 0
+            while urgentIndex < words.count {
+                if urgentIndex + 1 < words.count,
+                   (phraseDrop
+                    ? [["right", "now"], ["right", "away"],
+                       ["phir", "se"], ["ek", "baar"]]
+                    : [["phir", "se"], ["ek", "baar"]])
+                       .contains(Array(words[urgentIndex..<(urgentIndex + 2)])) {
+                    urgentIndex += 2
+                } else if ["now", "quickly", "fast", "asap",
+                           "turant", "fauran", "abhi", "jaldi",
+                           "again", "ekdum", "phir"]
+                    .contains(words[urgentIndex]) {
+                    urgentIndex += 1
+                } else {
+                    deurgent.append(words[urgentIndex])
+                    urgentIndex += 1
+                }
+            }
+            if deurgent.count < words.count, !deurgent.isEmpty {
+                restarted.append(deurgent.joined(separator: " "))
+            }
+        }
+        // Request wrapping around the command ("kindly open
+        // youtube", "will you open youtube", "i want you to
+        // open youtube", "mujhe youtube kholna hai", "youtube
+        // kripya kholo", "do me a favour and open youtube",
+        // "help me open youtube", "if possible open youtube",
+        // "maybe scroll down", "okay then open youtube",
+        // "first open youtube", "after that scroll down",
+        // "go ahead and open youtube", "let's open youtube",
+        // "chalo youtube kholo", "yes open youtube",
+        // "of course open youtube", "by the way scroll down",
+        // "theek hai youtube kholo", "no problem open
+        // youtube", "honestly scroll down", "koi baat nahi
+        // youtube kholo", "thank you open youtube",
+        // "shukriya youtube kholo", "maaf karo scroll
+        // down", "listen open youtube", "suno youtube
+        // kholo", "cool open youtube", "well done scroll
+        // down", "open youtube for me", "mere liye youtube
+        // kholo", "is it possible to open youtube", "simply
+        // scroll down", "you should open youtube", "i am
+        // asking you to open youtube", "meri request hai
+        // youtube kholo", "make sure to scroll down",
+        // "immediately open youtube", "fatafat youtube
+        // kholo", "just a moment open youtube", "scroll
+        // down for a bit", "carefully open youtube",
+        // "aaram se youtube kholo", "take your time
+        // scroll down", "no rush open youtube",
+        // "on my laptop open youtube", "mere laptop pe
+        // youtube kholo", "yahi pe scroll karo",
+        // "agar ho sake youtube kholo", "when you get a
+        // chance open youtube", "filhaal scroll karo"):
+        // politeness/sequence/affirmation/aside/
+        // reassurance/gratitude/apology/attention/praise/
+        // benefactive/possibility/task/directive/modal/
+        // request/urgency/pause/manner/no-rush/device/place/
+        // conditional/chance/meantime,
+        // not the target.
+        // Longest phrase first, so "i want you to" drops
+        // whole. On a miss only; a matched search ("search
+        // will you") is kept.
+        var derequested: [String] = []
+        var requestIndex = 0
+        while requestIndex < words.count {
+            if let phrase = Self.requestPhrases.first(where: {
+                   requestIndex + $0.count <= words.count
+                       && Array(words[requestIndex..<(requestIndex + $0.count)]) == $0
+               }) {
+                requestIndex += phrase.count
+            } else if Self.requestSingles.contains(words[requestIndex]) {
+                requestIndex += 1
+            } else {
+                derequested.append(words[requestIndex])
+                requestIndex += 1
+            }
+        }
+        if derequested.count < words.count, !derequested.isEmpty {
+            restarted.append(derequested.joined(separator: " "))
+        }
+        for marker in Self.correctionMarkers {
             for index in words.indices
             where index + marker.count < words.count
                 && Array(words[index..<(index + marker.count)])
@@ -3414,7 +3418,7 @@ enum Instant {
     /// "scroll down please" / "open youtube for me": politeness at
     /// the end is not part of the command or the target. One suffix
     /// check per form, only when the segment can end with one.
-    private static let tailForms = [" please", " pleasee", " pls",
+    private static let tailForms: [String] = [" please", " pleasee", " pls",
                                     " for me", " thank you", " thanks",
                                     // "open youtube na" / "scroll
                                     // down yaar": filler, not target.

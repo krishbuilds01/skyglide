@@ -26,7 +26,7 @@ enum Schedules {
     }()
     // Parse tables built once, not dictionary literals per parse
     // (load() parses every stored spec on every check).
-    private static let wordNums = ["one": "1", "two": "2", "three": "3",
+    private static let wordNums: [String: String] = ["one": "1", "two": "2", "three": "3",
         "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
         "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
         // Hinglish counts: "in paanch minute" is "in 5 minutes".
@@ -113,7 +113,7 @@ enum Schedules {
         "chhiyaanve": "96", "sattaanve": "97",
         "athaanve": "98"]
     // "har teesre din" is every 3 days, ordinal said Hinglish.
-    private static let ordinalEvery = ["doosre": "2", "dusre": "2",
+    private static let ordinalEvery: [String: String] = ["doosre": "2", "dusre": "2",
         "doosra": "2", "dusra": "2", "teesre": "3", "teesra": "3",
         "tisre": "3", "tisra": "3", "chauthhe": "4", "chautha": "4",
         "paanchve": "5", "paanchva": "5", "panchve": "5",
@@ -146,7 +146,7 @@ enum Schedules {
         "mondays": "monday", "tuesdays": "tuesday",
         "wednesdays": "wednesday", "thursdays": "thursday",
         "fridays": "friday", "saturdays": "saturday"]
-    private static let hinglishDayparts = ["subah": "morning",
+    private static let hinglishDayparts: [String: String] = ["subah": "morning",
         "savere": "morning", "savera": "morning",
         "dopahar": "afternoon", "shaam": "evening",
         "sham": "evening", "raat": "night",
@@ -311,7 +311,7 @@ enum Schedules {
         "somwaaraaaa", "mangalwaaraaaa", "budhwaaraaaa",
         "guruwaaraaaa", "shukrawaaraaaa", "shaniwaaraaaa",
         "raviwaaraaaa", "jummawaaraaaa", "peerwaaraaaa"]
-    private static let dayMap = ["sun": 1, "sunday": 1, "mon": 2,
+    private static let dayMap: [String: Int] = ["sun": 1, "sunday": 1, "mon": 2,
         "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wed": 4,
         "wednesday": 4, "thu": 5, "thur": 5, "thurs": 5, "thursday": 5,
         "fri": 6, "friday": 6, "sat": 7, "saturday": 7,
@@ -374,7 +374,7 @@ enum Schedules {
         "somwaaraaaa": 2, "mangalwaaraaaa": 3, "budhwaaraaaa": 4,
         "guruwaaraaaa": 5, "shukrawaaraaaa": 6, "shaniwaaraaaa": 7,
         "raviwaaraaaa": 1, "jummawaaraaaa": 6, "peerwaaraaaa": 2]
-    private static let months = ["jan": 1, "january": 1, "feb": 2,
+    private static let months: [String: Int] = ["jan": 1, "january": 1, "feb": 2,
         "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
         "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8,
         "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
@@ -788,7 +788,7 @@ enum Schedules {
                         && parts[index + 1] == "baad"
                     mapped.append(counted || after
                                   ? "month" : "monthly")
-                } else if let dom = ["pehle": "1st",
+                } else if let dom: [String: String] = ["pehle": "1st",
                                      "pehla": "1st",
                                      "doosre": "2nd",
                                      "dusre": "2nd",
@@ -909,7 +909,7 @@ enum Schedules {
                     // day of the month.
                     mapped.append("last"); mapped.append("day")
                     index += 1
-                } else if let dom = ["pehli": "1st", "pehla": "1st",
+                } else if let dom: [String: String] = ["pehli": "1st", "pehla": "1st",
                                      "doosri": "2nd", "dusri": "2nd",
                                      "teesri": "3rd", "tisri": "3rd",
                                      "chauthi": "4th",
