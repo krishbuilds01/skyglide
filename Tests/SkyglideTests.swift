@@ -6336,4 +6336,83 @@ import Testing
             "aaram se kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever carefully") == nil)
     }
+    @Test func cont86OnMyLaptopYahiPeUnleash() throws {
+        // Device/place framing, miss only. "in new tab" is a
+        // real instruction and is never dropped.
+        #expect(Instant.deduped("on my laptop open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("on my laptop open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open youtube on this screen")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "on this mac scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "in this browser open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("here open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("right here scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "mere laptop pe youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "is screen pe scroll down karo")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("yahi pe youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("wahi scroll down karo")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("youtube kholo laptop pe")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open youtube in new tab").isEmpty)
+        #expect(Instant.parseIntents("open unleash")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open flipt")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open microsoft clarity")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open pendo")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open appcues")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open help scout")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open close io")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open userflow")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open chameleon")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open sprig")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open dovetail")
+            .first?.tool == "browser_open")
+        // A matched search keeps its here words.
+        #expect(Instant.parseIntents("search here tomorrow")
+            .first?.label == "here tomorrow")
+        #expect(Instant.isStop("yahi pe ruk jao"))
+        // Wake: here/yahi/idhar are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "here skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "yahi skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "idhar skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide here is on") == nil)
+        // Schedules device/place wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal yahi pe subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "on my laptop kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever here") == nil)
+    }
 }

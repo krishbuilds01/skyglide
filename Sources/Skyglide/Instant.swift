@@ -797,6 +797,18 @@ enum Instant {
         "icinga": "https://icinga.com",
         "solarwinds": "https://www.solarwinds.com",
         "prtg": "https://www.paessler.com/prtg",
+        // Unleash/Flipt/Clarity/Pendo/Appcues, plainly.
+        "unleash": "https://www.getunleash.io",
+        "flipt": "https://www.flipt.io",
+        "clarity": "https://clarity.microsoft.com",
+        "pendo": "https://www.pendo.io",
+        "appcues": "https://www.appcues.com",
+        "helpscout": "https://www.helpscout.com",
+        "closeio": "https://close.com",
+        "userflow": "https://userflow.com",
+        "chameleon": "https://www.chameleon.io",
+        "sprig": "https://sprig.com",
+        "dovetail": "https://dovetail.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -1045,6 +1057,9 @@ enum Instant {
         "victoria metrics": "https://victoriametrics.com",
         "check mk": "https://checkmk.com",
         "solar winds": "https://www.solarwinds.com",
+        "help scout": "https://www.helpscout.com",
+        "close io": "https://close.com",
+        "microsoft clarity": "https://clarity.microsoft.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2921,11 +2936,13 @@ enum Instant {
         // kholo", "just a moment open youtube", "scroll
         // down for a bit", "carefully open youtube",
         // "aaram se youtube kholo", "take your time
-        // scroll down", "no rush open youtube"):
+        // scroll down", "no rush open youtube",
+        // "on my laptop open youtube", "mere laptop pe
+        // youtube kholo", "yahi pe scroll karo"):
         // politeness/sequence/affirmation/aside/
         // reassurance/gratitude/apology/attention/praise/
         // benefactive/possibility/task/directive/modal/
-        // request/urgency/pause/manner/no-rush,
+        // request/urgency/pause/manner/no-rush/device/place,
         // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
@@ -2933,7 +2950,51 @@ enum Instant {
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["when", "you", "are", "ready"],
+            let phrases = [["on", "my", "laptop"],
+                           ["on", "my", "computer"],
+                           ["on", "my", "macbook"],
+                           ["on", "my", "screen"],
+                           ["on", "my", "device"],
+                           ["on", "my", "mac"],
+                           ["on", "my", "pc"],
+                           ["on", "this", "laptop"],
+                           ["on", "this", "computer"],
+                           ["on", "this", "macbook"],
+                           ["on", "this", "screen"],
+                           ["on", "this", "device"],
+                           ["on", "this", "mac"],
+                           ["on", "this", "pc"],
+                           ["in", "this", "browser"],
+                           ["in", "this", "window"],
+                           ["in", "this", "tab"],
+                           ["in", "the", "browser"],
+                           ["on", "the", "screen"],
+                           ["mere", "laptop", "pe"],
+                           ["mere", "laptop", "par"],
+                           ["mere", "computer", "pe"],
+                           ["mere", "computer", "par"],
+                           ["mere", "mac", "pe"],
+                           ["mere", "mac", "par"],
+                           ["is", "laptop", "pe"],
+                           ["is", "laptop", "par"],
+                           ["is", "screen", "pe"],
+                           ["is", "screen", "par"],
+                           ["is", "computer", "pe"],
+                           ["is", "computer", "par"],
+                           ["isi", "screen", "pe"],
+                           ["isi", "laptop", "pe"],
+                           ["yahi", "pe"], ["yahi", "par"],
+                           ["yahin", "pe"], ["yahin", "par"],
+                           ["wahi", "pe"], ["wahi", "par"],
+                           ["wahin", "pe"], ["wahin", "par"],
+                           ["screen", "pe"], ["screen", "par"],
+                           ["laptop", "pe"], ["laptop", "par"],
+                           ["computer", "pe"],
+                           ["computer", "par"],
+                           ["mac", "pe"], ["mac", "par"],
+                           ["on", "screen"],
+                           ["right", "here"], ["over", "here"],
+                           ["when", "you", "are", "ready"],
                            ["take", "your", "time"],
                            ["when", "you're", "ready"],
                            ["at", "your", "leisure"],
@@ -3190,7 +3251,9 @@ enum Instant {
                        "correctly", "safely", "gently",
                        "slowly", "quietly", "silently",
                        "leisurely", "patiently", "calmly",
-                       "steadily", "aahista", "chupchap"]
+                       "steadily", "aahista", "chupchap",
+                       "here", "yahi", "yahin", "wahi",
+                       "wahin", "idhar"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {
