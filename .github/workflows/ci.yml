@@ -7,10 +7,14 @@ on:
 jobs:
   mac:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build Mac app (compile check only, no release)
-        run: swift build -c release
+        # Debug: release optimisation of the huge phrase tables
+        # stalls CI for 30+ min; this step is a compile check.
+        # The release workflow still builds -c release.
+        run: swift build
       - name: Test
         run: swift test || true
   windows:
