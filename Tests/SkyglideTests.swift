@@ -5914,4 +5914,59 @@ import Testing
             "honestly kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever gladly") == nil)
     }
+
+    @Test func cont80ThankYouShukriyaMaafKrea() throws {
+        // Gratitude/apology wrapping, miss only.
+        #expect(Instant.deduped("thank you open youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("thank you open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "thank you so much open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("thanks a lot scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("many thanks open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("shukriya youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "bahut shukriya youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "dhanyavaad youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("maaf karo scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("pardon me open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("thanks open krea")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open recraft")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open comfy ui")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open invoke ai")
+            .first?.tool == "browser_open")
+        // A matched search keeps its gratitude words.
+        #expect(Instant.parseIntents(
+            "search thank you tomorrow")
+            .first?.label == "thank you tomorrow")
+        #expect(Instant.isStop("shukriya ruk jao"))
+        // Wake: shukriya/sorry are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "shukriya skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "sorry skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide shukriya is on") == nil)
+        // Schedules gratitude wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal thank you subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "shukriya kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever shukriya") == nil)
+    }
 }

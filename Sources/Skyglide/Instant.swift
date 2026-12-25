@@ -737,6 +737,11 @@ enum Instant {
         "vastai": "https://vast.ai",
         "sambanova": "https://sambanova.ai",
         "baseten": "https://www.baseten.co",
+        // Krea/Recraft/ComfyUI/InvokeAI, said plainly.
+        "krea": "https://www.krea.ai",
+        "recraft": "https://www.recraft.ai",
+        "comfyui": "https://www.comfy.org",
+        "invokeai": "https://invoke.ai",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -961,6 +966,8 @@ enum Instant {
         "deep note": "https://deepnote.com",
         "paper space": "https://www.paperspace.com",
         "run pod": "https://www.runpod.io",
+        "comfy ui": "https://www.comfy.org",
+        "invoke ai": "https://invoke.ai",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2824,15 +2831,38 @@ enum Instant {
         // "of course open youtube", "by the way scroll down",
         // "theek hai youtube kholo", "no problem open
         // youtube", "honestly scroll down", "koi baat nahi
-        // youtube kholo"): politeness/sequence/affirmation/
-        // aside/reassurance, not the target.
+        // youtube kholo", "thank you open youtube",
+        // "shukriya youtube kholo", "maaf karo scroll
+        // down"): politeness/sequence/affirmation/aside/
+        // reassurance/gratitude/apology, not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
         // will you") is kept.
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["not", "a", "problem"],
+            let phrases = [["thank", "you", "so", "much"],
+                           ["thank", "you", "very", "much"],
+                           ["thanks", "a", "lot"],
+                           ["thanks", "a", "ton"],
+                           ["thanks", "so", "much"],
+                           ["many", "thanks"],
+                           ["thank", "you"],
+                           ["aapka", "shukriya"],
+                           ["bahut", "shukriya"],
+                           ["bohot", "shukriya"],
+                           ["dil", "se", "shukriya"],
+                           ["aapki", "meherbani"],
+                           ["badi", "meherbani"],
+                           ["kripa", "karke"],
+                           ["maaf", "karo"], ["maaf", "karna"],
+                           ["maaf", "kijiye"],
+                           ["sorry", "about", "that"],
+                           ["my", "apologies"],
+                           ["i", "apologize"],
+                           ["i", "apologise"],
+                           ["pardon", "me"],
+                           ["not", "a", "problem"],
                            ["no", "problem"], ["no", "worries"],
                            ["no", "issue"], ["no", "trouble"],
                            ["my", "pleasure"],
@@ -2934,7 +2964,9 @@ enum Instant {
                        "clearly", "naturally", "surely",
                        "exactly", "precisely", "correct",
                        "ofcourse", "mast", "shandaar",
-                       "kamaal", "sahi"]
+                       "kamaal", "sahi", "thanks",
+                       "shukriya", "dhanyavaad",
+                       "dhanyawad", "meherbani"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {
