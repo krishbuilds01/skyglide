@@ -809,6 +809,17 @@ enum Instant {
         "chameleon": "https://www.chameleon.io",
         "sprig": "https://sprig.com",
         "dovetail": "https://dovetail.com",
+        // Smartlook/Contentsquare/Userpilot/Gumroad, plainly.
+        "smartlook": "https://www.smartlook.com",
+        "contentsquare": "https://contentsquare.com",
+        "quantummetric": "https://www.quantummetric.com",
+        "userpilot": "https://userpilot.com",
+        "churnkey": "https://churnkey.co",
+        "baremetrics": "https://baremetrics.com",
+        "chartmogul": "https://chartmogul.com",
+        "profitwell": "https://www.profitwell.com",
+        "gumroad": "https://gumroad.com",
+        "dodopayments": "https://dodopayments.com",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -1060,6 +1071,15 @@ enum Instant {
         "help scout": "https://www.helpscout.com",
         "close io": "https://close.com",
         "microsoft clarity": "https://clarity.microsoft.com",
+        "smart look": "https://www.smartlook.com",
+        "content square": "https://contentsquare.com",
+        "quantum metric": "https://www.quantummetric.com",
+        "user pilot": "https://userpilot.com",
+        "churn key": "https://churnkey.co",
+        "bare metrics": "https://baremetrics.com",
+        "chart mogul": "https://chartmogul.com",
+        "profit well": "https://www.profitwell.com",
+        "dodo payments": "https://dodopayments.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2938,11 +2958,14 @@ enum Instant {
         // "aaram se youtube kholo", "take your time
         // scroll down", "no rush open youtube",
         // "on my laptop open youtube", "mere laptop pe
-        // youtube kholo", "yahi pe scroll karo"):
+        // youtube kholo", "yahi pe scroll karo",
+        // "agar ho sake youtube kholo", "when you get a
+        // chance open youtube", "filhaal scroll karo"):
         // politeness/sequence/affirmation/aside/
         // reassurance/gratitude/apology/attention/praise/
         // benefactive/possibility/task/directive/modal/
-        // request/urgency/pause/manner/no-rush/device/place,
+        // request/urgency/pause/manner/no-rush/device/place/
+        // conditional/chance/meantime,
         // not the target.
         // Longest phrase first, so "i want you to" drops
         // whole. On a miss only; a matched search ("search
@@ -2950,7 +2973,36 @@ enum Instant {
         var derequested: [String] = []
         var requestIndex = 0
         while requestIndex < words.count {
-            let phrases = [["on", "my", "laptop"],
+            let phrases = [
+                           ["when", "you", "get", "a", "chance"],
+                           ["when", "you", "get", "time"],
+                           ["when", "you", "have", "time"],
+                           ["when", "you", "have", "a", "moment"],
+                           ["when", "you", "have", "a", "minute"],
+                           ["when", "you", "have", "a", "second"],
+                           ["if", "you", "get", "a", "chance"],
+                           ["if", "you", "get", "time"],
+                           ["at", "some", "point"],
+                           ["in", "the", "meantime"],
+                           ["agar", "ho", "sake", "to"],
+                           ["agar", "ho", "sake"],
+                           ["agar", "mumkin", "ho", "to"],
+                           ["agar", "mumkin", "ho"],
+                           ["agar", "ho", "paye", "to"],
+                           ["agar", "ho", "paye"],
+                           ["jab", "ho", "sake"],
+                           ["jab", "mumkin", "ho"],
+                           ["jab", "mauka", "mile"],
+                           ["jab", "time", "mile"],
+                           ["jab", "free", "ho"],
+                           ["ho", "sake", "to"],
+                           ["mumkin", "ho", "to"],
+                           ["ho", "paye", "to"],
+                           ["abhi", "ke", "liye"],
+                           ["is", "beech"],
+                           ["tab", "tak", "ke", "liye"],
+                           ["tab", "tak"],
+                           ["on", "my", "laptop"],
                            ["on", "my", "computer"],
                            ["on", "my", "macbook"],
                            ["on", "my", "screen"],
@@ -3253,7 +3305,9 @@ enum Instant {
                        "leisurely", "patiently", "calmly",
                        "steadily", "aahista", "chupchap",
                        "here", "yahi", "yahin", "wahi",
-                       "wahin", "idhar"]
+                       "wahin", "idhar", "meantime",
+                       "meanwhile", "sometime", "filhaal",
+                       "filhal"]
                 .contains(words[requestIndex]) {
                 requestIndex += 1
             } else {

@@ -6415,4 +6415,81 @@ import Testing
             "on my laptop kal subah 9 baje") != nil)
         #expect(Schedules.parse("whenever here") == nil)
     }
+    @Test func cont87AgarHoSakeFilhaalSmartlook() throws {
+        // Conditional/chance/meantime framing, miss only.
+        #expect(Instant.deduped("agar ho sake youtube kholo")
+            .contains("youtube kholo"))
+        #expect(Instant.parseIntents(
+            "agar ho sake youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "agar mumkin ho to scroll down karo")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "jab mauka mile youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "jab free ho scroll down karo")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "when you get a chance open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "at some point open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "in the meantime scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "filhaal youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "meanwhile scroll down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents(
+            "tab tak youtube kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "abhi ke liye scroll down karo")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("open smartlook")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open content square")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open quantum metric")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open userpilot")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open churnkey")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open baremetrics")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open chart mogul")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open profitwell")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open gumroad")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open dodo payments")
+            .first?.tool == "browser_open")
+        // A matched search keeps its filhaal words.
+        #expect(Instant.parseIntents("search filhaal tomorrow")
+            .first?.label == "filhaal tomorrow")
+        #expect(Instant.isStop("filhaal ruk jao"))
+        // Wake: filhaal/meanwhile are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "filhaal skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "meanwhile skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide filhaal is on") == nil)
+        // Schedules conditional wrapping on a miss only.
+        #expect(Schedules.parse(
+            "kal filhaal subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "agar ho sake kal subah 9 baje") != nil)
+        #expect(Schedules.parse("whenever filhaal") == nil)
+    }
 }
