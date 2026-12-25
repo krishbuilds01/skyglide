@@ -2249,6 +2249,12 @@ import Testing
             ["text": "Play", "x": 0.2, "y": 0.2],
         ])
         #expect(omni.map(\.label) == ["B", "Like", "Play"])
+        // Server reply shapes: bare list or keyed list, junk is nil.
+        #expect(OmniParser.items(from: [["label": "A"]])?.count == 1)
+        #expect(OmniParser.items(from: ["items": [["label": "A"]]])?.count == 1)
+        #expect(OmniParser.items(from: ["parsed_content_list": [["label": "A"]]])?.count == 1)
+        #expect(OmniParser.items(from: ["nope": 1]) == nil)
+        #expect(OmniParser.items(from: "junk") == nil)
         #expect(omni.first?.x == 200)
         // SnapshotDiff buckets keep nearest-duplicate matching.
         func entry(_ label: String, _ x: Int) -> SnapshotDiff.Entry {

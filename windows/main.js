@@ -263,7 +263,7 @@ function glidePs(to, extraMs, from) {
   // Drag's second glide starts at the grab point, not wherever the cursor
   // was before the first glide ran inside the same PowerShell call.
   const steps = perf.glideSteps(from || cursorPhys(), to, glideFast(), extraMs || 0);
-  return steps.map((st, i) => `[In]::SetCursorPos(${st.x},${st.y});` +
+  return steps.map((st, i) => `[void][In]::SetCursorPos(${st.x},${st.y});` +
     (i < steps.length - 1 ? `[Threading.Thread]::Sleep(${Math.max(1, steps[i + 1].atMs - st.atMs)});` : '')).join(' ');
 }
 function glideMsTo(to, extraMs) {

@@ -39,19 +39,24 @@ enum OmniParser {
               // list items/results/parsed_content_list; only
               // "elements" read as a dead server and paid the 60 s
               // failure backoff on every screen.
-              let items = (json as? [[String: Any]])
-                ?? (json as? [String: Any]).flatMap { dict in
-                    ["elements", "items", "results",
-                     "parsed_content_list"]
-                        .compactMap { dict[$0] as? [[String: Any]] }
-                        .first
-                }
+              let items = Self.items(from: json)
         else {
             lastFailure = ProcessInfo.processInfo.systemUptime
             return []
         }
         lastFailure = -Double.infinity
         return elements(from: items)
+    }
+
+    // Bare array, or keyed elements/items/results/parsed_content_list.
+    // Explicit loop: the flatMap one-liner broke type inference in CI.
+    static func items(from json: Any) -> [[String: Any]]? {
+        if let list = json as? [[String: Any]] { return list }
+        guard let dict = json as? [String: Any] else { return nil }
+        for key in ["elements", "items", "results", "parsed_content_list"] {
+            if let list = dict[key] as? [[String: Any]] { return list }
+        }
+        return nil
     }
 
     /// Pure parse, split out for tests. A server answering garbage

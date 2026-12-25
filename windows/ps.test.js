@@ -91,7 +91,7 @@ test('real PowerShell executes multi-line tool scripts', {
   const ps = createPs(init, { timeoutMs: 30000 });
   try {
     assert.strictEqual(await ps("Write-Output 'héllo ✓'"), 'héllo ✓');
-    assert.strictEqual(await ps('[In]::SetCursorPos(10,10); Write-Output "clicked"'), 'clicked');
+    assert.strictEqual(await ps('[void][In]::SetCursorPos(10,10); Write-Output "clicked"'), 'clicked');
     // return ends the script, not the loop: the next call still answers.
     assert.strictEqual(await ps("Write-Output 'before'; return; Write-Output 'after'"), 'before');
     assert.strictEqual(await ps("Write-Output 'still alive'"), 'still alive');

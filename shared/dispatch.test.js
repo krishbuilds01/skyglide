@@ -70,7 +70,7 @@ test('every declared tool has a handler (end_call lives in the panel)', () => {
 
 test('mac and windows offer the same tools modulo platform-only ones', () => {
   assert.deepStrictEqual(macDecl.filter((n) => !winDecl.includes(n)),
-    ['apple_script']);
+    ['click_mark', 'apple_script']);
   assert.deepStrictEqual(winDecl.filter((n) => !macDecl.includes(n)),
     ['end_call']);
 });
