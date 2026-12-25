@@ -688,6 +688,21 @@ enum Instant {
         "vonage": "https://www.vonage.com",
         "plivo": "https://www.plivo.com",
         "exotel": "https://exotel.com",
+        // Linear/Figma/Dropbox, said plainly.
+        "linear": "https://linear.app",
+        "figma": "https://www.figma.com",
+        "obsidian": "https://obsidian.md",
+        "todoist": "https://www.todoist.com",
+        "evernote": "https://evernote.com",
+        "dropbox": "https://www.dropbox.com",
+        "wellfound": "https://wellfound.com",
+        "crunchbase": "https://www.crunchbase.com",
+        "chargebee": "https://www.chargebee.com",
+        "clevertap": "https://clevertap.com",
+        "moengage": "https://www.moengage.com",
+        "webengage": "https://webengage.com",
+        "appsflyer": "https://www.appsflyer.com",
+        "sonarqube": "https://www.sonarsource.com/products/sonarqube",
     ]
     static let sitePhrases: [String: String] = [
         "prime video": "https://www.primevideo.com",
@@ -879,6 +894,16 @@ enum Instant {
         "razor pay": "https://razorpay.com",
         "pay pal": "https://www.paypal.com",
         "web rtc": "https://webrtc.org",
+        "drop box": "https://www.dropbox.com",
+        "well found": "https://wellfound.com",
+        "crunch base": "https://www.crunchbase.com",
+        "charge bee": "https://www.chargebee.com",
+        "clever tap": "https://clevertap.com",
+        "mo engage": "https://www.moengage.com",
+        "web engage": "https://webengage.com",
+        "apps flyer": "https://www.appsflyer.com",
+        "sonar qube": "https://www.sonarsource.com/products/sonarqube",
+        "ever note": "https://evernote.com",
     ]
     static let apps: Set<String> = [
         "chrome", "safari", "firefox", "edge", "finder", "explorer", "files",
@@ -2697,7 +2722,46 @@ enum Instant {
         if dehedged.count < words.count, !dehedged.isEmpty {
             restarted.append(dehedged.joined(separator: " "))
         }
-        for marker in [["instead"], ["or", "rather"],
+        // Urgency inside the command ("open now youtube",
+        // "scroll quickly down", "youtube abhi kholo",
+        // "open youtube right now", "scroll down again"):
+        // how fast, not what. Single words first, so
+        // "scroll right now" keeps its direction; the
+        // right now/away phrase variant follows for
+        // "open youtube right now". On a miss only; a
+        // matched search ("search now cats") is kept.
+        for phraseDrop in [false, true] {
+            var deurgent: [String] = []
+            var urgentIndex = 0
+            while urgentIndex < words.count {
+                if urgentIndex + 1 < words.count,
+                   (phraseDrop
+                    ? [["right", "now"], ["right", "away"],
+                       ["phir", "se"], ["ek", "baar"]]
+                    : [["phir", "se"], ["ek", "baar"]])
+                       .contains(Array(words[urgentIndex..<(urgentIndex + 2)])) {
+                    urgentIndex += 2
+                } else if ["now", "quickly", "fast", "asap",
+                           "turant", "fauran", "abhi", "jaldi",
+                           "again", "ekdum", "phir"]
+                    .contains(words[urgentIndex]) {
+                    urgentIndex += 1
+                } else {
+                    deurgent.append(words[urgentIndex])
+                    urgentIndex += 1
+                }
+            }
+            if deurgent.count < words.count, !deurgent.isEmpty {
+                restarted.append(deurgent.joined(separator: " "))
+            }
+        }
+        for marker in [["you", "know", "what"],
+                       ["tell", "you", "what"],
+                       ["on", "second", "thought"],
+                       ["second", "thought"],
+                       ["ek", "kaam", "karo"],
+                       ["better", "yet"], ["or", "better"],
+                       ["instead"], ["or", "rather"],
                        ["rather"], ["balki"],
                        ["nahi", "toh"], ["make", "it"],
                        ["not", "that"], ["change", "that"],

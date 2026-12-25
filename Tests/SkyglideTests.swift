@@ -5607,4 +5607,56 @@ import Testing
             "kal subah instead parso shaam 6 baje") != nil)
         #expect(Schedules.parse("whenever instead") == nil)
     }
+
+    @Test func cont74UrgencyInsideYouKnowWhatLinear() throws {
+        // Urgency words inside the command, miss only.
+        #expect(Instant.deduped("open now youtube")
+            .contains("open youtube"))
+        #expect(Instant.parseIntents("open now youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll quickly down")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("youtube abhi kholo")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("open youtube right now")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents("scroll down again")
+            .first?.args["direction"] == "down")
+        #expect(Instant.parseIntents("open turant linear")
+            .first?.tool == "browser_open")
+        // "scroll right now" keeps its direction first.
+        #expect(Instant.deduped("scroll right now")
+            .first == "scroll right")
+        // A matched search keeps its urgency word.
+        #expect(Instant.parseIntents("search now cats")
+            .first?.label == "now cats")
+        // New correction markers retry on a miss only.
+        #expect(Instant.parseIntents(
+            "open linear you know what open youtube")
+            .first?.args["url"] == "https://www.youtube.com")
+        #expect(Instant.parseIntents(
+            "open linear on second thought open figma")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents(
+            "ek kaam karo open drop box")
+            .first?.tool == "browser_open")
+        #expect(Instant.parseIntents("open sonar qube")
+            .first?.tool == "browser_open")
+        #expect(Instant.isStop("you know what ruk jao"))
+        // Wake: so/now/then/look are greetings.
+        #expect(WakeListener.wordsAfterCall(
+            in: "so skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "look skyglide open chrome")
+            == ["open", "chrome"])
+        #expect(WakeListener.wordsAfterCall(
+            in: "the skyglide so is on") == nil)
+        // Schedules urgency/correction on a miss only.
+        #expect(Schedules.parse(
+            "kal quickly subah 9 baje") != nil)
+        #expect(Schedules.parse(
+            "kal subah you know what parso shaam 6 baje") != nil)
+        #expect(Schedules.parse("whenever you know what") == nil)
+    }
 }
